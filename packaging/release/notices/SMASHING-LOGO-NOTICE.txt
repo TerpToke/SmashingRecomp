@@ -1,0 +1,13 @@
+Smashing logo (assets/img/brand_game.tga)
+
+The "SMASHING!" speech-bubble mark shown beside the game title in this
+port's launcher. It was generated for the Smashing project by the project's
+author with Google's Nano Banana 3 image model, then cropped to the speech
+bubble and its lettering and resized to 163x64 for the launcher.
+
+It contains no characters, logos, artwork or other assets from the original
+game or any other work: only a speech bubble and the word "SMASHING!".
+
+It is provided only to identify this port in its launcher. No licence is
+granted for any other use. It is not affiliated with or endorsed by the
+owners of The Wild Thornberrys.

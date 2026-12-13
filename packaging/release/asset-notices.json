@@ -1,0 +1,12 @@
+{
+  "0567daf334a1babcdd5340a900bef526f76e3a276515574a03a709d43731bdb4": {
+    "component": "Smashing logo (launcher brand mark)",
+    "upstream": "Smashing project: art/smashing_bubble_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-LOGO-NOTICE.txt",
+        "sha256": "24fe7d863e35945bb92336e23a6a05782a3c87ec970d55267af3eadab932ef1e"
+      }
+    ]
+  }
+}
