@@ -11,6 +11,11 @@ load_address = "0x80010000"
 entry_pc = "0x80028B04"
 text_size = "0x0007E000"
 stack_base = "0x801FFFF0"
+# Strict original-disc policy (docs/ORIGINAL_DISC_POLICY.md): the launcher verifies the selected
+# disc at selection, Play and boot, and refuses anything else. SHA-256 is of the data-track .bin
+# (a CHD of the same dump hashes identically); the fp pins the original track layout.
+required_disc_sha256 = ["6e3b333f2cd688002d925579ec5d2db408ee218d57e69b24fe4de9f9ea386b9d"]
+required_disc_fps = ["956712a9fb2cd241b1466b916d7232ca62b0ec4531c7c6b58facc3ec74fb3f89"]
 
 # Digests are for data Track 01 (first BINARY FILE / TRACK 01).
 [prepare_disc]
