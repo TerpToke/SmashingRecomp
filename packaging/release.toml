@@ -7,6 +7,8 @@ name = "SmashingRecomp"
 display_name = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
 exe_name = "SmashingRecomp"
 version_file = "VERSION"
+# Players get a game.toml without the developer-only disc path (see that file's header).
+player_game_toml = "packaging/release/game.toml"
 
 [build]
 cmake_args = ["-DPSX_SDL_BACKEND=SDL3", "-DPSX_PGXP_VARIANT=OFF"]
@@ -35,3 +37,7 @@ env_prefix = "SMASHING_RECOMP"
 [diagnostics]
 game_id = "SLUS-01128"
 package_id = "slus-01128.diagnostics"
+
+# Refuse to package if the player game.toml drifted from the project game.toml.
+[[hooks.prepare]]
+command = ["{python}", "{root}/tools/check_player_game_toml.py", "{root}"]
