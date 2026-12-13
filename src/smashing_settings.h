@@ -19,3 +19,8 @@
 int  smashing_discord_enabled(void);        // the player's choice (default on)
 void smashing_set_discord_enabled(int on);  // saves smashing.ini
 const char *smashing_discord_app_id(void);  // "" when presence is unavailable
+
+// Performance overlay: 0 off, 1 compact, 2 full (default off).
+enum { SMASHING_OVERLAY_OFF = 0, SMASHING_OVERLAY_COMPACT = 1, SMASHING_OVERLAY_FULL = 2 };
+int  smashing_overlay_mode(void);
+void smashing_set_overlay_mode(int mode);   // saves smashing.ini
