@@ -1,0 +1,54 @@
+# Autofilled by tools/new_project_layout/probe_disc.py from your legal dump.
+# Review before shipping. Runtime quirks / overlay seeds still need hand work.
+
+[game]
+name = "Wild Thornberrys, The - Animal Adventures"
+id = "SLUS-01128"
+players = 1
+exe = "disc/SLUS_011.28"
+disc = "disc/Wild Thornberrys, The - Animal Adventures.cue"
+load_address = "0x80010000"
+entry_pc = "0x80028B04"
+text_size = "0x0007E000"
+stack_base = "0x801FFFF0"
+
+# Digests are for data Track 01 (first BINARY FILE / TRACK 01).
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Wild Thornberrys, The - Animal Adventures.bin"
+cue_name = "Wild Thornberrys, The - Animal Adventures.cue"
+boot_exe = "SLUS_011.28"
+known_sizes = [632624496]
+known_md5 = [
+  "9ded72d7dfb1cb26bd5a6c37c60a24f4",
+]
+known_sha1 = [
+  "1553caad1b248ea194a4f7c72d3b96f77b52d94c",
+]
+known_crc32 = [
+  "3bda1388",
+]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "build/generated/game"
+strict = true
+
+[runtime]
+window_title = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"
+
+# Online mount gate: digests + track count + optional TOC fingerprint
+# (see docs/NETPLAY.md).
+[netplay]
+require_cue = true
+required_tracks = 1
+required_disc_fp = "956712a9fb2cd241b1466b916d7232ca62b0ec4531c7c6b58facc3ec74fb3f89"

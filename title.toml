@@ -1,0 +1,9 @@
+[title]
+# Player-facing name (window title, launcher, release notes).
+name = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
+window_title = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
+# Internal identity: executable, package and data-folder names. Letters, digits, _ and - only.
+executable = "SmashingRecomp"
+players = 1
+
+[build]
