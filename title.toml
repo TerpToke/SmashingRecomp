@@ -7,3 +7,5 @@ executable = "SmashingRecomp"
 players = 1
 
 [build]
+# Link build/generated/game/overlays_static.c (built from aot/overlays.json by generate).
+static_overlays = true

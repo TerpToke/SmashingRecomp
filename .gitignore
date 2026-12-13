@@ -2,3 +2,8 @@ build/
 disc/
 saves/
 *.mcr
+# Pipeline scratch: AOT work dirs hold disc-derived records (code bytes). Never commit.
+.cache/
+# Release packaging output and work dirs
+dist/
+build-package/
