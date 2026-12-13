@@ -24,6 +24,9 @@
 #include "execution_counts.h"
 #include "imgui.h"
 #include "video_telemetry.h"
+#if __has_include("gpu_gl_renderer.h")
+#include "gpu_gl_renderer.h"   // GL_RENDERER_HAS_SYNC_STATS: GPU waits (local psxrecomp patch)
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -104,6 +107,10 @@ struct Stats {
     clock::time_point window_start{};
     uint64_t window_frames = 0, window_native = 0, window_interp = 0;
     double game_fps = 0, speed = 0, interp_share = 0;
+    // GPU waits: guest VRAM readbacks that stalled emulation, per second.
+    uint64_t window_waits = 0, window_wait_us = 0;
+    double waits_per_s = 0, wait_ms_per_s = 0;
+    bool have_waits = false;
     bool have_window = false;
     PsxPresentCadence cadence{};
     PsxVideoTelemetry video{};
@@ -134,6 +141,19 @@ void sample(clock::time_point now) {
         const uint64_t dn = native - g.window_native, di = interp - g.window_interp;
         g.interp_share = (dn + di) ? (double)di / (double)(dn + di) : 0.0;
     }
+#if defined(GL_RENDERER_HAS_SYNC_STATS)
+    {
+        uint64_t st[4] = {};
+        gl_renderer_sync_stats(st);
+        if (g.have_window && since > 0) {
+            g.waits_per_s = (double)(st[0] - g.window_waits) / since;
+            g.wait_ms_per_s = (double)(st[1] - g.window_wait_us) / 1000.0 / since;
+        }
+        g.window_waits = st[0];
+        g.window_wait_us = st[1];
+        g.have_waits = true;
+    }
+#endif
     g.window_start = now;
     g.window_frames = frames;
     g.window_native = native;
@@ -253,7 +273,8 @@ const char *renderer_name(int r) {
 
 void draw_compact(int width, ImFont *sm, ImFont *bg) {
     const Summary s = summarize();
-    const bool behind = g.have_window && g.speed > 0 && g.speed < 0.95;
+    const bool paused = g.have_window && g.game_fps < 0.5;
+    const bool behind = g.have_window && !paused && g.speed < 0.95;
     begin_panel("##smashing-perf-compact", width, 12 * g_scale, 8 * g_scale);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     // status dot, vertically centred on the big digits
@@ -277,10 +298,14 @@ void draw_compact(int width, ImFont *sm, ImFont *bg) {
     small_after(3 * g_scale, baseline, kMuted, "fps");
     std::snprintf(buf, sizeof buf, "%.1f ms", s.avg);
     small_after(10 * g_scale, centre, kText, buf);
-    std::snprintf(buf, sizeof buf, "%.2fx", g.speed);
-    small_after(10 * g_scale, centre, behind ? kEmber : kText, buf);
+    std::snprintf(buf, sizeof buf, paused ? "paused" : "%.2fx", g.speed);
+    small_after(10 * g_scale, centre, behind ? kEmber : (paused ? kMuted : kText), buf);
     if (behind && g.interp_share >= 0.01) {
         std::snprintf(buf, sizeof buf, "INTERP %.0f%%", g.interp_share * 100.0);
+        small_after(10 * g_scale, centre, kEmber, buf);
+    }
+    if (g.have_waits && g.wait_ms_per_s > 20.0) {
+        std::snprintf(buf, sizeof buf, "GPU WAIT %.0f ms/s", g.wait_ms_per_s);
         small_after(10 * g_scale, centre, kEmber, buf);
     }
     ImGui::SameLine();
@@ -303,17 +328,19 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     ImGui::Dummy(ImVec2(0, 6 * g_scale));
     const float x0 = ImGui::GetCursorPosX();
     const float y0 = ImGui::GetCursorPosY();
-    const bool behind = g.have_window && g.speed > 0 && g.speed < 0.95;
+    // Paused (the game menu pauses emulation): nothing is behind, say so.
+    const bool paused = g.have_window && g.game_fps < 0.5;
+    const bool behind = g.have_window && !paused && g.speed < 0.95;
     const char *heads[3] = {"FPS", "FRAME ms", "SPEED"};
     char vals[3][24];
     std::snprintf(vals[0], sizeof vals[0], "%.0f", s.avg > 0 ? 1000.0f / s.avg : 0.0f);
     std::snprintf(vals[1], sizeof vals[1], "%.1f", s.avg);
-    std::snprintf(vals[2], sizeof vals[2], "%.2fx", g.speed);
+    std::snprintf(vals[2], sizeof vals[2], paused ? "paused" : "%.2fx", g.speed);
     for (int i = 0; i < 3; ++i) {
         ImGui::SetCursorPos(ImVec2(x0 + col_w * (float)i, y0));
         ImGui::BeginGroup();
         label(sm, heads[i]);
-        text(bg, (i == 2 && behind) ? kEmber : (i == 0 ? kGold : kText), vals[i]);
+        text(bg, (i == 2 && behind) ? kEmber : (i == 2 && paused) ? kMuted : (i == 0 ? kGold : kText), vals[i]);
         ImGui::EndGroup();
     }
 
@@ -391,8 +418,10 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     ImGui::BeginGroup();
     label(sm, "EMULATION");
     std::snprintf(buf, sizeof buf, "%.0f vblanks/s", g.game_fps);
-    text(sm, behind ? kEmber : kText, buf);
-    {   // how often the game draws: every vblank (60 fps), every 2nd (30), ...
+    text(sm, behind ? kEmber : (paused ? kMuted : kText), buf);
+    if (paused) {
+        text(sm, kMuted, "paused");
+    } else {   // how often the game draws: every vblank (60 fps), every 2nd (30), ...
         const int every = s.median > 0 ? (int)(s.median / (1000.0f / (float)kNtscHz) + 0.5f) : 0;
         if (every >= 2)
             std::snprintf(buf, sizeof buf, "draws every %d%s vblank", every,
@@ -402,6 +431,15 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         text(sm, kMuted, buf);
     }
     ImGui::EndGroup();
+    if (g.have_waits) {
+        // A wait costs real time the game needed: over ~2% of each second
+        // (20 ms/s) shows up as stutter and crackle.
+        const bool heavy = g.wait_ms_per_s > 20.0;
+        ImGui::Dummy(ImVec2(0, 4 * g_scale));
+        label(sm, "GPU WAITS");
+        std::snprintf(buf, sizeof buf, "%.0f/s  %.1f ms/s", g.waits_per_s, g.wait_ms_per_s);
+        text(sm, heavy ? kEmber : (g.waits_per_s > 0 ? kText : kMuted), buf);
+    }
     end_panel();
 }
 
