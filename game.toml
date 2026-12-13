@@ -2,7 +2,7 @@
 # Review before shipping. Runtime quirks / overlay seeds still need hand work.
 
 [game]
-name = "Wild Thornberrys, The - Animal Adventures"
+name = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
 id = "SLUS-01128"
 players = 1
 exe = "disc/SLUS_011.28"
