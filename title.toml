@@ -9,3 +9,8 @@ players = 1
 [build]
 # Link build/generated/game/overlays_static.c (built from aot/overlays.json by generate).
 static_overlays = true
+# No HD texture packs exist for this title, so don't ship the framework's HD-texture
+# controls (the packager's diagnostics audit refuses them unless a title opts in).
+# To ship HD textures later: remove this and set [diagnostics] allow_hd_textures = true
+# in packaging/release.toml.
+excluded_builtin_mods = ["psx.enhancement.hd-textures"]
