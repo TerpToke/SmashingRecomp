@@ -14,9 +14,10 @@ cmake_args = ["-DPSX_SDL_BACKEND=SDL3", "-DPSX_PGXP_VARIANT=OFF"]
 # add per-title profile paths or reuse another build's training data.
 
 [aot]
-mode = "none"
-# Add a reviewed title AOT profile when one exists; the generic scaffold does
-# not invent title-specific overlay coverage.
+# All 15 level overlays are fixed-address GAME.BAF entries verified by aot/overlays.json;
+# compile them into the executable so players need no compiler.
+mode = "static"
+profile = "aot/overlays.json"
 
 [overlay_toolchain]
 ship = false
