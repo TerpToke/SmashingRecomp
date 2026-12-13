@@ -1,0 +1,103 @@
+// smashing_settings.cpp -- see smashing_settings.h.
+#include "smashing_settings.h"
+
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+
+std::atomic<int> g_discord{1};
+std::once_flag g_loaded;
+std::mutex g_save_lock;
+
+#if defined(_WIN32)
+std::wstring settings_path() {
+    wchar_t buf[MAX_PATH * 4];
+    const DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof buf / sizeof buf[0]));
+    if (!n || n >= sizeof buf / sizeof buf[0]) return L"smashing.ini";
+    std::wstring path(buf, n);
+    const size_t slash = path.find_last_of(L"\\/");
+    return (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) + L"smashing.ini";
+}
+FILE *open_settings(const wchar_t *mode) { return _wfopen(settings_path().c_str(), mode); }
+#else
+std::string settings_path() {
+    char buf[4096];
+#if defined(__linux__)
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+#else
+    const ssize_t n = -1;
+#endif
+    if (n <= 0) return "smashing.ini";
+    std::string path(buf, (size_t)n);
+    const size_t slash = path.find_last_of('/');
+    return (slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) + "smashing.ini";
+}
+FILE *open_settings(const char *mode) { return std::fopen(settings_path().c_str(), mode); }
+#endif
+
+void load() {
+#if defined(_WIN32)
+    FILE *f = open_settings(L"rb");
+#else
+    FILE *f = open_settings("rb");
+#endif
+    if (!f) return;  // first run: defaults
+    char line[256];
+    while (std::fgets(line, sizeof line, f)) {
+        int v = 0;
+        if (std::sscanf(line, " discord = %d", &v) == 1) g_discord = v ? 1 : 0;
+    }
+    std::fclose(f);
+}
+void ensure_loaded() { std::call_once(g_loaded, load); }
+
+void save() {
+    std::lock_guard<std::mutex> lk(g_save_lock);
+#if defined(_WIN32)
+    FILE *f = open_settings(L"wb");
+#else
+    FILE *f = open_settings("wb");
+#endif
+    if (!f) return;
+    std::fprintf(f, "; Smashing settings, written by the game menu (F10 > Smashing).\n");
+    std::fprintf(f, "discord = %d\n", g_discord.load());
+    std::fclose(f);
+}
+
+}  // namespace
+
+int smashing_discord_enabled(void) {
+    ensure_loaded();
+    return g_discord.load();
+}
+
+void smashing_set_discord_enabled(int on) {
+    ensure_loaded();
+    g_discord = on ? 1 : 0;
+    save();
+}
+
+const char *smashing_discord_app_id(void) {
+    static const std::string id = [] {
+        const char *env = std::getenv("SMASHING_DISCORD_APP_ID");
+        std::string v = env && *env ? env : SMASHING_DISCORD_APP_ID;
+        // An application ID is a Discord snowflake: digits only.
+        for (char c : v) if (c < '0' || c > '9') return std::string();
+        return v;
+    }();
+    return id.c_str();
+}

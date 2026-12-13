@@ -14,3 +14,11 @@ static_overlays = true
 # To ship HD textures later: remove this and set [diagnostics] allow_hd_textures = true
 # in packaging/release.toml.
 excluded_builtin_mods = ["psx.enhancement.hd-textures"]
+# Title code compiled into the exe (every .cpp under src/):
+#   smashing_menu.cpp      full in-game menu (F10 / Ctrl+L / Select+L3) + the Smashing page
+#   smashing_settings.cpp  Smashing's own settings (smashing.ini next to the exe)
+#   smashing_presence.cpp  Discord Rich Presence over Discord's local pipe
+hook_globs = ["src/*.cpp"]
+# Copied next to the exe at build time: assets/theme_game.ini holds the
+# launcher and in-game menu colours.
+launcher_art = "launcher"

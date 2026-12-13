@@ -1,0 +1,21 @@
+// smashing_settings.h -- Smashing's own player settings (not the runtime's).
+//
+// Kept in smashing.ini next to the exe, beside the runtime's config.ini. The
+// game menu's "Smashing" page reads and writes them; every accessor is safe
+// from any thread.
+#pragma once
+
+// Discord application ID for Rich Presence. It is public (it is not a
+// secret), so it lives in source. Empty turns presence off entirely; the
+// environment variable SMASHING_DISCORD_APP_ID overrides it for testing.
+#define SMASHING_DISCORD_APP_ID ""
+
+// What Discord shows. large_image must match an Art Asset name uploaded in
+// the Discord Developer Portal (Rich Presence > Art Assets).
+#define SMASHING_PRESENCE_DETAILS     "On safari"
+#define SMASHING_PRESENCE_LARGE_IMAGE "smashing_logo"
+#define SMASHING_PRESENCE_LARGE_TEXT  "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
+
+int  smashing_discord_enabled(void);        // the player's choice (default on)
+void smashing_set_discord_enabled(int on);  // saves smashing.ini
+const char *smashing_discord_app_id(void);  // "" when presence is unavailable
