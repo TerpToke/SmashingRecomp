@@ -148,7 +148,15 @@ float frame_at(int age) {  // age 0 = newest
     return g.frame_ms[((g.head - 1 - age) % kRing + kRing) % kRing];
 }
 
-struct Summary { float avg = 0, max = 0, low1_fps = 0; int hitches = 0; };
+// A hitch is a frame much slower than the game's own steady rate. Many PS1
+// games draw every second vblank (30 fps) in heavy scenes; a steady 33 ms
+// there is the game's normal cadence, not a stutter. So the reference is the
+// median frame time over the graph's window, and a hitch is a frame over 1.5x
+// that (never under 20 ms, so 60 fps scenes keep 1.5x of 16.7).
+float g_hitch_ms = 25.0f;
+bool is_hitch(float ms) { return ms > g_hitch_ms; }
+
+struct Summary { float avg = 0, max = 0, low1_fps = 0, median = 0; int hitches = 0; };
 Summary summarize() {
     Summary s;
     if (!g.filled) return s;
@@ -158,10 +166,12 @@ Summary summarize() {
         sorted[i] = ms;
         s.avg += ms;
         s.max = std::max(s.max, ms);
-        if (ms > 25.0f) ++s.hitches;  // 1.5x a 60 Hz frame: a visible stutter
     }
     s.avg /= (float)g.filled;
     std::sort(sorted, sorted + g.filled);
+    s.median = sorted[g.filled / 2];
+    g_hitch_ms = std::max(20.0f, s.median * 1.5f);
+    for (int i = 0; i < g.filled; ++i) if (is_hitch(sorted[i])) ++s.hitches;
     const float p99 = sorted[std::min(g.filled - 1, (int)(g.filled * 0.99f))];
     s.low1_fps = p99 > 0 ? 1000.0f / p99 : 0;
     return s;
@@ -197,7 +207,7 @@ void graph(float width, float height, int count, float max_ms) {
         const float ms = frame_at(i);
         const float x1 = p.x + width - (float)i * bar_w;
         const float x0 = x1 - std::max(1.0f, bar_w - g_scale);
-        dl->AddRectFilled(ImVec2(x0, y_of(ms)), ImVec2(x1, p.y + height), ms > 20.0f ? kEmber : kTeal);
+        dl->AddRectFilled(ImVec2(x0, y_of(ms)), ImVec2(x1, p.y + height), is_hitch(ms) ? kEmber : kTeal);
     }
     dl->AddLine(ImVec2(p.x, p.y + height), ImVec2(p.x + width, p.y + height), kTrack, g_scale);
 }
@@ -242,7 +252,8 @@ const char *renderer_name(int r) {
 }
 
 void draw_compact(int width, ImFont *sm, ImFont *bg) {
-    const bool behind = g.have_window && g.game_fps > 0 && g.game_fps < kNtscHz - 3;
+    const Summary s = summarize();
+    const bool behind = g.have_window && g.speed > 0 && g.speed < 0.95;
     begin_panel("##smashing-perf-compact", width, 12 * g_scale, 8 * g_scale);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     // status dot, vertically centred on the big digits
@@ -253,7 +264,7 @@ void draw_compact(int width, ImFont *sm, ImFont *bg) {
     ImGui::SameLine();
     char buf[48];
     const float row_y = ImGui::GetCursorPosY();
-    std::snprintf(buf, sizeof buf, "%.0f", g.game_fps);
+    std::snprintf(buf, sizeof buf, "%.0f", s.avg > 0 ? 1000.0f / s.avg : 0.0f);
     text(bg, behind ? kEmber : kGold, buf);
     // small text: "fps" sits on the big digits' baseline, the rest is centred
     const float small_h = sm ? sm->FontSize : ImGui::GetFontSize();
@@ -264,11 +275,10 @@ void draw_compact(int width, ImFont *sm, ImFont *bg) {
     };
     const float baseline = lh - small_h - g_scale, centre = (lh - small_h) * 0.5f;
     small_after(3 * g_scale, baseline, kMuted, "fps");
-    const Summary s = summarize();
     std::snprintf(buf, sizeof buf, "%.1f ms", s.avg);
     small_after(10 * g_scale, centre, kText, buf);
     std::snprintf(buf, sizeof buf, "%.2fx", g.speed);
-    small_after(10 * g_scale, centre, kText, buf);
+    small_after(10 * g_scale, centre, behind ? kEmber : kText, buf);
     if (behind && g.interp_share >= 0.01) {
         std::snprintf(buf, sizeof buf, "INTERP %.0f%%", g.interp_share * 100.0);
         small_after(10 * g_scale, centre, kEmber, buf);
@@ -293,16 +303,17 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     ImGui::Dummy(ImVec2(0, 6 * g_scale));
     const float x0 = ImGui::GetCursorPosX();
     const float y0 = ImGui::GetCursorPosY();
-    const char *heads[3] = {"GAME fps", "FRAME ms", "SPEED"};
+    const bool behind = g.have_window && g.speed > 0 && g.speed < 0.95;
+    const char *heads[3] = {"FPS", "FRAME ms", "SPEED"};
     char vals[3][24];
-    std::snprintf(vals[0], sizeof vals[0], "%.0f", g.game_fps);
+    std::snprintf(vals[0], sizeof vals[0], "%.0f", s.avg > 0 ? 1000.0f / s.avg : 0.0f);
     std::snprintf(vals[1], sizeof vals[1], "%.1f", s.avg);
     std::snprintf(vals[2], sizeof vals[2], "%.2fx", g.speed);
     for (int i = 0; i < 3; ++i) {
         ImGui::SetCursorPos(ImVec2(x0 + col_w * (float)i, y0));
         ImGui::BeginGroup();
         label(sm, heads[i]);
-        text(bg, i == 0 ? kGold : kText, vals[i]);
+        text(bg, (i == 2 && behind) ? kEmber : (i == 0 ? kGold : kText), vals[i]);
         ImGui::EndGroup();
     }
 
@@ -378,14 +389,17 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     ImGui::EndGroup();
     ImGui::SetCursorPos(ImVec2(tx + tile_w, ty2));
     ImGui::BeginGroup();
-    label(sm, "PRESENT");
-    if (g.cadence.valid) {
-        std::snprintf(buf, sizeof buf, "%.0f fps", g.cadence.fps);
-        text(sm, kText, buf);
-        std::snprintf(buf, sizeof buf, "p99 %.1f ms", g.cadence.p99_us / 1000.0);
+    label(sm, "EMULATION");
+    std::snprintf(buf, sizeof buf, "%.0f vblanks/s", g.game_fps);
+    text(sm, behind ? kEmber : kText, buf);
+    {   // how often the game draws: every vblank (60 fps), every 2nd (30), ...
+        const int every = s.median > 0 ? (int)(s.median / (1000.0f / (float)kNtscHz) + 0.5f) : 0;
+        if (every >= 2)
+            std::snprintf(buf, sizeof buf, "draws every %d%s vblank", every,
+                          every == 2 ? "nd" : (every == 3 ? "rd" : "th"));
+        else if (every == 1) std::snprintf(buf, sizeof buf, "draws every vblank");
+        else std::snprintf(buf, sizeof buf, "-");
         text(sm, kMuted, buf);
-    } else {
-        text(sm, kMuted, "-");
     }
     ImGui::EndGroup();
     end_panel();
