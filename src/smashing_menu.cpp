@@ -8,8 +8,10 @@
 //    psx_menu_host.h and recomp-ui's docs/RUNTIME_UI.md give for a title that
 //    wants the full menu.
 // 2. Add a "Smashing" page with our own rows (recomp-ui title rows,
-//    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS). Without that recomp-ui change the
-//    page is simply absent and everything else still works.
+//    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status.
+//    The overlay draws through the title HUD hooks in the same recomp-ui
+//    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without that change the page
+//    is simply absent and everything else still works.
 //
 // Both must happen before the game window opens; static initializers do it.
 // Compiles to nothing when recomp-ui is missing, and on SDL2, where the
@@ -24,13 +26,20 @@
 #include "psx_menu_host.h"
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
+#include "smashing_overlay.h"
 #include "smashing_settings.h"
 
 namespace {
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_DISCORD };
+enum { ROW_OVERLAY, ROW_DISCORD };
+const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const RecompRuntimeUiItem kRows[] = {
+    {"title.perf_overlay", "Smashing", "Performance overlay",
+     "Frame rate, frame time, where the game's code is running and which level "
+     "is loaded, drawn over the game. Compact is one line; Full adds the "
+     "frame-time graph.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
     {"title.discord_status", "Smashing", "Discord status",
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
@@ -38,10 +47,12 @@ const RecompRuntimeUiItem kRows[] = {
 };
 
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
+    if (item == &kRows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
     if (item == &kRows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
+    if (item == &kRows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
     if (item == &kRows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
     return 0;
 }
@@ -51,9 +62,18 @@ int row_enabled(void *, const RecompRuntimeUiItem *item) {
     return 1;
 }
 
+#if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_HUD)
+void hud_setup(void *, void *atlas) { smashing_overlay_hud_setup(atlas); }
+int hud_active(void *) { return smashing_overlay_hud_active(); }
+void hud_draw(void *, int w, int h) { smashing_overlay_hud_draw(w, h); }
+#endif
+
 const RecompUiPsxTitleRows kTitleRows = {
     kRows, sizeof kRows / sizeof kRows[0], nullptr,
     row_get, row_set, nullptr, row_enabled,
+#if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_HUD)
+    hud_setup, hud_active, hud_draw,
+#endif
 };
 #endif
 

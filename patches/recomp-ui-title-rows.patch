@@ -1,6 +1,6 @@
 diff -ruN a/CMakeLists.txt b/CMakeLists.txt
---- a/CMakeLists.txt	2026-12-13 15:21:45.072442724 -0500
-+++ b/CMakeLists.txt	2026-12-13 15:21:45.076558796 -0500
+--- a/CMakeLists.txt	2026-12-13 16:52:31.673041474 -0500
++++ b/CMakeLists.txt	2026-12-13 16:52:31.674526110 -0500
 @@ -408,6 +408,22 @@
          endif()
          add_test(NAME recomp-ui-psx-menu-provider
@@ -25,8 +25,8 @@ diff -ruN a/CMakeLists.txt b/CMakeLists.txt
          message(STATUS "recomp-ui: psx menu provider test skipped "
                         "(no psxrecomp at RECOMP_UI_PSXRECOMP_ROOT)")
 diff -ruN a/src/consoles/psx/psx_menu_provider.cpp b/src/consoles/psx/psx_menu_provider.cpp
---- a/src/consoles/psx/psx_menu_provider.cpp	2026-12-13 15:21:45.071079570 -0500
-+++ b/src/consoles/psx/psx_menu_provider.cpp	2026-12-13 15:21:45.075274860 -0500
+--- a/src/consoles/psx/psx_menu_provider.cpp	2026-12-13 16:52:31.656992752 -0500
++++ b/src/consoles/psx/psx_menu_provider.cpp	2026-12-13 16:52:31.658342562 -0500
 @@ -111,7 +111,28 @@
       RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kDitherChoices, 3, nullptr},
  };
@@ -116,10 +116,13 @@ diff -ruN a/src/consoles/psx/psx_menu_provider.cpp b/src/consoles/psx/psx_menu_p
      cfg.extra_items = g_items;
      cfg.extra_item_count = n;
      g_ui = recomp_runtime_ui_create_standard(&cfg);
-@@ -435,6 +480,11 @@
+@@ -435,6 +480,14 @@
  }  // namespace rui_psx
  
  extern "C" const PsxMenuProvider *recomp_ui_psx_menu_provider(void) { return &rui_psx::g_provider; }
++const RecompUiPsxTitleRows *rui_psx::title_rows_locked() {
++    return rui_psx::g_has_title ? &rui_psx::g_title : nullptr;
++}
 +extern "C" void recomp_ui_psx_menu_set_title_rows(const RecompUiPsxTitleRows *rows) {
 +    std::lock_guard<std::mutex> lk(rui_psx::lock());
 +    rui_psx::g_has_title = rows && rows->items && rows->count;
@@ -128,9 +131,66 @@ diff -ruN a/src/consoles/psx/psx_menu_provider.cpp b/src/consoles/psx/psx_menu_p
  extern "C" void recomp_ui_psx_menu_input(int in) {
      std::lock_guard<std::mutex> lk(rui_psx::lock());
      rui_psx::input(in);
+diff -ruN a/src/consoles/psx/psx_menu_provider_imgui.cpp b/src/consoles/psx/psx_menu_provider_imgui.cpp
+--- a/src/consoles/psx/psx_menu_provider_imgui.cpp	2026-12-13 16:52:31.669178380 -0500
++++ b/src/consoles/psx/psx_menu_provider_imgui.cpp	2026-12-13 16:52:31.670490916 -0500
+@@ -111,12 +111,20 @@
+ void draw(int w, int h) {
+     std::lock_guard<std::mutex> lk(lock());
+     RecompRuntimeUi *ui = model();
+-    if (!ui || !recomp_runtime_ui_is_open(ui) || w <= 0 || h <= 0) return;
++    if (!ui || w <= 0 || h <= 0) return;
++    const bool open = recomp_runtime_ui_is_open(ui) != 0;
++    // The title's HUD draws in the same frame, under the menu, while it asks to.
++    const RecompUiPsxTitleRows *title = title_rows_locked();
++    const bool hud = title && title->hud_draw &&
++                     (!title->hud_active || title->hud_active(title->context));
++    if (!open && !hud) return;
+     ImGuiContext *prev = ImGui::GetCurrentContext();
+     if (!g_ctx) {
+         g_ctx = ImGui::CreateContext();
+         ImGui::SetCurrentContext(g_ctx);
+         ImGui::GetIO().IniFilename = nullptr;
++        // Before the atlas is built (first NewFrame): the title's fonts.
++        if (title && title->hud_setup) title->hud_setup(title->context, ImGui::GetIO().Fonts);
+     }
+     ImGui::SetCurrentContext(g_ctx);
+     if (!g_gl_ready) g_gl_ready = ImGui_ImplOpenGL3_Init(nullptr);
+@@ -134,7 +142,8 @@
+     g_last_ns = now;
+     ImGui_ImplOpenGL3_NewFrame();
+     ImGui::NewFrame();
+-    recomp_runtime_ui_render_imgui(ui);
++    if (hud) title->hud_draw(title->context, w, h);
++    if (open) recomp_runtime_ui_render_imgui(ui);
+     ImGui::Render();
+     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+     ImGui::SetCurrentContext(prev);
+diff -ruN a/src/consoles/psx/psx_menu_provider_internal.h b/src/consoles/psx/psx_menu_provider_internal.h
+--- a/src/consoles/psx/psx_menu_provider_internal.h	2026-12-13 16:52:31.663200372 -0500
++++ b/src/consoles/psx/psx_menu_provider_internal.h	2026-12-13 16:52:31.664361454 -0500
+@@ -4,6 +4,7 @@
+ #pragma once
+ 
+ #include "recomp_runtime_ui.h"
++#include "recomp_ui_psx_menu.h"
+ 
+ #include <mutex>
+ 
+@@ -15,6 +16,10 @@
+ RecompRuntimeUi *model();           // NULL when not attached
+ void input(int recomp_runtime_ui_input);  // caller holds lock()
+ 
++// The title's rows and HUD (recomp_ui_psx_menu_set_title_rows), or nullptr.
++// Call with lock() held; the pointer is valid until the lock is released.
++const RecompUiPsxTitleRows *title_rows_locked();
++
+ // Presentation side (psx_menu_provider_imgui.cpp; tests stub these).
+ int  sdl_event(const void *sdl_event);      // main thread
+ void draw(int framebuffer_w, int framebuffer_h);  // GL thread
 diff -ruN a/src/recomp_ui_psx_menu.h b/src/recomp_ui_psx_menu.h
---- a/src/recomp_ui_psx_menu.h	2026-12-13 15:21:45.069759528 -0500
-+++ b/src/recomp_ui_psx_menu.h	2026-12-13 15:21:45.074019569 -0500
+--- a/src/recomp_ui_psx_menu.h	2026-12-13 16:52:31.650285936 -0500
++++ b/src/recomp_ui_psx_menu.h	2026-12-13 16:52:31.651793234 -0500
 @@ -12,6 +12,8 @@
   *     are psxrecomp's Image Filtering mod now, not menu rows.)
   *     Disc: selected disc and Insert disc and resume (multi-disc titles,
@@ -140,7 +200,7 @@ diff -ruN a/src/recomp_ui_psx_menu.h b/src/recomp_ui_psx_menu.h
   *   - Opens with F10 or Ctrl+L, or Select + L3 on a controller; arrows,
   *     Enter/Space, Esc/Backspace, D-pad, Cross/Circle navigate.
   *
-@@ -26,17 +28,47 @@
+@@ -26,17 +28,60 @@
  #ifndef RECOMP_UI_PSX_MENU_H
  #define RECOMP_UI_PSX_MENU_H
  
@@ -182,7 +242,20 @@ diff -ruN a/src/recomp_ui_psx_menu.h b/src/recomp_ui_psx_menu.h
 +    int (*set_value)(void *context, const struct RecompRuntimeUiItem *item, int value);
 +    int (*run_action)(void *context, const struct RecompRuntimeUiItem *item);
 +    int (*is_enabled)(void *context, const struct RecompRuntimeUiItem *item);
++    /* Optional title HUD, drawn with the provider's Dear ImGui context on the
++     * GL thread (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). hud_setup runs once per
++     * context, before its font atlas is built (imgui_font_atlas is an
++     * ImFontAtlas*): add the default font first so the menu keeps it, then
++     * any of the title's own. While hud_active returns non-zero, hud_draw
++     * runs every presented frame inside the provider's ImGui frame, before
++     * (under) the menu, with the drawable size. ImGui calls only -- no
++     * NewFrame/Render -- and never call back into the provider from them.
++     * The overlay layer is left out of screenshots. Any may be NULL. */
++    void (*hud_setup)(void *context, void *imgui_font_atlas);
++    int (*hud_active)(void *context);
++    void (*hud_draw)(void *context, int width, int height);
 +} RecompUiPsxTitleRows;
++#define RECOMP_UI_PSX_MENU_HAS_TITLE_HUD 1
 +void recomp_ui_psx_menu_set_title_rows(const RecompUiPsxTitleRows *rows);
 +
  #ifdef __cplusplus
@@ -190,7 +263,7 @@ diff -ruN a/src/recomp_ui_psx_menu.h b/src/recomp_ui_psx_menu.h
  #endif
 diff -ruN a/tests/psx_menu_title_rows_test.cpp b/tests/psx_menu_title_rows_test.cpp
 --- a/tests/psx_menu_title_rows_test.cpp	1969-12-31 19:00:00.000000000 -0500
-+++ b/tests/psx_menu_title_rows_test.cpp	2026-12-13 15:21:49.197234049 -0500
++++ b/tests/psx_menu_title_rows_test.cpp	2026-12-13 16:52:31.675738399 -0500
 @@ -0,0 +1,237 @@
 +// psx_menu_title_rows_test: title rows (recomp_ui_psx_menu_set_title_rows) in
 +// recomp-ui's psxrecomp menu provider, against the same fake PsxMenuHost as

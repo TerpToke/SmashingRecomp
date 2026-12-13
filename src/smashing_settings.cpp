@@ -20,6 +20,7 @@
 namespace {
 
 std::atomic<int> g_discord{1};
+std::atomic<int> g_overlay{0};
 std::once_flag g_loaded;
 std::mutex g_save_lock;
 
@@ -60,6 +61,8 @@ void load() {
     while (std::fgets(line, sizeof line, f)) {
         int v = 0;
         if (std::sscanf(line, " discord = %d", &v) == 1) g_discord = v ? 1 : 0;
+        else if (std::sscanf(line, " overlay = %d", &v) == 1)
+            g_overlay = v < 0 ? 0 : (v > 2 ? 2 : v);
     }
     std::fclose(f);
 }
@@ -75,6 +78,8 @@ void save() {
     if (!f) return;
     std::fprintf(f, "; Smashing settings, written by the game menu (F10 > Smashing).\n");
     std::fprintf(f, "discord = %d\n", g_discord.load());
+    std::fprintf(f, "; performance overlay: 0 off, 1 compact, 2 full\n");
+    std::fprintf(f, "overlay = %d\n", g_overlay.load());
     std::fclose(f);
 }
 
@@ -88,6 +93,17 @@ int smashing_discord_enabled(void) {
 void smashing_set_discord_enabled(int on) {
     ensure_loaded();
     g_discord = on ? 1 : 0;
+    save();
+}
+
+int smashing_overlay_mode(void) {
+    ensure_loaded();
+    return g_overlay.load();
+}
+
+void smashing_set_overlay_mode(int mode) {
+    ensure_loaded();
+    g_overlay = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
     save();
 }
 

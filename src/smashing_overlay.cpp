@@ -1,0 +1,429 @@
+// smashing_overlay.cpp -- see smashing_overlay.h.
+//
+// What it reads, all of it data the runtime already keeps:
+//   game fps / speed   s_frame_count, the runtime's guest frame counter
+//   frame time graph   time between our own draws = time between presents
+//   present / hitches  psx_video_telemetry_cadence()
+//   native vs interp   psx_execution_counts()
+//   renderer, scale    psx_video_telemetry_snapshot()
+//   level              which of the disc's 15 GAME.BAF code overlays sits at
+//                      0x801F6000, by a hash of its first KiB of code
+// Look: the canvas "Smashing diagnostics overlay" -- the game's HUD gold
+// (#E8C810) and outline olive, water teal for on-budget, ember for over.
+#include "smashing_overlay.h"
+#include "smashing_settings.h"
+
+#if defined(__has_include)
+#if __has_include("imgui.h") && __has_include("execution_counts.h") && \
+    __has_include("video_telemetry.h")
+#define SMASHING_OVERLAY_AVAILABLE 1
+#endif
+#endif
+
+#if defined(SMASHING_OVERLAY_AVAILABLE)
+#include "execution_counts.h"
+#include "imgui.h"
+#include "video_telemetry.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cfloat>
+#include <cstring>
+
+extern "C" {
+extern uint64_t s_frame_count;              // guest frames (runtime, C linkage)
+const uint8_t *replay_host_ram(void);       // guest main RAM (runtime)
+}
+
+namespace {
+
+// ---- palette (canvas spec) ------------------------------------------------
+constexpr ImU32 kGold   = IM_COL32(0xE8, 0xC8, 0x10, 0xFF);
+constexpr ImU32 kText   = IM_COL32(0xED, 0xE6, 0xC8, 0xFF);
+constexpr ImU32 kMuted  = IM_COL32(0xB3, 0xAA, 0x85, 0xFF);
+constexpr ImU32 kTeal   = IM_COL32(0x58, 0xA0, 0xB8, 0xFF);
+constexpr ImU32 kTealLt = IM_COL32(0xA0, 0xC8, 0xD8, 0xFF);
+constexpr ImU32 kEmber  = IM_COL32(0xFF, 0x8A, 0x3D, 0xFF);
+constexpr ImU32 kTrack  = IM_COL32(0xED, 0xE6, 0xC8, 0x1F);
+constexpr ImU32 kRule   = IM_COL32(0xE8, 0xC8, 0x10, 0x2E);
+constexpr ImVec4 kPanel(16 / 255.f, 15 / 255.f, 6 / 255.f, 0.82f);
+constexpr ImVec4 kEdge(0xE8 / 255.f, 0xC8 / 255.f, 0x10 / 255.f, 0.28f);
+
+// ---- the disc's level overlays (GAME.BAF, loaded whole at 0x801F6000) -----
+// FNV-1a 64 of bytes 0x40..0x440 of each overlay as stored on the disc
+// (SLUS-01128, SHA-1 1553caad...). All 15 differ. Names are the disc's own.
+struct Level { const char *name; uint64_t hash; };
+const Level kLevels[] = {
+    {"BAMBOO", 0xba9b23b8b6d42dd5ull},
+    {"CAPYBARA", 0xdf208a21c93d81cbull},
+    {"COVER", 0x4effb5326719f0deull},
+    {"GEYSER", 0xbee1f34b72e7f62aull},
+    {"GULL", 0xd29b544e7d5ebb31ull},
+    {"MENU", 0x1cbd4b16043d5299ull},
+    {"MTAILS", 0x80b5c13b942a35fbull},
+    {"NIGHT", 0x9ffec61d4fedca36ull},
+    {"NILE", 0xf137678125c2254bull},
+    {"RAVEN", 0xd72954e975e45350ull},
+    {"SAVANNAH", 0xe8a04ef4459228b6ull},
+    {"SPHX", 0x8003d5476bb07ee1ull},
+    {"STALAC", 0x4c4d8b6eb69dcfa7ull},
+    {"VINE", 0xe5e6b0b80be706c4ull},
+    {"WTHINGS", 0x06f2f508d5168b75ull},
+};
+constexpr uint32_t kOverlayCodePhys = 0x001F6040u;  // 0x801F6040, first code
+constexpr uint32_t kOverlayCodeLen = 0x400u;
+
+uint64_t fnv1a(const uint8_t *p, size_t n) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 0x100000001b3ull; }
+    return h;
+}
+
+const char *current_level() {
+    const uint8_t *ram = replay_host_ram();
+    if (!ram) return nullptr;
+    const uint64_t h = fnv1a(ram + kOverlayCodePhys, kOverlayCodeLen);
+    for (const Level &l : kLevels) if (l.hash == h) return l.name;
+    return nullptr;  // between levels, mid-load, or none loaded yet
+}
+
+// ---- sampling ---------------------------------------------------------------
+constexpr double kNtscHz = 59.94;   // SLUS-01128 is NTSC
+constexpr int kRing = 90;           // frame-time graph length
+constexpr int kSpark = 30;          // compact sparkline length
+
+using clock = std::chrono::steady_clock;
+
+struct Stats {
+    float frame_ms[kRing] = {};     // newest at head-1
+    int head = 0, filled = 0;
+    clock::time_point last_draw{};
+    // 500 ms window
+    clock::time_point window_start{};
+    uint64_t window_frames = 0, window_native = 0, window_interp = 0;
+    double game_fps = 0, speed = 0, interp_share = 0;
+    bool have_window = false;
+    PsxPresentCadence cadence{};
+    PsxVideoTelemetry video{};
+    const char *level = nullptr;
+} g;
+
+uint64_t guest_frames() { return *(volatile uint64_t *)&s_frame_count; }
+
+void sample(clock::time_point now) {
+    if (g.last_draw.time_since_epoch().count()) {
+        const float ms = std::chrono::duration<float, std::milli>(now - g.last_draw).count();
+        if (ms > 0.f && ms < 1000.f) {  // a pause (menu, focus loss) is not a frame
+            g.frame_ms[g.head] = ms;
+            g.head = (g.head + 1) % kRing;
+            g.filled = std::min(g.filled + 1, kRing);
+        }
+    }
+    g.last_draw = now;
+
+    const double since = std::chrono::duration<double>(now - g.window_start).count();
+    if (g.have_window && since < 0.5) return;
+    uint64_t native = 0, interp = 0, missed = 0;
+    psx_execution_counts(&native, &interp, &missed);
+    const uint64_t frames = guest_frames();
+    if (g.have_window && since > 0) {
+        g.game_fps = (double)(frames - g.window_frames) / since;
+        g.speed = g.game_fps / kNtscHz;
+        const uint64_t dn = native - g.window_native, di = interp - g.window_interp;
+        g.interp_share = (dn + di) ? (double)di / (double)(dn + di) : 0.0;
+    }
+    g.window_start = now;
+    g.window_frames = frames;
+    g.window_native = native;
+    g.window_interp = interp;
+    g.have_window = true;
+    psx_video_telemetry_cadence(1000, 0, &g.cadence);
+    psx_video_telemetry_snapshot(&g.video);
+    g.level = current_level();
+}
+
+float frame_at(int age) {  // age 0 = newest
+    return g.frame_ms[((g.head - 1 - age) % kRing + kRing) % kRing];
+}
+
+struct Summary { float avg = 0, max = 0, low1_fps = 0; int hitches = 0; };
+Summary summarize() {
+    Summary s;
+    if (!g.filled) return s;
+    float sorted[kRing];
+    for (int i = 0; i < g.filled; ++i) {
+        const float ms = frame_at(i);
+        sorted[i] = ms;
+        s.avg += ms;
+        s.max = std::max(s.max, ms);
+        if (ms > 25.0f) ++s.hitches;  // 1.5x a 60 Hz frame: a visible stutter
+    }
+    s.avg /= (float)g.filled;
+    std::sort(sorted, sorted + g.filled);
+    const float p99 = sorted[std::min(g.filled - 1, (int)(g.filled * 0.99f))];
+    s.low1_fps = p99 > 0 ? 1000.0f / p99 : 0;
+    return s;
+}
+
+// ---- fonts ------------------------------------------------------------------
+// ImGui 1.91's default font (ProggyClean, a monospace pixel font) is crisp
+// only at whole multiples of 13 px, so the overlay brings its own sizes
+// instead of stretching one: 13/26/39 for labels, 26/52/78 for big numbers.
+ImFont *g_small[3] = {}, *g_big[3] = {};
+
+int tier(int height) { return height >= 2000 ? 2 : (height >= 1300 ? 1 : 0); }
+
+// ---- drawing ---------------------------------------------------------------
+float g_scale = 1;  // 1x / 2x / 3x, from the tier
+
+void text(ImFont *font, ImU32 color, const char *s) {
+    if (font) ImGui::PushFont(font);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextUnformatted(s);
+    ImGui::PopStyleColor();
+    if (font) ImGui::PopFont();
+}
+
+void graph(float width, float height, int count, float max_ms) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(width, height));
+    const float bar_w = width / (float)count;
+    auto y_of = [&](float ms) { return p.y + height - std::min(ms, max_ms) / max_ms * height; };
+    const int n = std::min(count, g.filled);
+    for (int i = 0; i < n; ++i) {
+        const float ms = frame_at(i);
+        const float x1 = p.x + width - (float)i * bar_w;
+        const float x0 = x1 - std::max(1.0f, bar_w - g_scale);
+        dl->AddRectFilled(ImVec2(x0, y_of(ms)), ImVec2(x1, p.y + height), ms > 20.0f ? kEmber : kTeal);
+    }
+    dl->AddLine(ImVec2(p.x, p.y + height), ImVec2(p.x + width, p.y + height), kTrack, g_scale);
+}
+
+void dashed(float y, float x0, float x1, ImU32 color) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float dash = 4 * g_scale;
+    for (float x = x0; x < x1; x += dash * 2)
+        dl->AddLine(ImVec2(x, y), ImVec2(std::min(x + dash, x1), y), color, g_scale);
+}
+
+void begin_panel(const char *id, int width, float pad_x, float pad_y) {
+    const float margin = 20 * g_scale;
+    ImGui::SetNextWindowPos(ImVec2((float)width - margin, margin), ImGuiCond_Always, ImVec2(1, 0));
+    ImGui::SetNextWindowBgAlpha(kPanel.w);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kPanel);
+    ImGui::PushStyleColor(ImGuiCol_Border, kEdge);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * g_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, g_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad_x, pad_y));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10 * g_scale, 4 * g_scale));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove;
+    ImGui::Begin(id, nullptr, flags);
+}
+
+void end_panel() {
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(2);
+}
+
+const char *renderer_name(int r) {
+    switch (r) {
+    case PSX_VIDEO_OPENGL: return "OpenGL";
+    case PSX_VIDEO_VULKAN: return "Vulkan";
+    case PSX_VIDEO_SOFTWARE: return "Software";
+    default: return "-";
+    }
+}
+
+void draw_compact(int width, ImFont *sm, ImFont *bg) {
+    const bool behind = g.have_window && g.game_fps > 0 && g.game_fps < kNtscHz - 3;
+    begin_panel("##smashing-perf-compact", width, 12 * g_scale, 8 * g_scale);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    // status dot, vertically centred on the big digits
+    const ImVec2 c = ImGui::GetCursorScreenPos();
+    const float lh = bg ? bg->FontSize : ImGui::GetFontSize();
+    dl->AddCircleFilled(ImVec2(c.x + 4 * g_scale, c.y + lh * 0.5f), 4 * g_scale, behind ? kEmber : kTeal);
+    ImGui::Dummy(ImVec2(8 * g_scale, lh));
+    ImGui::SameLine();
+    char buf[48];
+    const float row_y = ImGui::GetCursorPosY();
+    std::snprintf(buf, sizeof buf, "%.0f", g.game_fps);
+    text(bg, behind ? kEmber : kGold, buf);
+    // small text: "fps" sits on the big digits' baseline, the rest is centred
+    const float small_h = sm ? sm->FontSize : ImGui::GetFontSize();
+    auto small_after = [&](float gap, float dy, ImU32 color, const char *s) {
+        ImGui::SameLine(0, gap);
+        ImGui::SetCursorPosY(row_y + dy);
+        text(sm, color, s);
+    };
+    const float baseline = lh - small_h - g_scale, centre = (lh - small_h) * 0.5f;
+    small_after(3 * g_scale, baseline, kMuted, "fps");
+    const Summary s = summarize();
+    std::snprintf(buf, sizeof buf, "%.1f ms", s.avg);
+    small_after(10 * g_scale, centre, kText, buf);
+    std::snprintf(buf, sizeof buf, "%.2fx", g.speed);
+    small_after(10 * g_scale, centre, kText, buf);
+    if (behind && g.interp_share >= 0.01) {
+        std::snprintf(buf, sizeof buf, "INTERP %.0f%%", g.interp_share * 100.0);
+        small_after(10 * g_scale, centre, kEmber, buf);
+    }
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(row_y);
+    graph(kSpark * 3 * g_scale, lh, kSpark, 40.0f);
+    end_panel();
+}
+
+void label(ImFont *sm, const char *s) { text(sm, kMuted, s); }
+
+void draw_full(int width, ImFont *sm, ImFont *bg) {
+    begin_panel("##smashing-perf-full", width, 18 * g_scale, 16 * g_scale);
+    const float col_w = 140 * g_scale;
+    char buf[64];
+    const Summary s = summarize();
+
+    text(sm, kGold, "SMASHING / DIAGNOSTICS");
+
+    // hero row: GAME / FRAME / SPEED
+    ImGui::Dummy(ImVec2(0, 6 * g_scale));
+    const float x0 = ImGui::GetCursorPosX();
+    const float y0 = ImGui::GetCursorPosY();
+    const char *heads[3] = {"GAME fps", "FRAME ms", "SPEED"};
+    char vals[3][24];
+    std::snprintf(vals[0], sizeof vals[0], "%.0f", g.game_fps);
+    std::snprintf(vals[1], sizeof vals[1], "%.1f", s.avg);
+    std::snprintf(vals[2], sizeof vals[2], "%.2fx", g.speed);
+    for (int i = 0; i < 3; ++i) {
+        ImGui::SetCursorPos(ImVec2(x0 + col_w * (float)i, y0));
+        ImGui::BeginGroup();
+        label(sm, heads[i]);
+        text(bg, i == 0 ? kGold : kText, vals[i]);
+        ImGui::EndGroup();
+    }
+
+    // frame-time graph, 90 presents, lines at 16.7 and 33.3 ms
+    ImGui::Dummy(ImVec2(0, 8 * g_scale));
+    label(sm, "FRAME TIME / LAST 90 FRAMES");
+    const float gw = col_w * 3 - 34 * g_scale, gh = 76 * g_scale, max_ms = 40.0f;
+    const ImVec2 gp = ImGui::GetCursorScreenPos();
+    graph(gw, gh, kRing, max_ms);
+    // room for the 16.7 / 33.3 labels, so the auto-sized panel includes them
+    ImGui::SameLine(0, 0);
+    ImGui::Dummy(ImVec2((sm ? sm->CalcTextSizeA(sm->FontSize, FLT_MAX, 0, "33.3").x : 28.0f) + 8 * g_scale, gh));
+    const float y16 = gp.y + gh - 16.7f / max_ms * gh, y33 = gp.y + gh - 33.3f / max_ms * gh;
+    dashed(y16, gp.x, gp.x + gw, IM_COL32(0xE8, 0xC8, 0x10, 0x8C));
+    dashed(y33, gp.x, gp.x + gw, IM_COL32(0xFF, 0x8A, 0x3D, 0x80));
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (sm) {
+        dl->AddText(sm, sm->FontSize, ImVec2(gp.x + gw + 6 * g_scale, y16 - sm->FontSize * 0.5f), kGold, "16.7");
+        dl->AddText(sm, sm->FontSize, ImVec2(gp.x + gw + 6 * g_scale, y33 - sm->FontSize * 0.5f), kEmber, "33.3");
+    }
+    std::snprintf(buf, sizeof buf, "avg %.1f ms  1%% low %.0f fps  max %.1f ms", s.avg, s.low1_fps, s.max);
+    text(sm, kMuted, buf);
+    std::snprintf(buf, sizeof buf, "hitches %d", s.hitches);
+    text(sm, s.hitches ? kEmber : kMuted, buf);
+
+    // rule
+    ImGui::Dummy(ImVec2(0, 6 * g_scale));
+    {
+        const ImVec2 r = ImGui::GetCursorScreenPos();
+        dl->AddLine(r, ImVec2(r.x + col_w * 3 - 10 * g_scale, r.y), kRule, g_scale);
+        ImGui::Dummy(ImVec2(0, 6 * g_scale));
+    }
+
+    // tiles: EXECUTION | LEVEL, then VIDEO | PRESENT
+    const float tile_w = col_w * 1.5f;
+    const float tx = ImGui::GetCursorPosX(), ty = ImGui::GetCursorPosY();
+    ImGui::BeginGroup();
+    label(sm, "EXECUTION");
+    {
+        const ImVec2 b = ImGui::GetCursorScreenPos();
+        const float bw = tile_w - 24 * g_scale, bh = 8 * g_scale;
+        const float native_w = bw * (float)(1.0 - g.interp_share);
+        dl->AddRectFilled(b, ImVec2(b.x + bw, b.y + bh), kTrack, bh * 0.5f);
+        dl->AddRectFilled(b, ImVec2(b.x + native_w, b.y + bh), kTeal, bh * 0.5f);
+        if (native_w < bw) dl->AddRectFilled(ImVec2(b.x + native_w, b.y), ImVec2(b.x + bw, b.y + bh), kEmber, bh * 0.5f);
+        ImGui::Dummy(ImVec2(bw, bh));
+    }
+    std::snprintf(buf, sizeof buf, "native %.1f%%", (1.0 - g.interp_share) * 100.0);
+    text(sm, kTealLt, buf);
+    std::snprintf(buf, sizeof buf, "interp %.1f%%", g.interp_share * 100.0);
+    text(sm, g.interp_share >= 0.01 ? kEmber : kMuted, buf);
+    ImGui::EndGroup();
+
+    ImGui::SetCursorPos(ImVec2(tx + tile_w, ty));
+    ImGui::BeginGroup();
+    label(sm, "LEVEL");
+    text(bg, kGold, g.level ? g.level : "-");
+    text(sm, kMuted, g.level ? "GAME.BAF overlay" : "none matched");
+    ImGui::EndGroup();
+
+    ImGui::Dummy(ImVec2(0, 4 * g_scale));
+    const float ty2 = ImGui::GetCursorPosY();
+    ImGui::BeginGroup();
+    label(sm, "VIDEO");
+    if (g.video.valid) {
+        std::snprintf(buf, sizeof buf, "%s %dx", renderer_name(g.video.renderer), g.video.internal_scale);
+        text(sm, kText, buf);
+        std::snprintf(buf, sizeof buf, "%dx%d", g.video.drawable_width, g.video.drawable_height);
+        text(sm, kMuted, buf);
+    } else {
+        text(sm, kMuted, "-");
+    }
+    ImGui::EndGroup();
+    ImGui::SetCursorPos(ImVec2(tx + tile_w, ty2));
+    ImGui::BeginGroup();
+    label(sm, "PRESENT");
+    if (g.cadence.valid) {
+        std::snprintf(buf, sizeof buf, "%.0f fps", g.cadence.fps);
+        text(sm, kText, buf);
+        std::snprintf(buf, sizeof buf, "p99 %.1f ms", g.cadence.p99_us / 1000.0);
+        text(sm, kMuted, buf);
+    } else {
+        text(sm, kMuted, "-");
+    }
+    ImGui::EndGroup();
+    end_panel();
+}
+
+}  // namespace
+
+int smashing_overlay_hud_active(void) {
+    return smashing_overlay_mode() != SMASHING_OVERLAY_OFF;
+}
+
+void smashing_overlay_hud_setup(void *atlas_ptr) {
+    ImFontAtlas *atlas = static_cast<ImFontAtlas *>(atlas_ptr);
+    if (!atlas) return;
+    atlas->AddFontDefault();  // first: stays the menu's font, exactly as before
+    for (int t = 0; t < 3; ++t) {
+        ImFontConfig small_cfg, big_cfg;
+        small_cfg.SizePixels = 13.0f * (float)(t + 1);
+        big_cfg.SizePixels = 26.0f * (float)(t + 1);
+        g_small[t] = atlas->AddFontDefault(&small_cfg);
+        g_big[t] = atlas->AddFontDefault(&big_cfg);
+    }
+}
+
+void smashing_overlay_hud_draw(int width, int height) {
+    const int mode = smashing_overlay_mode();
+    if (mode == SMASHING_OVERLAY_OFF || width <= 0 || height <= 0) return;
+    sample(clock::now());
+    const int t = tier(height);
+    g_scale = (float)(t + 1);
+    if (mode == SMASHING_OVERLAY_COMPACT) draw_compact(width, g_small[t], g_big[t]);
+    else draw_full(width, g_small[t], g_big[t]);
+}
+
+#else  // no ImGui or runtime telemetry in this build: the row does nothing
+
+int smashing_overlay_hud_active(void) { return 0; }
+void smashing_overlay_hud_setup(void *) {}
+void smashing_overlay_hud_draw(int, int) {}
+
+#endif
