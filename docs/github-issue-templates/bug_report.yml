@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Smashing does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping. Please never attach or link a disc image, BIOS or save
+        from the original game; Smashing cannot accept game files.
+  - type: input
+    id: version
+    attributes:
+      label: Smashing version
+      description: Shown in the launcher's header, or the release zip's name.
+      placeholder: v0.1.0-playtest
+    validations:
+      required: true
+  - type: dropdown
+    id: disc
+    attributes:
+      label: Disc check
+      description: What did the launcher say about your disc?
+      options:
+        - Verified (green check)
+        - Refused
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game
+      description: Level or screen. The overlay's Full mode shows the LEVEL name (for example NIGHT or GEYSER).
+      placeholder: "NIGHT, by the stairs"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Picture settings
+      options:
+        - Default (unchanged)
+        - Faithful preset
+        - Best preset
+        - Custom
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Your PC
+      description: Windows version, graphics card, and controller if you used one.
+      placeholder: "Windows 11, RTX 3060, DualSense"
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or video
+      description: Optional. Drag files here. A performance overlay screenshot helps with slowdowns.

@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 13 December 2026*
+*Last updated: 14 December 2026*
 
 This document describes the planned direction of Smashing. It is a statement of
 intent, not a schedule; priorities may change as testing reveals new work.
@@ -10,6 +10,7 @@ intent, not a schedule; priorities may change as testing reveals new work.
 | Status | Meaning |
 |---|---|
 | **Done** | Shipped in a released or playtest build |
+| **Built** | Implemented and tested; not yet in a released build |
 | **Next** | In progress or scheduled for the coming milestone |
 | **Planned** | Supported by the current framework; not yet scheduled |
 | **Research** | Feasibility not yet established |
@@ -53,9 +54,15 @@ intent, not a schedule; priorities may change as testing reveals new work.
 | Full playthrough QA on default settings and on the *Best* preset | Next | All 15 levels; produces the known-issues list |
 | Live verification of Discord status | Next | Requires art upload to the Discord application |
 | Review of first-run defaults | Next | Informed by the QA pass |
-| README screenshots and support link | Next | |
-| Issue templates | Planned | Version, disc-check result and location in game |
-| `CHANGELOG.md` and release-notes template | Planned | |
+| Launcher and menu motion: eased hovers, sliding selections, page fades, smooth scrolling | Built | |
+| In-game menu rework: launcher font, header, rows, steppers, footer key caps | Built | |
+| Living background, themed per title and following the local time of day | Built | `theme_game.ini` `[ambient]` |
+| Synthesized sound palette for the launcher and menu | Built | `theme_game.ini` `[sound]` |
+| Transition from PLAY into the game | Built | |
+| Gliding focus ring for controller and keyboard | Built | |
+| README screenshots and support link | Next | Gameplay screenshots added; launcher screenshot and support link remain |
+| Issue templates | Built | Bug report and idea forms in `docs/github-issue-templates/`; move to `.github/ISSUE_TEMPLATE/` to enable |
+| `CHANGELOG.md` and release-notes template | Next | `CHANGELOG.md` started |
 | First public GitHub release | Planned | |
 | QuiverLauncher catalog listing | Planned | Submission process to be confirmed |
 
@@ -110,6 +117,7 @@ intent, not a schedule; priorities may change as testing reveals new work.
 
 | Item | Status |
 |---|---|
+| Reduced motion (title setting, and Windows' animation switch) | Built |
 | Interface scaling and larger text | Planned |
 | High-contrast theme | Planned |
 | Complete input remapping review | Planned |
@@ -136,6 +144,7 @@ ports built on recomp-ui.
 | Phase | Scope | Status |
 |---|---|---|
 | **1. Extract** | Generic performance overlay with an optional per-game location hook; Discord status module; in-game menu page helpers; theme files with a documented palette and contrast requirements | Planned |
+| **1a. Feel** | Motion layer, living background (canopy, motes, embers, snow), synthesized sound palettes (marimba, glass, soft) and the PLAY transition, each chosen per title in `theme_game.ini` | Built |
 | **2. Brand pack** | Generator that turns one master image into the logo mark, cover art, Windows and window icons and Discord art, together with their packaging notices and fingerprints; brand guidelines template | Planned |
 | **3. Onboarding** | Generalised setup wizard and GitHub publishing wizard for any psxrecomp title; "start a new port" guide | Planned |
 | **4. Other consoles** | Adaptation to other recomp-ui platforms | Research |
@@ -146,7 +155,7 @@ ports built on recomp-ui.
 
 | Item | Status |
 |---|---|
-| Contribution guide (`CONTRIBUTING.md`) | Planned |
+| Contribution guide (`CONTRIBUTING.md`) | Built |
 | Release automation: package, checksum, release notes and draft release in one step | Planned |
 | Automated checks for Smashing's own code, requiring no game data | Planned |
 | Regular rebasing of the forks onto upstream psxrecomp and recomp-ui | Planned |

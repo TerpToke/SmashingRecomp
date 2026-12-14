@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to Smashing are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- A living background behind the launcher and the in-game menu: light shafts
+  through the jungle canopy, pollen on a turning current of air, and fireflies
+  that blink, wander and gather around a resting pointer or the PLAY button.
+  The light follows the local time of day.
+- Synthesized interface sound (marimba): hover and navigation notes from one
+  pentatonic scale, confirm and back cues, value changes, menu open and close,
+  and a rising swell when the game starts. No sample files are used.
+- A transition from PLAY into the game, and a fade in from black when the game
+  starts.
+- A focus ring that glides between items when using a controller or keyboard.
+- Smooth mouse-wheel scrolling in the launcher and the in-game menu.
+- Reduced motion: `motion = reduced` in `theme_game.ini`, or automatically when
+  Windows' animation effects are turned off.
+- Gameplay screenshots in the README.
+- GitHub issue forms for bug reports and ideas, and a contributing guide.
+
+### Changed
+- The in-game menu uses the launcher's typeface (Lato) at a sharp, native size,
+  with a new header, a centred value column, a single stepper for number
+  settings, key-cap control hints and a primary Resume button.
+- The in-game menu panel is shorter so more of the game shows around it.
+- Hover and press colours on buttons, checkboxes, dropdowns and sliders ease
+  instead of switching.
+- Settings sections and in-game menu pages open at the top of their list.
+- Slimmer, rounded scrollbars.
+
+## [0.1.0-playtest] - 2026-12-13
+
+### Added
+- The complete game, recompiled to run natively on Windows from the player's own
+  verified disc (SLUS-01128).
+- A themed launcher with the Smashing logo, cover art and application icon.
+- Settings in a sidebar layout across nine sections, with Faithful and Best
+  picture presets.
+- An in-game menu matching the launcher, usable with mouse, keyboard (arrows or
+  WASD) and controller.
+- A performance overlay with a frame-time graph and GPU wait statistics.
+- Optional Discord status.
+- Disc verification against the Redump record, with a clear message when a
+  disc is refused.
+- Release packaging with licence texts and asset notices.
+
+[Unreleased]: ../../compare/v0.1.0-playtest...HEAD
+[0.1.0-playtest]: ../../releases/tag/v0.1.0-playtest

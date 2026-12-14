@@ -1,6 +1,6 @@
 diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
 --- a/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 00:06:17.987031386 -0500
-+++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 03:19:45.996547074 -0500
++++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 03:54:34.197174157 -0500
 @@ -41,6 +41,11 @@
  #include "launcher_sdlcompat.h"   // pulls the right SDL header + event shim
  
@@ -13,7 +13,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
  #include "consoles/ps2/ps2_background.hpp"
  #include "consoles/gamecube/gamecube_background.hpp"
  #include "launcher_nav.h"
-@@ -1624,6 +1629,20 @@
+@@ -1624,6 +1629,21 @@
  }
  
  // ---- DPI: rebuild fonts + re-derive style from an unscaled baseline ----------
@@ -28,13 +28,14 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +    s.mote = v4((a->set_mask & LAUNCHER_AMBIENT_MOTE) ? a->mote : th.text);
 +    s.glow = v4((a->set_mask & LAUNCHER_AMBIENT_GLOW) ? a->glow : th.accent2);
 +    s.beam = v4((a->set_mask & LAUNCHER_AMBIENT_BEAM) ? a->beam : th.text);
++    s.hour = a->hour;
 +    return s;
 +}
 +
  static void apply_theme_style(const LauncherTheme& th);
  void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
                   const char* jp_font_path, const char* symbols_font_path,
-@@ -1727,11 +1746,23 @@
+@@ -1727,11 +1747,23 @@
  #if defined(__ANDROID__)
      style.TouchExtraPadding = ImVec2(5.0f, 5.0f);
      style.ScrollbarSize = 24.0f;
@@ -58,7 +59,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      style.Colors[ImGuiCol_PopupBg]         = col(th.panel);
      style.Colors[ImGuiCol_Border]          = col(th.border);
      style.Colors[ImGuiCol_FrameBg]         = col(th.control);
-@@ -1750,9 +1781,10 @@
+@@ -1750,14 +1782,20 @@
      style.Colors[ImGuiCol_TextLink]        = col(th.accent2);
  #endif
      style.Colors[ImGuiCol_Separator]       = col(th.border);
@@ -70,7 +71,17 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      // Gamepad/keyboard focus ring: bright cyan so a Deck user always sees where
      // they are. NavCursor is the 1.91.4+ name; older ImGui (e.g. an rt64 host on
      // 1.90.x) calls the same slot NavHighlight.
-@@ -1902,11 +1934,52 @@
+ #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 19140
+     style.Colors[ImGuiCol_NavCursor]       = col(th.focus_ring);
++#if defined(IMGUI_HAS_RECOMP_NAV_RECT)
++    // The launcher draws one focus ring that glides from item to item
++    // (draw_focus_ring); ImGui's own per-item ring stays hidden.
++    style.Colors[ImGuiCol_NavCursor].w = 0.0f;
++#endif
+ #else
+     style.Colors[ImGuiCol_NavHighlight]    = col(th.focus_ring);
+ #endif
+@@ -1902,18 +1940,63 @@
      // A button that is off is drawn off: the panel's own fill, no glow, a
      // muted label. With the accent fill and only its label faded, a PLAY that
      // refused the disc read as active at a glance.
@@ -82,7 +93,8 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +    const float press = ui_motion::fade(item + 1, enabled && act && hov, 40.0f);
 +    const float now = (float)ImGui::GetTime();
 +    // At rest a ready button breathes, slowly; pointed at, the fireflies come.
-+    const float breathe = enabled ? 0.18f * (0.5f + 0.5f * std::sin(now * 1.7f)) * (1.0f - lift) : 0.0f;
++    const bool still = ui_motion::reduced();
++    const float breathe = enabled && !still ? 0.18f * (0.5f + 0.5f * std::sin(now * 1.7f)) * (1.0f - lift) : 0.0f;
 +    if (enabled && (hov || foc))
 +        ui_ambient::launcher_field().attract(ImVec2((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f));
 +    if (enabled) glow_rect(dl, mn, mx, r, th.accent, 1.0f + 0.6f * lift + breathe, 6);
@@ -91,10 +103,11 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      grad_rect(dl, mn, mx, r, top, bot);
 -    dl->AddRect(mn, mx, enabled ? imcol(th.accent, hov ? 0.9f : 0.5f) : imcol(th.border),
 +    // Now and then a glint of light crosses the face.
-+    if (enabled) {
++    if (enabled && !still) {
 +        const float period = 7.0f, sweep = 0.9f;
 +        const float t = std::fmod(now + 2.0f, period) / sweep;
 +        if (t < 1.0f) {
++            ui_motion::mark_busy();   // a smooth glint, even when nothing else moves
 +            const float w = mx.x - mn.x, band = std::max(px(18.0f), w * 0.12f);
 +            const float x = mn.x - band + (w + band * 2.0f) * (t * t * (3.0f - 2.0f * t));
 +            const float skew = (mx.y - mn.y) * 0.45f;
@@ -125,7 +138,16 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
                  r, 0, px(1.0f));  // crisp edge
      // InvisibleButton draws no nav highlight itself — paint the cyan focus ring
      // when nav-focused so the CTA reads as selectable via controller/keyboard.
-@@ -1940,6 +2013,18 @@
++#if !defined(IMGUI_HAS_RECOMP_NAV_RECT)   // else the gliding ring covers it
+     if (foc) {
+         ImVec2 om = ImVec2(mn.x - px(2), mn.y - px(2)), ox = ImVec2(mx.x + px(2), mx.y + px(2));
+         dl->AddRect(om, ox, imcol(th.focus_ring), r + px(2), 0, px(th.focus_ring_width));
+     }
++#endif
+ 
+     // centered "▶ label"
+     float th_h = ImGui::GetTextLineHeight();
+@@ -1940,6 +2023,18 @@
  static bool g_psx_row_rule_next = false;
  static bool g_psx_section_has_content = false;
  static const char* g_psx_section_title = nullptr;
@@ -144,7 +166,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
  static bool psx_eyebrow_repeats_title(const char* s) {
      if (!g_psx_section_title || !s) return false;
      auto same = [](const char* a, const char* b) {
-@@ -1957,6 +2042,7 @@
+@@ -1957,6 +2052,7 @@
      bool sub_heading = false;
      if (g_psx_rows_ruled) {
          g_psx_row_rule_next = false;
@@ -152,7 +174,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
          if (psx_eyebrow_repeats_title(s)) return;
          if (g_psx_section_has_content) ImGui::Dummy(ImVec2(0, px(14.0f)));
          g_psx_section_has_content = true;
-@@ -2172,7 +2258,35 @@
+@@ -2172,7 +2268,35 @@
      if (g_psx_compact_settings) {
          const float x = ImGui::GetCursorPosX(), y = ImGui::GetCursorPosY();
          const float label_w = settings_label_width();
@@ -188,7 +210,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
              // A hairline between rows of one group (none above a group's
              // first row): the sidebar's one column reads as a list.
              if (g_psx_row_rule_next) {
-@@ -2198,17 +2312,26 @@
+@@ -2198,17 +2322,26 @@
              const char* open = std::strrchr(shown, '(');
              if (open && open > shown + 1 && open[-1] == ' ') range = open;
          }
@@ -217,7 +239,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
          }
          ImGui::PopTextWrapPos();
          // A wrapped label reserves its full height before the next row.
-@@ -14260,7 +14383,81 @@
+@@ -14260,7 +14393,119 @@
   * "Launching...", and that picture is on screen while the work runs. Done in
   * the frame of the click, the window stood still showing PLAY for the whole
   * wait and Windows could mark it "Not responding". */
@@ -229,6 +251,39 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +static ImVec2 s_launch_fx_at(0, 0);
 +static const double kLaunchFxSeconds = 1.05;
 +static int s_play_cue_frame = -1;   // PLAY's swell replaces the usual select cue
++
++/* The keyboard/gamepad focus ring: one ring that glides from item to item,
++ * as the settings pill does, and fades in when a pad or the arrow keys take
++ * over (and out when the mouse does). A soft halo sits under the line. */
++static void draw_focus_ring(const LauncherTheme& th) {
++#if defined(IMGUI_HAS_RECOMP_NAV_RECT)
++    ImVec2 mn, mx, cmn, cmx;
++    const bool visible = ImGui::RecompNavRect(&mn, &mx, &cmn, &cmx);
++    static ImVec2 last_mn(0, 0), last_mx(0, 0), last_cmn(0, 0), last_cmx(0, 0);
++    const ImGuiID key = ImGui::GetID("##launcher-focus-ring");
++    const float shown = ui_motion::fade(key, visible, ui_motion::kFast);
++    if (!visible && shown <= 0.0f) return;
++    // Jump (rather than glide) onto the first item after the ring was gone.
++    const bool snap = shown < 0.05f;
++    if (visible) { last_mn = mn; last_mx = mx; last_cmn = cmn; last_cmx = cmx; }
++    const float rate = ui_motion::kMed * 1.35f;
++    const ImVec2 a(ui_motion::glide(key + 1, last_mn.x, snap, rate), ui_motion::glide(key + 2, last_mn.y, snap, rate));
++    const ImVec2 b(ui_motion::glide(key + 3, last_mx.x, snap, rate), ui_motion::glide(key + 4, last_mx.y, snap, rate));
++    const float grow = px(3.0f);
++    const ImVec2 ra(a.x - grow, a.y - grow), rb(b.x + grow, b.y + grow);
++    const float rounding = ImGui::GetStyle().FrameRounding + grow;
++    ImDrawList* fg = ImGui::GetForegroundDrawList();
++    // The ring may leave the window's box by its own thickness, no further.
++    fg->PushClipRect(ImVec2(last_cmn.x - px(6), last_cmn.y - px(6)),
++                     ImVec2(last_cmx.x + px(6), last_cmx.y + px(6)), false);
++    fg->AddRect(ImVec2(ra.x - px(2), ra.y - px(2)), ImVec2(rb.x + px(2), rb.y + px(2)),
++                imcol(th.focus_ring, 0.22f * shown), rounding + px(2), 0, px(4.0f));
++    fg->AddRect(ra, rb, imcol(th.focus_ring, shown), rounding, 0, px(th.focus_ring_width));
++    fg->PopClipRect();
++#else
++    (void)th;
++#endif
++}
 +
 +/* The launcher's sound cues, read from what ImGui saw this frame: the pointer
 + * reaching a new item plays a note (higher up the screen, higher the note),
@@ -242,6 +297,11 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +    ImGui::RecompUiState(&hovered, &nav, &nav_visible, &nav_y, &activated);
 +    const ImGuiIO& io = ImGui::GetIO();
 +    const float h = io.DisplaySize.y > 1.0f ? io.DisplaySize.y : 1.0f;
++    if (s_launch_fx_start >= 0.0) {   // the scene is fading into the game: hush
++        last_hovered = hovered;
++        last_nav = nav_visible ? nav : 0;
++        return;
++    }
 +    if (hovered && hovered != last_hovered && ImGui::IsMousePosValid() && !nav_visible)
 +        ui_sound::emit(ui_sound::Cue::Hover, 1.0f - io.MousePos.y / h);
 +    if (nav_visible && nav && nav != last_nav && nav_y >= 0.0f)
@@ -254,13 +314,13 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +}
 +
 +static bool launch_fx_holding(const LauncherModel* m) {
-+    if (s_launch_fx_start < 0.0) return false;
++    if (s_launch_fx_start < 0.0 || ui_motion::reduced()) return false;
 +    if (!launcher_model_launch_announced(m)) { s_launch_fx_start = -1.0; return false; }
 +    return ImGui::GetTime() - s_launch_fx_start < kLaunchFxSeconds;
 +}
 +
 +static void draw_launch_fx(const LauncherModel* m, const LauncherTheme& th, ImVec2 origin, ImVec2 size) {
-+    if (s_launch_fx_start < 0.0) return;
++    if (s_launch_fx_start < 0.0 || ui_motion::reduced()) return;
 +    if (!launcher_model_launch_announced(m)) { s_launch_fx_start = -1.0; return; }
 +    const float t = (float)std::min(1.0, (ImGui::GetTime() - s_launch_fx_start) / kLaunchFxSeconds);
 +    ImDrawList* fg = ImGui::GetForegroundDrawList();
@@ -299,7 +359,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      if (!launcher_model_launch_due(m)) return;
      launcher_model_launch_finish(m, launch_play_now(m));
  }
-@@ -16475,7 +16672,17 @@
+@@ -16475,7 +16720,17 @@
                             : m->in_session ? "RESUME" : m->system_media_title && !m->system_media_keys_required ? "LAUNCH" : "PLAY";
      if (neon_cta("##play", ui_text(play_label),
                   ImVec2(play_w, play_h), play_enabled)) {
@@ -318,7 +378,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      } else if (launching) {
          /* No tooltip and no setup wizard while the launch is under way. */
      } else if (!play_enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-@@ -17640,6 +17847,33 @@
+@@ -17640,6 +17895,36 @@
      ImGui::SetNextWindowSize(vp->Size);
      // CRT ground + scanlines behind everything.
      draw_crt_background(vp->Pos, vp->Size);
@@ -330,6 +390,8 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +            ui_sound::install(ui_sound::palette_from_name(snd->palette), snd->volume);
 +        }
 +    }
++    // Reduced motion: the player's [ambient] motion or the OS's animation switch.
++    ui_motion::set_reduced(launcher_reduced_motion() != 0);
 +    {   // The living background (ui_ambient.h): behind the page, and a few
 +        // motes and fireflies in front of it (not over an open popup).
 +        ui_ambient::Field& field = ui_ambient::launcher_field();
@@ -345,22 +407,24 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +                field.draw_front(ImGui::GetForegroundDrawList(), 0.5f);
 +            ui_ambient::vignette(ImGui::GetBackgroundDrawList(), vp->Pos,
 +                                 ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), 0.28f);
-+            // Alive while the window has the focus; idle otherwise.
-+            if (!io.AppFocusLost) ui_motion::mark_busy();
++            // Alive while the window has the focus (and motion is wanted);
++            // idle otherwise.
++            if (!io.AppFocusLost && !ui_motion::reduced()) ui_motion::mark_busy();
 +        }
 +    }
  
      ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));   // let CRT show
      ImGui::Begin("##launcher", nullptr,
-@@ -17840,6 +18074,21 @@
+@@ -17840,6 +18125,22 @@
              imcol(th.accent2, 0.9f), imcol(th.accent2, 0.15f),
              imcol(th.accent2, 0.15f), imcol(th.accent2, 0.9f));
          glow_rect(dl, u, ImVec2(u.x + fw*0.5f, u.y + px(2.0f)), 0, th.accent2, 0.5f, 3);
 +        // A spark of light runs along the rule now and then.
-+        if (ui_ambient::launcher_field().active()) {
++        if (ui_ambient::launcher_field().active() && !ui_motion::reduced()) {
 +            const float period = 9.0f, run = 2.4f;
 +            const float t = std::fmod((float)ImGui::GetTime(), period) / run;
 +            if (t < 1.0f) {
++                ui_motion::mark_busy();
 +                const float e = t * t * (3.0f - 2.0f * t);
 +                const float x = u.x + fw * e, half = px(70.0f);
 +                const float a = std::sin(t * 3.14159265f);
@@ -374,7 +438,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      }
      ImGui::Dummy(ImVec2(0, px(12.0f)));
      (void)hp;
-@@ -17850,6 +18099,11 @@
+@@ -17850,6 +18151,11 @@
      float body_h = ImGui::GetContentRegionAvail().y - footer_h;
      if (body_h < px(80.0f)) body_h = px(80.0f);
      begin_container("body", ImVec2(0, body_h));
@@ -386,7 +450,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      switch (m->view) {
          case LNG_VIEW_DASHBOARD:  draw_dashboard(m, th, logical_w); break;
          case LNG_VIEW_SETTINGS:   draw_settings(m, th);             break;
-@@ -17863,10 +18117,13 @@
+@@ -17863,10 +18169,14 @@
          case LNG_VIEW_CREDITS:      draw_credits(m, th);             break;
          case LNG_VIEW_LOBBY:        draw_lobby(m, th);               break;
      }
@@ -396,11 +460,12 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
  
      draw_footer(m, th, footer_h);
 +    launcher_sound_cues();
++    draw_focus_ring(th);
 +    draw_launch_fx(m, th, vp->Pos, vp->Size);
      if (launch_commit_pending()) {
          /* PLAY queued a job in the footer. Finish this drawing stack without
           * any later modal/provider/model callbacks; start only after return. */
-@@ -18629,7 +18886,11 @@
+@@ -18629,7 +18939,26 @@
          }
  
          SDL_Event ev;
@@ -408,12 +473,27 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +        /* Idle between events, but while anything is still easing (a hover,
 +         * a slide, a scroll) take the next frame at once: vsync paces it, so
 +         * motion runs at the display's rate instead of stepping at the 16 ms
-+         * timeout, which can miss every other refresh. */
-+        if (SDL_WaitEventTimeout(&ev, ui_motion::moving() ? 0 : 16)) do {
++         * timeout, which can miss every other refresh. A driver that forces
++         * vsync off would let that spin, so frames in motion are held to
++         * about 144 a second at most. */
++        const bool in_motion = ui_motion::moving();
++        if (in_motion) {
++            static Uint64 last_frame = 0;
++            const Uint64 freq = SDL_GetPerformanceFrequency();
++            const Uint64 min_gap = freq / 144;
++            Uint64 now = SDL_GetPerformanceCounter();
++            if (last_frame && now - last_frame < min_gap) {
++                const Uint64 wait_ms = (min_gap - (now - last_frame)) * 1000 / freq;
++                if (wait_ms > 0) SDL_Delay((Uint32)wait_ms);
++                now = SDL_GetPerformanceCounter();
++            }
++            last_frame = now;
++        }
++        if (SDL_WaitEventTimeout(&ev, in_motion ? 0 : 16)) do {
              /* Window coordinates -> logical units, before anything reads the
               * event. No-op unless the platform layer synthesized the split. */
              scale_mouse_event(ev, p->input_scale);
-@@ -18821,6 +19082,8 @@
+@@ -18821,6 +19150,8 @@
          LNG_ImplSDL_NewFrame();
          apply_logical_display(p);   // logical DisplaySize + pixel-density frame
          ImGui::NewFrame();
@@ -536,7 +616,7 @@ diff -ruN a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/bac
  }
 diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends/imgui/runtime_ui_imgui.cpp
 --- a/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 00:06:18.002975378 -0500
-+++ b/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 03:20:46.968936093 -0500
++++ b/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 03:40:57.306088547 -0500
 @@ -6,14 +6,47 @@
  #include "launcher_theme_overrides.h"
  
@@ -1035,10 +1115,13 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
  }
  
  } // namespace
-@@ -440,9 +653,64 @@
+@@ -440,9 +653,68 @@
          (ui->config.presentation_flags &
           RECOMP_RUNTIME_UI_PRESENTATION_TOUCH_FRIENDLY) != 0;
  
++    // Reduced motion (the title's [ambient] motion, or the OS's switch): fades
++    // and slides land at once and the background holds still.
++    ui_motion::set_reduced(launcher_reduced_motion() != 0);
 +    // Opening: the backdrop dims in and the panel fades up into place. A gap in
 +    // frames (or a quarter second) since the menu was last drawn is an open.
 +    static int last_frame = -100;
@@ -1091,6 +1174,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 +        s.mote = col(mote);
 +        s.glow = col(glow);
 +        s.beam = col(beam);
++        s.hour = a->hour;
 +        ui_ambient::Field &field = ui_ambient::menu_field();
 +        const ImVec2 pointer = ImGui::IsMousePosValid() ? io.MousePos : ImVec2(-FLT_MAX, -FLT_MAX);
 +        field.step(ImVec2(0.0f, 0.0f), display, s, pointer, io.DeltaTime);
@@ -1101,7 +1185,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
  
      const float short_axis = std::min(display.x, display.y);
      // The host owns framebuffer/DPI coordinates. Size the desktop menu in
-@@ -466,7 +734,7 @@
+@@ -466,7 +738,7 @@
          ? std::max(20.0f, short_axis * 0.025f)
          : 24.0f * desktop_scale;
      const float max_width = touch_friendly ? display.x : 780.0f * desktop_scale;
@@ -1110,7 +1194,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      const float width = display.x - margin * 2.0f < max_width
                              ? display.x - margin * 2.0f
                              : max_width;
-@@ -474,11 +742,13 @@
+@@ -474,11 +746,13 @@
                               ? display.y - margin * 2.0f
                               : max_height;
      const bool wide = width >= (touch_friendly ? 900.0f : 640.0f * desktop_scale);
@@ -1125,7 +1209,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      // The host drives selection through recomp_runtime_ui_handle_input. ImGui's
      // own keyboard/gamepad navigation would move a second, hidden cursor over
      // the same rows, and Enter / A would activate whichever row that one is
-@@ -488,6 +758,7 @@
+@@ -488,6 +762,7 @@
                                     ImGuiWindowFlags_NoSavedSettings |
                                     (ui->editing_text ? 0 : ImGuiWindowFlags_NoNavInputs);
      if (ImGui::Begin("##recomp-runtime-ui", nullptr, flags)) {
@@ -1133,7 +1217,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          if (touch_friendly) {
              // Scale toward a phone-readable physical size regardless of any
              // host-wide DPI scale already applied to the ImGui context.
-@@ -496,31 +767,66 @@
+@@ -496,31 +771,66 @@
              const float base_font_px =
                  ImGui::GetFont()->FontSize * ImGui::GetFont()->Scale *
                  io.FontGlobalScale;
@@ -1220,7 +1304,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          const char *close_label = "Resume";
          const float available_w = ImGui::GetContentRegionAvail().x;
          const float wanted_close_w = touch_friendly
-@@ -536,12 +842,12 @@
+@@ -536,12 +846,12 @@
                  ui->config.accept_label ? ui->config.accept_label : "Select",
                  ui->config.back_label ? ui->config.back_label : "Back");
          }
@@ -1236,7 +1320,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          const float footer_h = footer_content_h + theme.spacing_lg + 2.0f;
          const float content_h = std::max(1.0f, ImGui::GetContentRegionAvail().y - footer_h);
          if (wide) {
-@@ -552,7 +858,11 @@
+@@ -552,7 +862,11 @@
              // left, a hairline, then the rows under a tracked title.
              ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
              ImGui::BeginChild("##sections", ImVec2(sidebar_w, content_h), false);
@@ -1249,7 +1333,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
              ImGui::EndChild();
              ImGui::SameLine(0.0f, theme.spacing_lg);
              {
-@@ -587,19 +897,35 @@
+@@ -587,19 +901,35 @@
                  ImGui::Separator();
                  draw_items(ui, theme, touch_friendly, desktop_scale);
              } else {
@@ -1288,7 +1372,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          if (ui->status_frames) {
              ImGui::PushStyleColor(ImGuiCol_Text, col(theme.accent2));
              ImGui::TextUnformatted(ui->status);
-@@ -610,10 +936,24 @@
+@@ -610,10 +940,24 @@
          ImGui::EndChild();
          ImGui::PopStyleColor();
          ImGui::SameLine();
@@ -1317,8 +1401,8 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      if (recomp_runtime_ui_toast_visible(ui)) draw_toast(ui, theme);
 diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/ui_ambient.h
 --- a/src/common/backends/imgui/ui_ambient.h	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/common/backends/imgui/ui_ambient.h	2026-12-14 02:55:21.555624815 -0500
-@@ -0,0 +1,552 @@
++++ b/src/common/backends/imgui/ui_ambient.h	2026-12-14 03:50:19.288486746 -0500
+@@ -0,0 +1,636 @@
 +// ui_ambient.h -- the living background behind the launcher and the in-game
 +// menu: drifting motes on a slowly turning current of air, light shafts that
 +// sway, fireflies that blink and wander, all reacting softly to the pointer.
@@ -1340,11 +1424,13 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +#pragma once
 +
 +#include "imgui.h"
++#include "ui_motion.h"   // reduced motion holds the field still
 +
 +#include <algorithm>
 +#include <cmath>
 +#include <cstdint>
 +#include <cstring>
++#include <ctime>
 +#include <vector>
 +
 +namespace ui_ambient {
@@ -1357,7 +1443,56 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +    ImVec4 mote = ImVec4(1, 1, 1, 1);         // motes (pollen, dust, embers, snow)
 +    ImVec4 glow = ImVec4(1, 0.9f, 0.4f, 1);   // fireflies and sparks
 +    ImVec4 beam = ImVec4(1, 0.95f, 0.8f, 1);  // light shafts
++    // The canopy's hour: -1 follows the local clock, 0..24 holds that hour.
++    float hour = -1.0f;
 +};
++
++// The light through the canopy at an hour of the day: how strong the shafts
++// are, which way they lean (the sun crossing from east to west), their tint,
++// and how many fireflies are out.
++struct Daylight { float beam, lean, flies, motes; ImVec4 tint; };
++
++inline Daylight daylight_at(float h) {
++    struct Key { float h; Daylight d; };
++    static const Key keys[] = {
++        {0.0f,  {0.12f,  0.00f, 1.00f, 0.60f, ImVec4(0.72f, 0.82f, 1.00f, 1)}},   // night: moonlight
++        {5.5f,  {0.22f,  0.30f, 0.80f, 0.75f, ImVec4(0.88f, 0.84f, 1.00f, 1)}},   // before dawn
++        {7.0f,  {0.85f,  0.50f, 0.25f, 1.00f, ImVec4(1.00f, 0.80f, 0.52f, 1)}},   // dawn: low gold
++        {10.0f, {0.95f,  0.30f, 0.15f, 0.95f, ImVec4(1.00f, 0.95f, 0.80f, 1)}},   // morning
++        {13.0f, {1.00f,  0.05f, 0.10f, 0.85f, ImVec4(1.00f, 1.00f, 0.95f, 1)}},   // noon: high, pale
++        {16.5f, {0.95f, -0.30f, 0.20f, 0.95f, ImVec4(1.00f, 0.90f, 0.70f, 1)}},   // afternoon
++        {19.0f, {0.70f, -0.50f, 0.70f, 1.00f, ImVec4(1.00f, 0.62f, 0.42f, 1)}},   // dusk: amber
++        {21.0f, {0.25f, -0.20f, 1.00f, 0.80f, ImVec4(0.80f, 0.80f, 1.00f, 1)}},   // evening
++        {24.0f, {0.12f,  0.00f, 1.00f, 0.60f, ImVec4(0.72f, 0.82f, 1.00f, 1)}},
++    };
++    h = std::fmod(std::fmod(h, 24.0f) + 24.0f, 24.0f);
++    int i = 0;
++    while (i < 7 && h >= keys[i + 1].h) ++i;
++    const Key &a = keys[i], &b = keys[i + 1];
++    float u = (h - a.h) / (b.h - a.h);
++    u = u * u * (3.0f - 2.0f * u);
++    auto mix = [u](float x, float y) { return x + (y - x) * u; };
++    Daylight d;
++    d.beam = mix(a.d.beam, b.d.beam);
++    d.lean = mix(a.d.lean, b.d.lean);
++    d.flies = mix(a.d.flies, b.d.flies);
++    d.motes = mix(a.d.motes, b.d.motes);
++    d.tint = ImVec4(mix(a.d.tint.x, b.d.tint.x), mix(a.d.tint.y, b.d.tint.y),
++                    mix(a.d.tint.z, b.d.tint.z), 1.0f);
++    return d;
++}
++
++// The local time of day as a fraction of hours (14.5 = 2:30 pm).
++inline float local_hour() {
++    const std::time_t now = std::time(nullptr);
++    std::tm t{};
++#if defined(_WIN32)
++    localtime_s(&t, &now);
++#else
++    localtime_r(&now, &t);
++#endif
++    return (float)t.tm_hour + (float)t.tm_min / 60.0f + (float)t.tm_sec / 3600.0f;
++}
 +
 +inline Preset preset_from_name(const char *name) {
 +    if (!name || !*name) return Preset::Motes;
@@ -1425,12 +1560,35 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +        dt = std::clamp(dt, 0.0f, 0.05f);
 +        const bool resized = std::fabs(size.x - size_.x) > 1.0f || std::fabs(size.y - size_.y) > 1.0f;
 +        if (style.preset != style_.preset || std::fabs(style.density - style_.density) > 0.01f ||
-+            resized || !seeded_) {
++            !seeded_) {
 +            origin_ = origin; size_ = size; style_ = style;
 +            seed();
++        } else if (resized || origin.x != origin_.x || origin.y != origin_.y) {
++            // A resize (or a window dragged while sizing): every mote and
++            // firefly keeps its place relative to the window, rather than the
++            // whole scene being thrown again.
++            const float sx = size.x / std::max(size_.x, 1.0f), sy = size.y / std::max(size_.y, 1.0f);
++            auto remap = [&](ImVec2 &p) {
++                p = ImVec2(origin.x + (p.x - origin_.x) * sx, origin.y + (p.y - origin_.y) * sy);
++            };
++            for (Mote &m : motes_) remap(m.p);
++            for (Fly &f : flies_) remap(f.p);
++            for (Spark &sp : sparks_) remap(sp.p);
++            for (Ripple &r : ripples_) remap(r.at);
++            scale_ = std::max(0.6f, std::min(size.x, size.y) / 720.0f);
 +        }
 +        origin_ = origin; size_ = size; style_ = style;
 +        if (style.preset == Preset::None) return;
++        // The hour: re-read the clock every few seconds.
++        clock_check_ -= dt;
++        if (clock_check_ <= 0.0f || style.hour >= 0.0f) {
++            hour_ = style.hour >= 0.0f ? style.hour : local_hour();
++            clock_check_ = 5.0f;
++        }
++        day_ = style.preset == Preset::Canopy ? daylight_at(hour_)
++                                              : Daylight{1.0f, 0.0f, 1.0f, 1.0f, ImVec4(1, 1, 1, 1)};
++        // Reduced motion: the scene holds still, a painting of this moment.
++        if (ui_motion::reduced()) return;
 +        time_ += dt;
 +        scale_ = std::max(0.6f, std::min(size.x, size.y) / 720.0f);
 +
@@ -1480,7 +1638,7 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +
 +    // A click: a ring of air pushes the motes outward.
 +    void ripple(ImVec2 at, float strength = 1.0f) {
-+        if (style_.preset == Preset::None) return;
++        if (style_.preset == Preset::None || ui_motion::reduced()) return;
 +        ripples_.push_back(Ripple{at, 0.0f, strength});
 +        const float reach = 170.0f * scale_ * std::sqrt(strength);
 +        for (Mote &m : motes_) {
@@ -1494,7 +1652,7 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +
 +    // A burst of sparks, for a moment worth marking.
 +    void burst(ImVec2 at, int count, float speed = 1.0f) {
-+        if (style_.preset == Preset::None) return;
++        if (style_.preset == Preset::None || ui_motion::reduced()) return;
 +        for (int i = 0; i < count; ++i) {
 +            const float a = rnd() * 6.2831853f, s = (60.0f + rnd() * 140.0f) * scale_ * speed;
 +            Spark sp;
@@ -1544,6 +1702,8 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +    float pointer_speed_ = 0.0f, rest_ = 0.0f;
 +    ImVec2 attract_{0, 0};
 +    float attract_w_ = 0.0f;
++    float hour_ = 12.0f, clock_check_ = 0.0f;
++    Daylight day_{1.0f, 0.0f, 1.0f, 1.0f, ImVec4(1, 1, 1, 1)};
 +
 +    float rnd() {
 +        rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5;
@@ -1587,7 +1747,8 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +            m.twinkle = 0.4f + rnd() * 1.4f;
 +            motes_.push_back(m);
 +        }
-+        const int nf = (int)std::round(pr.flies * style_.density);
++        // Enough fireflies for the darkest hour; daylight shows fewer.
++        const int nf = (int)std::round(pr.flies * style_.density * 1.5f);
 +        for (int i = 0; i < nf; ++i) {
 +            Fly f;
 +            f.p = ImVec2(origin_.x + rnd() * size_.x, origin_.y + size_.y * (0.25f + 0.7f * rnd()));
@@ -1623,11 +1784,11 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +            const float breathe = 0.5f + 0.5f * noise_(i * 3.1f, time_ * 0.05f, 0.5f) * 1.6f;
 +            Beam b;
 +            b.x_top = origin_.x + W * kX[i];
-+            b.lean = 0.32f + sway;   // horizontal run per unit of drop
++            b.lean = day_.lean + sway;   // horizontal run per unit of drop: the sun's angle
 +            b.w_top = W * kW[i] * 0.45f;
 +            b.w_bottom = W * kW[i] * 1.6f;
 +            b.reach = H * (0.75f + 0.2f * (i & 1));
-+            b.strength = std::clamp(breathe, 0.15f, 1.0f);
++            b.strength = std::clamp(breathe, 0.15f, 1.0f) * day_.beam;
 +            out[n++] = b;
 +        }
 +        return n;
@@ -1787,8 +1948,10 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +            const float top_a[4] = {0.0f, a, a, 0.0f};
 +            dl->PrimReserve(18, 8);
 +            const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
-+            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs0[k], y0), uv, rgba(style_.beam, top_a[k]));
-+            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs1[k], y1), uv, rgba(style_.beam, 0.0f));
++            const ImVec4 c(style_.beam.x * day_.tint.x, style_.beam.y * day_.tint.y,
++                           style_.beam.z * day_.tint.z, style_.beam.w);
++            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs0[k], y0), uv, rgba(c, top_a[k]));
++            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs1[k], y1), uv, rgba(c, 0.0f));
 +            for (int k = 0; k < 3; ++k) {
 +                const ImDrawIdx t0 = (ImDrawIdx)(base + k), t1 = (ImDrawIdx)(base + k + 1);
 +                const ImDrawIdx b0 = (ImDrawIdx)(base + 4 + k), b1 = (ImDrawIdx)(base + 4 + k + 1);
@@ -1804,7 +1967,7 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +            if (m.depth < depth_lo || m.depth >= depth_hi) continue;
 +            const float tw = 0.55f + 0.45f * std::sin(time_ * m.twinkle + m.phase);
 +            const float lit = light_at(m.p);
-+            const float a = pr.alpha * (0.35f + 0.65f * m.depth) * tw * (1.0f + 2.2f * lit) * alpha;
++            const float a = pr.alpha * day_.motes * (0.35f + 0.65f * m.depth) * tw * (1.0f + 2.2f * lit) * alpha;
 +            const float r = m.size * scale_ * (0.7f + 0.6f * m.depth) * (1.0f + 0.35f * lit);
 +            if (a <= 0.01f) continue;
 +            if (r > 1.6f || lit > 0.2f)
@@ -1824,9 +1987,14 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +    }
 +
 +    void draw_flies(ImDrawList *dl, bool front, float alpha) const {
-+        for (const Fly &f : flies_) {
++        // Daylight decides how many are out: the first `out` of them, the
++        // last one fading in or out with the hour.
++        const float out = day_.flies * (float)flies_.size() / 1.5f;
++        for (size_t i = 0; i < flies_.size(); ++i) {
++            const Fly &f = flies_[i];
 +            if (f.front != front) continue;
-+            const float b = fly_brightness(f) * alpha;
++            const float present = std::clamp(out - (float)i, 0.0f, 1.0f);
++            const float b = fly_brightness(f) * alpha * present;
 +            if (b <= 0.01f) continue;
 +            const float s = scale_ * (0.7f + 0.5f * f.depth);
 +            glow_disc(dl, f.p, 30.0f * s, rgba(style_.glow, 0.13f * b), rgba(style_.glow, 0.0f), 20);
@@ -1873,8 +2041,8 @@ diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/u
 +} // namespace ui_ambient
 diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui_motion.h
 --- a/src/common/backends/imgui/ui_motion.h	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/common/backends/imgui/ui_motion.h	2026-12-14 00:45:04.877232987 -0500
-@@ -0,0 +1,127 @@
++++ b/src/common/backends/imgui/ui_motion.h	2026-12-14 03:39:33.240279443 -0500
+@@ -0,0 +1,135 @@
 +// ui_motion.h -- small, frame-rate independent motion helpers for the Dear
 +// ImGui launcher and in-game menu.
 +//
@@ -1902,6 +2070,13 @@ diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui
 +constexpr float kSlow  = 10.0f;   // backdrops (~300 ms)
 +
 +inline bool& busy_slot() { static bool busy = false; return busy; }
++
++// Reduced motion (accessibility): fades and slides land at once, and the
++// living background holds still. Set by the host each frame from the player's
++// choice and the OS's "show animations" switch.
++inline bool& reduced_slot() { static bool reduced = false; return reduced; }
++inline void set_reduced(bool reduced) { reduced_slot() = reduced; }
++inline bool reduced() { return reduced_slot(); }
 +inline bool& was_busy_slot() { static bool busy = false; return busy; }
 +
 +// Something is still moving this frame.
@@ -1935,6 +2110,7 @@ diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui
 +// One step of an exponential approach. eps is the distance at which the value
 +// snaps onto its target (0.002 suits 0..1 values, 0.5 suits pixels).
 +inline float approach(float current, float target, float rate, float eps = 0.002f) {
++    if (reduced()) return target;
 +    const float k = 1.0f - std::exp(-rate * dt());
 +    const float next = current + (target - current) * k;
 +    if (std::fabs(target - next) <= eps) return target;
@@ -1997,15 +2173,15 @@ diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui
 +// the public API; with an ImGui that lacks it, the wheel scrolls as before.
 +inline void smooth_wheel_scroll() {
 +#if defined(IMGUI_HAS_RECOMP_SMOOTH_SCROLL)
-+    ImGui::RecompSmoothWheelScroll();
++    if (!reduced()) ImGui::RecompSmoothWheelScroll();
 +#endif
 +}
 +
 +} // namespace ui_motion
 diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_sound.h
 --- a/src/common/backends/imgui/ui_sound.h	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/common/backends/imgui/ui_sound.h	2026-12-14 03:18:43.879360791 -0500
-@@ -0,0 +1,398 @@
++++ b/src/common/backends/imgui/ui_sound.h	2026-12-14 03:49:18.696775408 -0500
+@@ -0,0 +1,423 @@
 +// ui_sound.h -- the launcher's and the in-game menu's sound: small cues made
 +// by synthesis, no sample files.
 +//
@@ -2075,26 +2251,39 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +class Engine {
 +public:
 +    // Opens the stream on first use; later calls only change palette/volume.
++    // Call it from one thread (the UI's); cue() may come from any.
 +    bool open(Palette palette, float volume) {
-+        std::lock_guard<std::mutex> lk(mu_);
-+        palette_ = palette;
-+        volume_ = volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume);
-+        if (opened_ || failed_) return opened_;
-+        if (palette_ == Palette::None) return false;
++        {
++            std::lock_guard<std::mutex> lk(mu_);
++            palette_ = palette;
++            volume_ = volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume);
++            if (opened_ || failed_) return opened_;
++            if (palette_ == Palette::None) return false;
++        }
++        // SDL is called without our lock held: SDL runs the audio callback
++        // under its own lock, and the callback takes ours, so holding ours
++        // across SDL calls could deadlock the two threads. The device starts
++        // paused in both SDL 2 and 3, so the room is ready before it runs.
 +#if SDL_MAJOR_VERSION >= 3
-+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { failed_ = true; return false; }
++        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { std::lock_guard<std::mutex> lk(mu_); failed_ = true; return false; }
 +        SDL_AudioSpec spec;
 +        SDL_zero(spec);
 +        spec.format = SDL_AUDIO_F32;
 +        spec.channels = 2;
 +        spec.freq = 48000;
-+        stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
-+                                            &Engine::sdl3_callback, this);
-+        if (!stream_) { failed_ = true; return false; }
-+        rate_ = 48000.0f;
-+        SDL_ResumeAudioStreamDevice(stream_);
++        SDL_AudioStream *stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
++                                                            &Engine::sdl3_callback, this);
++        {
++            std::lock_guard<std::mutex> lk(mu_);
++            if (!stream) { failed_ = true; return false; }
++            stream_ = stream;
++            rate_ = 48000.0f;
++            reverb_init();
++            opened_ = true;
++        }
++        SDL_ResumeAudioStreamDevice(stream);
 +#else
-+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { failed_ = true; return false; }
++        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { std::lock_guard<std::mutex> lk(mu_); failed_ = true; return false; }
 +        SDL_AudioSpec want, have;
 +        SDL_zero(want);
 +        want.freq = 48000;
@@ -2103,13 +2292,17 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +        want.samples = 512;
 +        want.callback = &Engine::sdl2_callback;
 +        want.userdata = this;
-+        device_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
-+        if (!device_) { failed_ = true; return false; }
-+        rate_ = (float)have.freq;
-+        SDL_PauseAudioDevice(device_, 0);
++        const SDL_AudioDeviceID device = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
++        {
++            std::lock_guard<std::mutex> lk(mu_);
++            if (!device) { failed_ = true; return false; }
++            device_ = device;
++            rate_ = (float)have.freq;
++            reverb_init();
++            opened_ = true;
++        }
++        SDL_PauseAudioDevice(device, 0);
 +#endif
-+        reverb_init();
-+        opened_ = true;
 +        return true;
 +    }
 +
@@ -2303,7 +2496,7 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +            const float cutoff = v.from * std::pow(v.to / v.from, u);
 +            const float k = 1.0f - std::exp(-two_pi * cutoff / rate_);
 +            v.lp += (noise(v) - v.lp) * k;
-+            v.lp2 += (v.lp - v.lp2) * k;
++            v.lp2 += (v.lp - v.lp2) * k;   // noise keeps these away from denormals
 +            const float env = std::sin(3.14159265f * std::min(u, 1.0f));
 +            return v.lp2 * env * env * v.amp * 2.2f;
 +        }
@@ -2327,7 +2520,10 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +    float comb(int i, float in) {
 +        std::vector<float> &b = comb_[i];
 +        const float out = b[comb_pos_[i]];
-+        b[comb_pos_[i]] = in + out * 0.46f;
++        // Flush the tail to zero: decaying feedback would otherwise sink into
++        // denormal floats, which x86 handles slowly, on the audio thread.
++        const float next = in + out * 0.46f;
++        b[comb_pos_[i]] = std::fabs(next) < 1e-12f ? 0.0f : next;
 +        if (++comb_pos_[i] >= b.size()) comb_pos_[i] = 0;
 +        return out;
 +    }
@@ -2335,12 +2531,17 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +        std::vector<float> &b = ap_[i];
 +        const float buf = b[ap_pos_[i]];
 +        const float out = -in + buf;
-+        b[ap_pos_[i]] = in + buf * 0.5f;
++        const float next = in + buf * 0.5f;
++        b[ap_pos_[i]] = std::fabs(next) < 1e-12f ? 0.0f : next;
 +        if (++ap_pos_[i] >= b.size()) ap_pos_[i] = 0;
 +        return out;
 +    }
 +
 +    void render_locked(float *out, int frames) {
++        if (!opened_ || comb_[0].empty() || ap_[0].empty()) {   // not ready: silence
++            std::memset(out, 0, sizeof(float) * 2 * (size_t)(frames > 0 ? frames : 0));
++            return;
++        }
 +        const float dt = 1.0f / rate_;
 +        const float master = volume_ * 0.9f;
 +        for (int n = 0; n < frames; ++n) {
@@ -2406,17 +2607,30 @@ diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_
 +}  // namespace ui_sound
 diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
 --- a/src/common/launcher_theme_overrides.c	2026-12-14 02:52:42.317086853 -0500
-+++ b/src/common/launcher_theme_overrides.c	2026-12-14 03:19:07.570179132 -0500
-@@ -37,6 +37,8 @@
++++ b/src/common/launcher_theme_overrides.c	2026-12-14 03:50:19.302454480 -0500
+@@ -2,6 +2,12 @@
+ 
+ #include <ctype.h>
+ #include <stddef.h>
++#if defined(_WIN32)
++#include <windows.h>
++#ifndef SPI_GETCLIENTAREAANIMATION   /* older SDK headers gate it behind Vista */
++#define SPI_GETCLIENTAREAANIMATION 0x1042
++#endif
++#endif
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -37,6 +43,8 @@
  
  static LauncherThemeOverrides g_game_overrides;
  static int g_game_overrides_loaded;
-+static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
++static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, -1.0f, 0};
 +static LauncherSound g_game_sound = {"soft", 0.5f};
  
  static void trim(const char** begin, const char** end) {
      while (*begin < *end && isspace((unsigned char)**begin)) ++*begin;
-@@ -114,6 +116,114 @@
+@@ -114,6 +122,147 @@
      return count;
  }
  
@@ -2433,6 +2647,20 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +        memcpy(out->style, vb, vlen);
 +        out->style[vlen] = '\0';
 +        return 1;
++    }
++    if (klen == 4 && strncmp(kb, "time", 4) == 0) {
++        static const struct { const char* name; float hour; } times[] = {
++            {"clock", -1.0f}, {"dawn", 7.0f}, {"day", 13.0f}, {"dusk", 19.0f}, {"night", 23.0f},
++        };
++        for (size_t i = 0; i < sizeof times / sizeof times[0]; ++i)
++            if (vlen == strlen(times[i].name) && strncmp(vb, times[i].name, vlen) == 0) {
++                out->hour = times[i].hour;
++                return 1;
++            }
++    }
++    if (klen == 6 && strncmp(kb, "motion", 6) == 0) {
++        if (vlen == 4 && strncmp(vb, "full", 4) == 0) { out->reduced_motion = 0; return 1; }
++        if (vlen == 7 && strncmp(vb, "reduced", 7) == 0) { out->reduced_motion = 1; return 1; }
 +    }
 +    if (klen == 7 && strncmp(kb, "density", 7) == 0 && vlen > 0 && vlen < 16) {
 +        char num[16];
@@ -2464,6 +2692,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +    memset(out, 0, sizeof *out);
 +    memcpy(out->style, "motes", 6);
 +    out->density = 1.0f;
++    out->hour = -1.0f;
 +    int count = 0, in_section = 0;
 +    for (const char* p = text; p && *p;) {
 +        const char* nl = strchr(p, '\n');
@@ -2471,7 +2700,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +        const char *b = p, *e = end;
 +        trim(&b, &e);
 +        if (b < e && *b == '[')
-+            in_section = (size_t)(e - b) == 9 && strncmp(b + 1, "ambient", 7) == 0;
++            in_section = (size_t)(e - b) == 9 && strncmp(b, "[ambient]", 9) == 0;
 +        else if (b < e && *b != ';' && in_section)
 +            count += ambient_entry(b, e, out);
 +        p = nl ? nl + 1 : end;
@@ -2480,6 +2709,24 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +}
 +
 +const LauncherAmbient* launcher_theme_game_ambient(void) { return &g_game_ambient; }
++
++int launcher_os_reduced_motion(void) {
++#if defined(_WIN32)
++    static int cached = 0, calls = 0;
++    if (calls++ % 120 == 0) {   // the player can flip it while we run
++        BOOL animate = TRUE;
++        if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0))
++            cached = animate ? 0 : 1;
++    }
++    return cached;
++#else
++    return 0;
++#endif
++}
++
++int launcher_reduced_motion(void) {
++    return g_game_ambient.reduced_motion || launcher_os_reduced_motion();
++}
 +
 +// ---- [sound]
 +static int sound_entry(const char* line, const char* end, LauncherSound* out) {
@@ -2518,7 +2765,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +        const char *b = p, *e = end;
 +        trim(&b, &e);
 +        if (b < e && *b == '[')
-+            in_section = (size_t)(e - b) == 7 && strncmp(b + 1, "sound", 5) == 0;
++            in_section = (size_t)(e - b) == 7 && strncmp(b, "[sound]", 7) == 0;
 +        else if (b < e && *b != ';' && in_section)
 +            count += sound_entry(b, e, out);
 +        p = nl ? nl + 1 : end;
@@ -2531,7 +2778,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
  void launcher_theme_overrides_apply(const LauncherThemeOverrides* o, LauncherTheme* t) {
      for (int i = 0; i < LAUNCHER_THEME_OVERRIDE_TOKENS; ++i)
          if (o->set_mask & (1u << i))
-@@ -133,6 +243,8 @@
+@@ -133,6 +282,8 @@
  int launcher_theme_load_game_overrides(const char* path) {
      char* text = path ? read_small_file(path) : NULL;
      const int count = launcher_theme_overrides_parse(text, &g_game_overrides);
@@ -2542,8 +2789,8 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
      return count;
 diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
 --- a/src/common/launcher_theme_overrides.h	2026-12-14 02:52:42.320849289 -0500
-+++ b/src/common/launcher_theme_overrides.h	2026-12-14 03:19:07.569597397 -0500
-@@ -32,6 +32,45 @@
++++ b/src/common/launcher_theme_overrides.h	2026-12-14 03:40:31.954431843 -0500
+@@ -32,6 +32,55 @@
  const LauncherThemeOverrides* launcher_theme_game_overrides(void);
  int launcher_theme_game_overrides_loaded(void);
  
@@ -2556,6 +2803,8 @@ diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_ov
 +//   mote    = #F2EAD3    ; the drifting motes   (default: the theme's text)
 +//   glow    = #D8E060    ; fireflies and sparks (default: the theme's accent2)
 +//   beam    = #F6E7B0    ; light shafts         (default: the theme's text)
++//   time    = clock      ; canopy light: clock, dawn, day, dusk or night
++//   motion  = full       ; full, or reduced (also when the OS turns animations off)
 +//
 +// A title without the section gets the quiet "motes" style.
 +#define LAUNCHER_AMBIENT_MOTE 1u
@@ -2566,7 +2815,15 @@ diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_ov
 +    float density;
 +    uint32_t set_mask;   // LAUNCHER_AMBIENT_* colors given
 +    LngColor mote, glow, beam;
++    float hour;          // -1: follow the local clock; else the hour to hold
++    int reduced_motion;  // 1: motion = reduced
 +} LauncherAmbient;
++
++// Whether the OS asks for less motion (Windows: "Animation effects" off).
++// Cheap after the first call; it re-reads the setting every few calls.
++int launcher_os_reduced_motion(void);
++// Reduced motion from either the title's [ambient] motion or the OS.
++int launcher_reduced_motion(void);
 +
 +// [sound]: the launcher's and menu's synthesized cues (ui_sound.h).
 +//
@@ -2736,8 +2993,8 @@ diff -ruN a/src/consoles/psx/psx_menu_provider_imgui.cpp b/src/consoles/psx/psx_
  }  // namespace rui_psx
 diff -ruN a/src/third_party/imgui/imgui.h b/src/third_party/imgui/imgui.h
 --- a/src/third_party/imgui/imgui.h	2026-12-14 00:06:18.017936975 -0500
-+++ b/src/third_party/imgui/imgui.h	2026-12-14 03:16:51.953306771 -0500
-@@ -548,6 +548,25 @@
++++ b/src/third_party/imgui/imgui.h	2026-12-14 03:41:51.336910768 -0500
+@@ -548,6 +548,31 @@
      // - Most widgets return true when the value has been changed or when pressed/selected
      // - You may also use one of the many IsItemXXX functions (e.g. IsItemActive, IsItemHovered, etc.) to query widget state.
      IMGUI_API bool          Button(const char* label, const ImVec2& size = ImVec2(0, 0));   // button
@@ -2760,13 +3017,19 @@ diff -ruN a/src/third_party/imgui/imgui.h b/src/third_party/imgui/imgui.h
 +    // active this frame (a press, a click into a field), else 0.
 +    IMGUI_API void          RecompUiState(ImGuiID* hovered, ImGuiID* nav, bool* nav_visible, float* nav_y, ImGuiID* activated);
 +#define IMGUI_HAS_RECOMP_UI_STATE 1
++    // recomp-ui: where the keyboard/gamepad focus is, in screen space, while
++    // its cursor shows, with the clip rectangle of its window. A host that
++    // draws its own (gliding) focus ring reads this and sets the NavCursor
++    // colour to transparent. False when there is no visible focus.
++    IMGUI_API bool          RecompNavRect(ImVec2* min, ImVec2* max, ImVec2* clip_min, ImVec2* clip_max);
++#define IMGUI_HAS_RECOMP_NAV_RECT 1
      IMGUI_API bool          SmallButton(const char* label);                                 // button with (FramePadding.y == 0) to easily embed within text
      IMGUI_API bool          InvisibleButton(const char* str_id, const ImVec2& size, ImGuiButtonFlags flags = 0); // flexible button behavior without the visuals, frequently useful to build custom behaviors using the public api (along with IsItemActive, IsItemHovered, etc.)
      IMGUI_API bool          ArrowButton(const char* str_id, ImGuiDir dir);                  // square button with an arrow shape
 diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgui_widgets.cpp
 --- a/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 00:06:18.009800889 -0500
-+++ b/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 03:16:51.955507945 -0500
-@@ -139,6 +139,118 @@
++++ b/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 03:50:03.620558398 -0500
+@@ -139,6 +139,145 @@
  static ImVec2   InputTextCalcTextSize(ImGuiContext* ctx, const char* text_begin, const char* text_end, const char** remaining = NULL, ImVec2* out_offset = NULL, bool stop_on_new_line = false);
  
  //-------------------------------------------------------------------------
@@ -2816,13 +3079,18 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
 +// frames. Notches add up from the destination, not from where the scroll is
 +// mid-glide, so a fast flick still travels the full distance. A glide is
 +// dropped the moment anything else moves that window.
-+struct RecompScrollGlide { ImGuiID Window; float Target; float Applied; };
++struct RecompScrollGlide { ImGuiContext* Ctx; ImGuiID Window; float Target; float Applied; };
 +static ImVector<RecompScrollGlide> GRecompScrollGlides;
 +
 +void ImGui::RecompUiState(ImGuiID* hovered, ImGuiID* nav, bool* nav_visible, float* nav_y, ImGuiID* activated)
 +{
 +    ImGuiContext& g = *GImGui;
-+    if (hovered) *hovered = g.HoveredIdIsDisabled ? 0 : g.HoveredId;
++    // Scrollbars are not items to announce: no hover note, no press.
++    auto is_scrollbar = [&](ImGuiWindow* w, ImGuiID id) {
++        return w && id && (id == GetWindowScrollbarID(w, ImGuiAxis_X) || id == GetWindowScrollbarID(w, ImGuiAxis_Y));
++    };
++    if (hovered)
++        *hovered = (g.HoveredIdIsDisabled || is_scrollbar(g.HoveredWindow, g.HoveredId)) ? 0 : g.HoveredId;
 +    if (nav) *nav = g.NavId;
 +    if (nav_visible) *nav_visible = g.NavCursorVisible && g.NavId != 0;
 +    if (nav_y)
@@ -2830,11 +3098,29 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
 +        *nav_y = -1.0f;
 +        if (g.NavWindow && g.NavId)
 +        {
-+            const ImRect& r = g.NavWindow->NavRectRel[g.NavLayer];
-+            *nav_y = g.NavWindow->Pos.y - g.NavWindow->Scroll.y + (r.Min.y + r.Max.y) * 0.5f;
++            const ImRect r = WindowRectRelToAbs(g.NavWindow, g.NavWindow->NavRectRel[g.NavLayer]);
++            *nav_y = (r.Min.y + r.Max.y) * 0.5f;
 +        }
 +    }
-+    if (activated) *activated = (g.ActiveIdIsJustActivated && g.ActiveId) ? g.ActiveId : 0;
++    if (activated)
++        *activated = (g.ActiveIdIsJustActivated && g.ActiveId && !is_scrollbar(g.ActiveIdWindow, g.ActiveId))
++                         ? g.ActiveId : 0;
++}
++
++bool ImGui::RecompNavRect(ImVec2* min, ImVec2* max, ImVec2* clip_min, ImVec2* clip_max)
++{
++    ImGuiContext& g = *GImGui;
++    ImGuiWindow* window = g.NavWindow;
++    if (!window || !g.NavId || !g.NavCursorVisible || !g.NavIdIsAlive || window->Hidden)
++        return false;
++    // NavRectRel is refreshed from the focused item's box each frame it is
++    // submitted, so it follows scrolling.
++    const ImRect r = WindowRectRelToAbs(window, window->NavRectRel[g.NavLayer]);
++    if (min) *min = r.Min;
++    if (max) *max = r.Max;
++    if (clip_min) *clip_min = window->InnerClipRect.Min;
++    if (clip_max) *clip_max = window->InnerClipRect.Max;
++    return r.Max.x > r.Min.x && r.Max.y > r.Min.y;
 +}
 +
 +void ImGui::RecompSmoothWheelScroll()
@@ -2850,12 +3136,13 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
 +            const float step = w->ScrollTarget.y - w->Scroll.y;
 +            RecompScrollGlide* glide = NULL;
 +            for (RecompScrollGlide& gl : GRecompScrollGlides)
-+                if (gl.Window == w->ID) { glide = &gl; break; }
++                if (gl.Ctx == &g && gl.Window == w->ID) { glide = &gl; break; }
 +            float base = w->Scroll.y;
 +            if (glide && ImFabs(w->Scroll.y - glide->Applied) <= 1.5f)
 +                base = glide->Target;
 +            const float target = ImClamp(base + step, 0.0f, w->ScrollMax.y);
 +            if (!glide) { GRecompScrollGlides.push_back(RecompScrollGlide()); glide = &GRecompScrollGlides.back(); }
++            glide->Ctx = &g;
 +            glide->Window = w->ID;
 +            glide->Target = target;
 +            glide->Applied = w->Scroll.y;
@@ -2865,6 +3152,9 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
 +    for (int n = 0; n < GRecompScrollGlides.Size; )
 +    {
 +        RecompScrollGlide& gl = GRecompScrollGlides[n];
++        // Each ImGui context (the launcher, the in-game menu) has its own
++        // windows; a glide belongs to the context that started it.
++        if (gl.Ctx != &g) { n++; continue; }
 +        ImGuiWindow* w = FindWindowByID(gl.Window);
 +        const bool gone = !w || !w->WasActive;
 +        const bool taken = !gone && (w->ScrollTarget.y != FLT_MAX || ImFabs(w->Scroll.y - gl.Applied) > 1.5f);
@@ -2885,7 +3175,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
  // [SECTION] Widgets: Text, etc.
  //-------------------------------------------------------------------------
  // - TextEx() [Internal]
-@@ -746,7 +858,7 @@
+@@ -746,7 +885,7 @@
      bool pressed = ButtonBehavior(bb, id, &hovered, &held, flags);
  
      // Render
@@ -2894,7 +3184,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(bb, id);
      RenderFrame(bb.Min, bb.Max, col, true, style.FrameRounding);
  
-@@ -1120,7 +1232,7 @@
+@@ -1120,7 +1259,7 @@
      bool pressed = ButtonBehavior(bb, id, &hovered, &held, flags);
  
      // Render
@@ -2903,7 +3193,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(bb, id);
      RenderFrame(bb.Min, bb.Max, col, true, ImClamp((float)ImMin(padding.x, padding.y), 0.0f, g.Style.FrameRounding));
      if (bg_col.w > 0.0f)
-@@ -1214,7 +1326,7 @@
+@@ -1214,7 +1353,7 @@
      if (is_visible)
      {
          RenderNavCursor(total_bb, id);
@@ -2912,7 +3202,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
          ImU32 check_col = GetColorU32(ImGuiCol_CheckMark);
          if (mixed_value)
          {
-@@ -1884,7 +1996,7 @@
+@@ -1884,7 +2023,7 @@
      }
  
      // Render shape
@@ -2921,7 +3211,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      const float value_x2 = ImMax(bb.Min.x, bb.Max.x - arrow_size);
      RenderNavCursor(bb, id);
      if (!(flags & ImGuiComboFlags_NoPreview))
-@@ -2692,7 +2804,7 @@
+@@ -2692,7 +2831,7 @@
      }
  
      // Draw frame
@@ -2930,7 +3220,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(frame_bb, id);
      RenderFrame(frame_bb.Min, frame_bb.Max, frame_col, true, style.FrameRounding);
  
-@@ -3278,7 +3390,7 @@
+@@ -3278,7 +3417,7 @@
      }
  
      // Draw frame
@@ -2939,7 +3229,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(frame_bb, id);
      RenderFrame(frame_bb.Min, frame_bb.Max, frame_col, true, g.Style.FrameRounding);
  
-@@ -3428,7 +3540,7 @@
+@@ -3428,7 +3567,7 @@
      }
  
      // Draw frame
