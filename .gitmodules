@@ -1,6 +1,8 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
-	url = https://github.com/RetroPortingToolKit/psxrecomp.git
+	url = https://github.com/TerpToke/psxrecomp.git
+	branch = smashing-local
 [submodule "recomp-ui"]
 	path = recomp-ui
-	url = https://github.com/RetroPortingToolKit/recomp-ui.git
+	url = https://github.com/TerpToke/recomp-ui.git
+	branch = smashing-local
