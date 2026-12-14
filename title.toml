@@ -22,3 +22,6 @@ hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.
 launcher_art = "launcher"
+# Exe and taskbar icon (icon/psxrecomp.ico); the build also stages
+# icon/psxrecomp.png beside the exe as the window icon.
+icon = "icon/psxrecomp.ico"

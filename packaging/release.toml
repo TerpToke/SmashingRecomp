@@ -30,7 +30,7 @@ files = ["README.md"]
 
 [linux]
 desktop_file = "packaging/linux/SmashingRecomp.desktop"
-icon = "psxrecomp/assets/psxrecomp.png"
+icon = "icon/psxrecomp.png"
 payload_dir = "smashingrecomp"
 env_prefix = "SMASHING_RECOMP"
 

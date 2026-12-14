@@ -1,0 +1,15 @@
+Smashing cover art (assets/img/boxart.tga)
+
+The square "SMASHING!" picture shown in this port's launcher where a game's
+box art would go: a speech bubble with the word "SMASHING!" over jungle
+foliage. It was generated for the Smashing project by the project's author
+with Google's Nano Banana 3 image model and resized to 512x512 for the
+launcher.
+
+It contains no characters, logos, artwork or other assets from the original
+game or any other work: only a speech bubble, the word "SMASHING!" and
+leaves.
+
+It is provided only to identify this port in its launcher. No licence is
+granted for any other use. It is not affiliated with or endorsed by the
+owners of The Wild Thornberrys.
