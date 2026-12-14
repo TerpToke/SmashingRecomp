@@ -8,7 +8,7 @@
 // Discord application ID for Rich Presence. It is public (it is not a
 // secret), so it lives in source. Empty turns presence off entirely; the
 // environment variable SMASHING_DISCORD_APP_ID overrides it for testing.
-#define SMASHING_DISCORD_APP_ID ""
+#define SMASHING_DISCORD_APP_ID "1581834703483441204"
 
 // What Discord shows. large_image must match an Art Asset name uploaded in
 // the Discord Developer Portal (Rich Presence > Art Assets).

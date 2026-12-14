@@ -24,6 +24,7 @@
 #include "execution_counts.h"
 #include "imgui.h"
 #include "video_telemetry.h"
+#include "host_span_ring.h"     // always-on host spans (dev builds; empty in player builds)
 #if __has_include("gpu_gl_renderer.h")
 #include "gpu_gl_renderer.h"   // GL_RENDERER_HAS_SYNC_STATS: GPU waits (local psxrecomp patch)
 #endif
@@ -111,6 +112,12 @@ struct Stats {
     uint64_t window_waits = 0, window_wait_us = 0;
     double waits_per_s = 0, wait_ms_per_s = 0;
     bool have_waits = false;
+    uint64_t window_packs = 0, window_pack_px = 0;
+    double packs_per_s = 0, pack_mpx_per_s = 0;
+    // Emulation-thread host spans: present, disc reads, everything else.
+    uint64_t span_seq = 0;
+    double present_ms_per_s = 0, disc_ms_per_s = 0, other_ms_per_s = 0;
+    bool have_spans = false;
     bool have_window = false;
     PsxPresentCadence cadence{};
     PsxVideoTelemetry video{};
@@ -149,11 +156,38 @@ void sample(clock::time_point now) {
             g.waits_per_s = (double)(st[0] - g.window_waits) / since;
             g.wait_ms_per_s = (double)(st[1] - g.window_wait_us) / 1000.0 / since;
         }
+        if (g.have_window && since > 0) {
+            g.packs_per_s = (double)(st[2] - g.window_packs) / since;
+            g.pack_mpx_per_s = (double)(st[3] - g.window_pack_px) / 1e6 / since;
+        }
         g.window_waits = st[0];
         g.window_wait_us = st[1];
+        g.window_packs = st[2];
+        g.window_pack_px = st[3];
         g.have_waits = true;
     }
 #endif
+    {   // spans recorded since the last sample (the ring keeps 65536)
+        const uint64_t total = host_span_total();
+        if (total > 0) {
+            if (!g.have_spans || total - g.span_seq > 60000) g.span_seq = total > 60000 ? total - 60000 : 0;
+            uint64_t present = 0, disc = 0, other = 0;
+            for (uint64_t seq = g.span_seq; seq < total; ++seq) {
+                HostSpan sp{};
+                if (!host_span_get(seq, &sp) || !sp.emu) continue;
+                if (sp.kind == HSPAN_FRAME_PRESENT) present += sp.dur_us;
+                else if (sp.kind == HSPAN_DISC_READ) disc += sp.dur_us;
+                else other += sp.dur_us;
+            }
+            if (g.have_spans && since > 0) {
+                g.present_ms_per_s = (double)present / 1000.0 / since;
+                g.disc_ms_per_s = (double)disc / 1000.0 / since;
+                g.other_ms_per_s = (double)other / 1000.0 / since;
+            }
+            g.span_seq = total;
+            g.have_spans = true;
+        }
+    }
     g.window_start = now;
     g.window_frames = frames;
     g.window_native = native;
@@ -439,6 +473,18 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         label(sm, "GPU WAITS");
         std::snprintf(buf, sizeof buf, "%.0f/s  %.1f ms/s", g.waits_per_s, g.wait_ms_per_s);
         text(sm, heavy ? kEmber : (g.waits_per_s > 0 ? kText : kMuted), buf);
+        std::snprintf(buf, sizeof buf, "packs %.0f/s  %.2f Mpx/s", g.packs_per_s, g.pack_mpx_per_s);
+        text(sm, kMuted, buf);
+    }
+    if (g.have_spans) {
+        // Milliseconds per second of the emulation thread. A second has 1000;
+        // the more of it goes here, the less is left to run the game.
+        ImGui::Dummy(ImVec2(0, 4 * g_scale));
+        label(sm, "HOST TIME / EMULATION THREAD");
+        std::snprintf(buf, sizeof buf, "present %.0f  disc %.0f  other %.0f  ms/s",
+                      g.present_ms_per_s, g.disc_ms_per_s, g.other_ms_per_s);
+        const double busiest = std::max(g.present_ms_per_s, std::max(g.disc_ms_per_s, g.other_ms_per_s));
+        text(sm, busiest > 250.0 ? kEmber : kText, buf);
     }
     end_panel();
 }
