@@ -1,16 +1,40 @@
 diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
 --- a/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 00:06:17.987031386 -0500
-+++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 00:44:50.418103489 -0500
-@@ -41,6 +41,8 @@
++++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 03:19:45.996547074 -0500
+@@ -41,6 +41,11 @@
  #include "launcher_sdlcompat.h"   // pulls the right SDL header + event shim
  
  #include "imgui.h"
 +// Eased hovers, slides, page fades and wheel scrolling (ui_motion.h).
 +#include "ui_motion.h"
++#include "ui_ambient.h"   // the living background: motes, light shafts, fireflies
++#define UI_SOUND_ENGINE        // SDL is already included (launcher_sdlcompat.h)
++#include "ui_sound.h"     // synthesized cues: hover notes, select, PLAY's swell
  #include "consoles/ps2/ps2_background.hpp"
  #include "consoles/gamecube/gamecube_background.hpp"
  #include "launcher_nav.h"
-@@ -1727,7 +1729,15 @@
+@@ -1624,6 +1629,20 @@
+ }
+ 
+ // ---- DPI: rebuild fonts + re-derive style from an unscaled baseline ----------
++/* The title's [ambient] look (theme_game.ini), with colors it leaves out
++ * taken from the theme. */
++static ui_ambient::Style ambient_style(const LauncherTheme& th) {
++    const LauncherAmbient* a = launcher_theme_game_ambient();
++    ui_ambient::Style s;
++    s.preset = ui_ambient::preset_from_name(a->style);
++    s.density = a->density;
++    auto v4 = [](const LngColor& c) { return ImVec4(c.r, c.g, c.b, c.a); };
++    s.mote = v4((a->set_mask & LAUNCHER_AMBIENT_MOTE) ? a->mote : th.text);
++    s.glow = v4((a->set_mask & LAUNCHER_AMBIENT_GLOW) ? a->glow : th.accent2);
++    s.beam = v4((a->set_mask & LAUNCHER_AMBIENT_BEAM) ? a->beam : th.text);
++    return s;
++}
++
+ static void apply_theme_style(const LauncherTheme& th);
+ void apply_scale(const LauncherTheme& th, float scale, const char* font_path,
+                  const char* jp_font_path, const char* symbols_font_path,
+@@ -1727,11 +1746,23 @@
  #if defined(__ANDROID__)
      style.TouchExtraPadding = ImVec2(5.0f, 5.0f);
      style.ScrollbarSize = 24.0f;
@@ -26,7 +50,15 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      style.ChildBorderSize = 1.0f;
      style.FrameBorderSize = 1.0f;   // controls get a visible outline
      style.Colors[ImGuiCol_WindowBg]        = col(th.background);
-@@ -1750,9 +1760,10 @@
+     style.Colors[ImGuiCol_ChildBg]         = col(th.panel);
++    // With a living background the panels are a touch see-through, so the
++    // light and the motes behind them read as one space with the page.
++    if (ui_ambient::preset_from_name(launcher_theme_game_ambient()->style) != ui_ambient::Preset::None)
++        style.Colors[ImGuiCol_ChildBg].w *= 0.9f;
+     style.Colors[ImGuiCol_PopupBg]         = col(th.panel);
+     style.Colors[ImGuiCol_Border]          = col(th.border);
+     style.Colors[ImGuiCol_FrameBg]         = col(th.control);
+@@ -1750,9 +1781,10 @@
      style.Colors[ImGuiCol_TextLink]        = col(th.accent2);
  #endif
      style.Colors[ImGuiCol_Separator]       = col(th.border);
@@ -38,7 +70,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      // Gamepad/keyboard focus ring: bright cyan so a Deck user always sees where
      // they are. NavCursor is the 1.91.4+ name; older ImGui (e.g. an rt64 host on
      // 1.90.x) calls the same slot NavHighlight.
-@@ -1902,11 +1913,17 @@
+@@ -1902,11 +1934,52 @@
      // A button that is off is drawn off: the panel's own fill, no glow, a
      // muted label. With the accent fill and only its label faded, a PLAY that
      // refused the disc read as active at a glance.
@@ -48,17 +80,52 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
 +    const ImGuiID item = ImGui::GetItemID();
 +    const float lift = ui_motion::fade(item, enabled && (hov || foc));
 +    const float press = ui_motion::fade(item + 1, enabled && act && hov, 40.0f);
-+    if (enabled) glow_rect(dl, mn, mx, r, th.accent, 1.0f + 0.6f * lift, 6);
++    const float now = (float)ImGui::GetTime();
++    // At rest a ready button breathes, slowly; pointed at, the fireflies come.
++    const float breathe = enabled ? 0.18f * (0.5f + 0.5f * std::sin(now * 1.7f)) * (1.0f - lift) : 0.0f;
++    if (enabled && (hov || foc))
++        ui_ambient::launcher_field().attract(ImVec2((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f));
++    if (enabled) glow_rect(dl, mn, mx, r, th.accent, 1.0f + 0.6f * lift + breathe, 6);
      LngColor top = enabled ? th.accent : th.panel_hovered;
      LngColor bot = enabled ? th.accent_dim : th.panel;
      grad_rect(dl, mn, mx, r, top, bot);
 -    dl->AddRect(mn, mx, enabled ? imcol(th.accent, hov ? 0.9f : 0.5f) : imcol(th.border),
++    // Now and then a glint of light crosses the face.
++    if (enabled) {
++        const float period = 7.0f, sweep = 0.9f;
++        const float t = std::fmod(now + 2.0f, period) / sweep;
++        if (t < 1.0f) {
++            const float w = mx.x - mn.x, band = std::max(px(18.0f), w * 0.12f);
++            const float x = mn.x - band + (w + band * 2.0f) * (t * t * (3.0f - 2.0f * t));
++            const float skew = (mx.y - mn.y) * 0.45f;
++            const float a = std::sin(t * 3.14159265f) * 0.28f;
++            const ImU32 clear = IM_COL32(255, 255, 255, 0);
++            const ImU32 lit = IM_COL32(255, 255, 255, (int)(255.0f * a));
++            const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
++            dl->PushClipRect(mn, mx, true);
++            dl->PrimReserve(12, 6);
++            const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
++            const float xs[3] = {x - band, x, x + band};
++            const ImU32 cs[3] = {clear, lit, clear};
++            for (int k = 0; k < 3; ++k) dl->PrimWriteVtx(ImVec2(xs[k] + skew, mn.y), uv, cs[k]);
++            for (int k = 0; k < 3; ++k) dl->PrimWriteVtx(ImVec2(xs[k] - skew, mx.y), uv, cs[k]);
++            for (int k = 0; k < 2; ++k) {
++                dl->PrimWriteIdx((ImDrawIdx)(base + k)); dl->PrimWriteIdx((ImDrawIdx)(base + k + 1));
++                dl->PrimWriteIdx((ImDrawIdx)(base + 3 + k + 1));
++                dl->PrimWriteIdx((ImDrawIdx)(base + k)); dl->PrimWriteIdx((ImDrawIdx)(base + 3 + k + 1));
++                dl->PrimWriteIdx((ImDrawIdx)(base + 3 + k));
++            }
++            dl->PopClipRect();
++        }
++    }
 +    if (press > 0.0f) dl->AddRectFilled(mn, mx, IM_COL32(0, 0, 0, (int)(46.0f * press)), r);
++    if (clk && enabled)
++        ui_ambient::launcher_field().burst(ImVec2((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f), 28);
 +    dl->AddRect(mn, mx, enabled ? imcol(th.accent, 0.5f + 0.4f * lift) : imcol(th.border),
                  r, 0, px(1.0f));  // crisp edge
      // InvisibleButton draws no nav highlight itself — paint the cyan focus ring
      // when nav-focused so the CTA reads as selectable via controller/keyboard.
-@@ -1940,6 +1957,18 @@
+@@ -1940,6 +2013,18 @@
  static bool g_psx_row_rule_next = false;
  static bool g_psx_section_has_content = false;
  static const char* g_psx_section_title = nullptr;
@@ -77,7 +144,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
  static bool psx_eyebrow_repeats_title(const char* s) {
      if (!g_psx_section_title || !s) return false;
      auto same = [](const char* a, const char* b) {
-@@ -1957,6 +1986,7 @@
+@@ -1957,6 +2042,7 @@
      bool sub_heading = false;
      if (g_psx_rows_ruled) {
          g_psx_row_rule_next = false;
@@ -85,7 +152,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
          if (psx_eyebrow_repeats_title(s)) return;
          if (g_psx_section_has_content) ImGui::Dummy(ImVec2(0, px(14.0f)));
          g_psx_section_has_content = true;
-@@ -2172,7 +2202,35 @@
+@@ -2172,7 +2258,35 @@
      if (g_psx_compact_settings) {
          const float x = ImGui::GetCursorPosX(), y = ImGui::GetCursorPosY();
          const float label_w = settings_label_width();
@@ -121,7 +188,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
              // A hairline between rows of one group (none above a group's
              // first row): the sidebar's one column reads as a list.
              if (g_psx_row_rule_next) {
-@@ -2198,17 +2256,26 @@
+@@ -2198,17 +2312,26 @@
              const char* open = std::strrchr(shown, '(');
              if (open && open > shown + 1 && open[-1] == ' ') range = open;
          }
@@ -150,7 +217,164 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
          }
          ImGui::PopTextWrapPos();
          // A wrapped label reserves its full height before the next row.
-@@ -17850,6 +17917,11 @@
+@@ -14260,7 +14383,81 @@
+  * "Launching...", and that picture is on screen while the work runs. Done in
+  * the frame of the click, the window stood still showing PLAY for the whole
+  * wait and Windows could mark it "Not responding". */
++/* PLAY's transition: the fireflies gather into the button, a warm bloom opens
++ * from it and the scene fades to black, and only then does the launch work
++ * run. Set by the PLAY button; anything that launches another way (a script,
++ * RESUME) skips it. */
++static double s_launch_fx_start = -1.0;
++static ImVec2 s_launch_fx_at(0, 0);
++static const double kLaunchFxSeconds = 1.05;
++static int s_play_cue_frame = -1;   // PLAY's swell replaces the usual select cue
++
++/* The launcher's sound cues, read from what ImGui saw this frame: the pointer
++ * reaching a new item plays a note (higher up the screen, higher the note),
++ * keyboard or gamepad focus moving plays one too, and a press confirms. */
++static void launcher_sound_cues() {
++#if defined(IMGUI_HAS_RECOMP_UI_STATE)
++    static ImGuiID last_hovered = 0, last_nav = 0;
++    ImGuiID hovered = 0, nav = 0, activated = 0;
++    bool nav_visible = false;
++    float nav_y = -1.0f;
++    ImGui::RecompUiState(&hovered, &nav, &nav_visible, &nav_y, &activated);
++    const ImGuiIO& io = ImGui::GetIO();
++    const float h = io.DisplaySize.y > 1.0f ? io.DisplaySize.y : 1.0f;
++    if (hovered && hovered != last_hovered && ImGui::IsMousePosValid() && !nav_visible)
++        ui_sound::emit(ui_sound::Cue::Hover, 1.0f - io.MousePos.y / h);
++    if (nav_visible && nav && nav != last_nav && nav_y >= 0.0f)
++        ui_sound::emit(ui_sound::Cue::Nav, 1.0f - nav_y / h);
++    if (activated && s_play_cue_frame != ImGui::GetFrameCount())
++        ui_sound::emit(ui_sound::Cue::Select);
++    last_hovered = hovered;
++    last_nav = nav_visible ? nav : 0;
++#endif
++}
++
++static bool launch_fx_holding(const LauncherModel* m) {
++    if (s_launch_fx_start < 0.0) return false;
++    if (!launcher_model_launch_announced(m)) { s_launch_fx_start = -1.0; return false; }
++    return ImGui::GetTime() - s_launch_fx_start < kLaunchFxSeconds;
++}
++
++static void draw_launch_fx(const LauncherModel* m, const LauncherTheme& th, ImVec2 origin, ImVec2 size) {
++    if (s_launch_fx_start < 0.0) return;
++    if (!launcher_model_launch_announced(m)) { s_launch_fx_start = -1.0; return; }
++    const float t = (float)std::min(1.0, (ImGui::GetTime() - s_launch_fx_start) / kLaunchFxSeconds);
++    ImDrawList* fg = ImGui::GetForegroundDrawList();
++    ui_ambient::launcher_field().attract(s_launch_fx_at, 1.0f);
++    // The bloom: a soft disc of the accent that opens from the button.
++    const float reach = std::sqrt(size.x * size.x + size.y * size.y);
++    const float r = reach * (0.04f + 0.9f * (1.0f - (1.0f - t) * (1.0f - t)));
++    const float bloom = std::sin(std::min(t / 0.7f, 1.0f) * 3.14159265f) * 0.38f;
++    if (bloom > 0.0f) {
++        const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
++        const int segs = 48;
++        fg->PrimReserve(segs * 3, segs + 1);
++        const ImDrawIdx base = (ImDrawIdx)fg->_VtxCurrentIdx;
++        fg->PrimWriteVtx(s_launch_fx_at, uv, imcol(th.accent, bloom));
++        for (int i = 0; i < segs; ++i) {
++            const float a = (float)i / segs * 6.2831853f;
++            fg->PrimWriteVtx(ImVec2(s_launch_fx_at.x + std::cos(a) * r, s_launch_fx_at.y + std::sin(a) * r),
++                             uv, imcol(th.accent, 0.0f));
++        }
++        for (int i = 0; i < segs; ++i) {
++            fg->PrimWriteIdx(base);
++            fg->PrimWriteIdx((ImDrawIdx)(base + 1 + i));
++            fg->PrimWriteIdx((ImDrawIdx)(base + 1 + (i + 1) % segs));
++        }
++    }
++    // Then the scene settles into black.
++    const float fade = std::clamp((t - 0.25f) / 0.7f, 0.0f, 1.0f);
++    const float dark = fade * fade * (3.0f - 2.0f * fade);
++    fg->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y),
++                      IM_COL32(0, 0, 0, (int)(255.0f * dark)));
++    ui_motion::mark_busy();
++}
++
+ static void launch_play_if_due(LauncherModel* m) {
++    if (launch_fx_holding(m)) return;   // PLAY's transition has its moment first
+     if (!launcher_model_launch_due(m)) return;
+     launcher_model_launch_finish(m, launch_play_now(m));
+ }
+@@ -16475,7 +16672,17 @@
+                            : m->in_session ? "RESUME" : m->system_media_title && !m->system_media_keys_required ? "LAUNCH" : "PLAY";
+     if (neon_cta("##play", ui_text(play_label),
+                  ImVec2(play_w, play_h), play_enabled)) {
+-        press_play(m);
++        const ImVec2 at((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f,
++                        (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f);
++        const bool resume = m->in_session;
++        if (press_play(m)) {
++            ui_sound::emit(ui_sound::Cue::Play);
++            s_play_cue_frame = ImGui::GetFrameCount();
++            if (!resume && launcher_model_launch_announced(m)) {
++                s_launch_fx_start = ImGui::GetTime();
++                s_launch_fx_at = at;
++            }
++        }
+     } else if (launching) {
+         /* No tooltip and no setup wizard while the launch is under way. */
+     } else if (!play_enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+@@ -17640,6 +17847,33 @@
+     ImGui::SetNextWindowSize(vp->Size);
+     // CRT ground + scanlines behind everything.
+     draw_crt_background(vp->Pos, vp->Size);
++    {   // Sound: the title's palette (theme_game.ini [sound]), opened once.
++        static bool sound_ready = false;
++        if (!sound_ready) {
++            sound_ready = true;
++            const LauncherSound* snd = launcher_theme_game_sound();
++            ui_sound::install(ui_sound::palette_from_name(snd->palette), snd->volume);
++        }
++    }
++    {   // The living background (ui_ambient.h): behind the page, and a few
++        // motes and fireflies in front of it (not over an open popup).
++        ui_ambient::Field& field = ui_ambient::launcher_field();
++        const ImGuiIO& io = ImGui::GetIO();
++        const ImVec2 pointer = ImGui::IsMousePosValid() ? io.MousePos : ImVec2(-FLT_MAX, -FLT_MAX);
++        field.step(vp->Pos, vp->Size, ambient_style(th), pointer, io.DeltaTime);
++        if (field.active()) {
++            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMousePosValid())
++                field.ripple(io.MousePos, 0.8f);
++            // A touch richer than over a game: the launcher is all atmosphere.
++            field.draw_back(ImGui::GetBackgroundDrawList(), 1.3f, 1.4f);
++            if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
++                field.draw_front(ImGui::GetForegroundDrawList(), 0.5f);
++            ui_ambient::vignette(ImGui::GetBackgroundDrawList(), vp->Pos,
++                                 ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), 0.28f);
++            // Alive while the window has the focus; idle otherwise.
++            if (!io.AppFocusLost) ui_motion::mark_busy();
++        }
++    }
+ 
+     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));   // let CRT show
+     ImGui::Begin("##launcher", nullptr,
+@@ -17840,6 +18074,21 @@
+             imcol(th.accent2, 0.9f), imcol(th.accent2, 0.15f),
+             imcol(th.accent2, 0.15f), imcol(th.accent2, 0.9f));
+         glow_rect(dl, u, ImVec2(u.x + fw*0.5f, u.y + px(2.0f)), 0, th.accent2, 0.5f, 3);
++        // A spark of light runs along the rule now and then.
++        if (ui_ambient::launcher_field().active()) {
++            const float period = 9.0f, run = 2.4f;
++            const float t = std::fmod((float)ImGui::GetTime(), period) / run;
++            if (t < 1.0f) {
++                const float e = t * t * (3.0f - 2.0f * t);
++                const float x = u.x + fw * e, half = px(70.0f);
++                const float a = std::sin(t * 3.14159265f);
++                dl->AddRectFilledMultiColor(ImVec2(x - half, u.y - px(0.5f)), ImVec2(x, u.y + px(2.5f)),
++                    imcol(th.text, 0.0f), imcol(th.text, 0.85f * a), imcol(th.text, 0.85f * a), imcol(th.text, 0.0f));
++                dl->AddRectFilledMultiColor(ImVec2(x, u.y - px(0.5f)), ImVec2(x + half * 0.4f, u.y + px(2.5f)),
++                    imcol(th.text, 0.85f * a), imcol(th.text, 0.0f), imcol(th.text, 0.0f), imcol(th.text, 0.85f * a));
++                glow_rect(dl, ImVec2(x - px(10), u.y), ImVec2(x + px(4), u.y + px(2.0f)), 0, th.accent2, 0.9f * a, 3);
++            }
++        }
+     }
+     ImGui::Dummy(ImVec2(0, px(12.0f)));
+     (void)hp;
+@@ -17850,6 +18099,11 @@
      float body_h = ImGui::GetContentRegionAvail().y - footer_h;
      if (body_h < px(80.0f)) body_h = px(80.0f);
      begin_container("body", ImVec2(0, body_h));
@@ -162,7 +386,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      switch (m->view) {
          case LNG_VIEW_DASHBOARD:  draw_dashboard(m, th, logical_w); break;
          case LNG_VIEW_SETTINGS:   draw_settings(m, th);             break;
-@@ -17863,6 +17935,7 @@
+@@ -17863,10 +18117,13 @@
          case LNG_VIEW_CREDITS:      draw_credits(m, th);             break;
          case LNG_VIEW_LOBBY:        draw_lobby(m, th);               break;
      }
@@ -170,7 +394,13 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      reveal_disc_note_in_body();
      end_container();
  
-@@ -18629,7 +18702,11 @@
+     draw_footer(m, th, footer_h);
++    launcher_sound_cues();
++    draw_launch_fx(m, th, vp->Pos, vp->Size);
+     if (launch_commit_pending()) {
+         /* PLAY queued a job in the footer. Finish this drawing stack without
+          * any later modal/provider/model callbacks; start only after return. */
+@@ -18629,7 +18886,11 @@
          }
  
          SDL_Event ev;
@@ -183,7 +413,7 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
              /* Window coordinates -> logical units, before anything reads the
               * event. No-op unless the platform layer synthesized the split. */
              scale_mouse_event(ev, p->input_scale);
-@@ -18821,6 +18898,8 @@
+@@ -18821,6 +19082,8 @@
          LNG_ImplSDL_NewFrame();
          apply_logical_display(p);   // logical DisplaySize + pixel-density frame
          ImGui::NewFrame();
@@ -306,15 +536,19 @@ diff -ruN a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/bac
  }
 diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends/imgui/runtime_ui_imgui.cpp
 --- a/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 00:06:18.002975378 -0500
-+++ b/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 00:13:17.138555004 -0500
-@@ -6,14 +6,26 @@
++++ b/src/common/backends/imgui/runtime_ui_imgui.cpp	2026-12-14 03:20:46.968936093 -0500
+@@ -6,14 +6,47 @@
  #include "launcher_theme_overrides.h"
  
  #include "imgui.h"
 +#include "ui_motion.h"   // eased fades and slides (public ImGui API only)
++#include "ui_ambient.h"  // the title's living background, over the dimmed game
++#include "ui_sound.h"    // cues; the host installs the engine (no SDL here)
  
  #include <algorithm>
  #include <cctype>
++#include <cfloat>
++#include <cmath>
  #include <cstdio>
  #include <cstring>
 +#include <unordered_map>
@@ -325,6 +559,23 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 + * sliding in from wherever they were when it last closed. */
 +bool g_menu_opened = false;
 +
++/* Body text size on a desktop window 720 lines tall; it grows with the window
++ * (desktop_scale). The host should raster its font near this size times the
++ * scale (psx_menu_provider_imgui.cpp does) so the text is drawn 1:1. */
++constexpr float kMenuBodyPx = 15.0f;
++
++/* A full-width hairline, with a little air above and below. */
++void hairline(const LauncherTheme &theme) {
++    const ImVec2 p = ImGui::GetCursorScreenPos();
++    const float y = std::floor(p.y + theme.spacing_sm * 0.25f);   // one whole pixel row
++    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, y),
++                                              ImVec2(p.x + ImGui::GetContentRegionAvail().x, y + 1.0f),
++                                              ImGui::ColorConvertFloat4ToU32(ImVec4(
++                                                  theme.border.r, theme.border.g, theme.border.b,
++                                                  theme.border.a * 0.7f)));
++    ImGui::Dummy(ImVec2(0.0f, theme.spacing_sm * 0.5f));
++}
++
 +ImU32 mix_u32(const LngColor &a, const LngColor &b, float t, float alpha = 1.0f) {
 +    return ImGui::ColorConvertFloat4ToU32(ImVec4(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
 +                                                 a.b + (b.b - a.b) * t,
@@ -334,7 +585,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
  ImVec4 col(const LngColor &c, float alpha = 1.0f) {
      return ImVec4(c.r, c.g, c.b, c.a * alpha);
  }
-@@ -97,12 +109,22 @@
+@@ -97,30 +130,48 @@
  
  /* The section list, drawn like the launcher's settings sidebar: each entry is
   * one button, the chosen one filled with the accent tick beside it, the others
@@ -343,7 +594,9 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 + * The chosen fill is one pill that slides from entry to entry; a hover fill
 + * fades in and out. */
  void draw_sections(RecompRuntimeUi *ui, const LauncherTheme &theme,
-                    bool enter_on_click) {
+-                   bool enter_on_click) {
++                   bool enter_on_click, float entry_h = 0.0f) {
++    if (entry_h <= 0.0f) entry_h = theme.row_height;
      ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
      ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
      ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
@@ -358,8 +611,9 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      for (size_t index = 0; index < ui->section_count; ++index) {
          ImGui::PushID(static_cast<int>(index));
          const bool selected = index == ui->section_index;
-@@ -110,17 +132,24 @@
-                                                ImVec2(0.0f, theme.row_height));
+         const bool clicked = ImGui::Selectable("##section", selected, 0,
+-                                               ImVec2(0.0f, theme.row_height));
++                                               ImVec2(0.0f, entry_h));
          const bool hovered = ImGui::IsItemHovered();
          {
 -            ImDrawList *draw = ImGui::GetWindowDrawList();
@@ -391,7 +645,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
                            ui->sections[index]);
          }
          if ((clicked || hovered) &&
-@@ -131,6 +160,17 @@
+@@ -131,20 +182,59 @@
          }
          ImGui::PopID();
      }
@@ -409,7 +663,52 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      ImGui::PopStyleColor(3);
  }
  
-@@ -158,15 +198,47 @@
++/* Scrolling that follows the selection glides there (the window's own
++ * glide; a wheel or scrollbar drag in the meantime takes over). */
++void apply_scroll_glide(ImGuiID key) {
++    float &on = ui_motion::value(key, 0.0f);
++    if (on == 0.0f) return;
++    float &target = ui_motion::value(key + 1, 0.0f);
++    float &applied = ui_motion::value(key + 2, ImGui::GetScrollY());
++    if (std::fabs(ImGui::GetScrollY() - applied) > 1.5f) { on = 0.0f; return; }
++    target = std::min(target, ImGui::GetScrollMaxY());
++    // ImGui keeps the scroll in whole pixels: within one, land on the target.
++    const float next = ui_motion::approach(ImGui::GetScrollY(), target, 18.0f, 1.0f);
++    ImGui::SetScrollY(next);
++    applied = std::round(std::max(next, 0.0f));   // ImGui rounds the scroll
++    if (next == target) on = 0.0f;
++}
++
++void stop_scroll_glide(ImGuiID key) {
++    ui_motion::value(key, 0.0f) = 0.0f;
++}
++
+ /* Host navigation owns selection, so ImGui's keyboard focus cannot reveal it.
+  * Reveal a changed selection once; an unchanged row must not fight mouse scroll. */
+-void reveal_changed_row(bool reveal) {
++void reveal_changed_row(bool reveal, ImGuiID key) {
+     if (!reveal) return;
+     const float top = ImGui::GetWindowPos().y + ImGui::GetStyle().WindowPadding.y;
+     const float bottom = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() -
+                          ImGui::GetStyle().WindowPadding.y;
++    float delta = 0.0f;
+     if (ImGui::GetItemRectMin().y < top)
+-        ImGui::SetScrollHereY(0.0f);
++        delta = ImGui::GetItemRectMin().y - top;
+     else if (ImGui::GetItemRectMax().y > bottom)
+-        ImGui::SetScrollHereY(1.0f);
++        delta = ImGui::GetItemRectMax().y - bottom;
++    if (delta == 0.0f) return;
++    float &on = ui_motion::value(key, 0.0f);
++    float &target = ui_motion::value(key + 1, 0.0f);
++    float &applied = ui_motion::value(key + 2, 0.0f);
++    target = std::clamp(ImGui::GetScrollY() + delta, 0.0f, ImGui::GetScrollMaxY());
++    applied = ImGui::GetScrollY();
++    on = 1.0f;
+ }
+ 
+ void draw_items(RecompRuntimeUi *ui, const LauncherTheme &theme,
+@@ -158,15 +248,54 @@
      ImGui::PopID();
      ImGui::PopID();
      const int row = ui->in_section ? static_cast<int>(ui->row_index) : -1;
@@ -420,6 +719,13 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      storage->SetInt(row_key, row);
      storage->SetInt(page_key, page);
      const size_t count = recomp_runtime_ui_page_entry_count(ui);
++    // One scroll for every page: a new page starts at its top.
++    // (The glide's keys belong to this window, not to a row's ID scope.)
++    const ImGuiID glide_key = ImGui::GetID("##nav-scroll");
++    if (page_changed) { stop_scroll_glide(glide_key); ImGui::SetScrollY(0.0f); }
++    else apply_scroll_glide(glide_key);
++    const float line_h = ImGui::GetTextLineHeight();
++    const float min_row_h = touch_friendly ? theme.row_height : theme.row_height * 0.82f;
 +    // A new page's rows fade up into place.
 +    const float page_in = ui_motion::ease_out(
 +        ui_motion::intro(ImGui::GetID("##page-intro"), static_cast<ImGuiID>(page)));
@@ -462,7 +768,29 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      for (size_t index = 0; index < count; ++index) {
          char folder[96];
          const RecompRuntimeUiItem *item = recomp_runtime_ui_page_entry(
-@@ -186,10 +258,13 @@
+@@ -176,21 +305,32 @@
+             if (!folder[0]) continue;
+             ImGui::PushID(static_cast<int>(index));
+             const bool selected = ui->in_section && index == ui->row_index;
+-            char label[112];
+-            std::snprintf(label, sizeof(label), "%s  >", folder);
+-            if (ImGui::Selectable(label, selected, 0,
+-                                  ImVec2(0.0f, theme.row_height))) {
++            const ImVec2 folder_at = ImGui::GetCursorScreenPos();
++            const float folder_w = ImGui::GetContentRegionAvail().x;
++            list->AddText(ImVec2(folder_at.x + theme.spacing_md,
++                                 folder_at.y + (min_row_h - line_h) * 0.5f),
++                          u32(theme.text), folder);
++            const char *chevron = ">";
++            list->AddText(ImVec2(folder_at.x + folder_w - theme.spacing_md -
++                                     ImGui::CalcTextSize(chevron).x,
++                                 folder_at.y + (min_row_h - line_h) * 0.5f),
++                          u32(selected ? theme.accent2 : theme.text_muted), chevron);
++            if (ImGui::Selectable("##folder", selected, 0,
++                                  ImVec2(0.0f, min_row_h))) {
+                 ui->row_index = index;
+                 ui->in_section = 1;
+                 if (recomp_runtime_ui_enter_folder(ui, index)) {
                      /* The remaining rows and hover belong to the parent page.
                       * Draw the new page on the next frame. */
                      ImGui::PopID();
@@ -472,16 +800,66 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
                      return;
                  }
              }
+-            reveal_changed_row(changed && static_cast<int>(index) == row);
 +            row_fills(selected);
-             reveal_changed_row(changed && static_cast<int>(index) == row);
++            reveal_changed_row(changed && static_cast<int>(index) == row, glide_key);
              if (ImGui::IsItemHovered()) {
                  ui->row_index = index;
-@@ -250,14 +325,31 @@
+                 ui->in_section = 1;
+@@ -218,24 +358,31 @@
+                 ImVec2(start.x + ImGui::GetContentRegionAvail().x - theme.spacing_md, y),
+                 u32(theme.border, 0.55f), 1.0f);
+         }
+-        /* A description wraps inside the row; the row grows by its extra lines. */
++        /* The row: the label with its description under it on the left, the
++         * value (or a - value + stepper) on the right, both centred in the
++         * row's height. The description wraps in the room the value leaves,
++         * a little smaller and muted, and the row grows to hold it. */
+         const bool has_desc = item->description && item->description[0];
+-        const float desc_wrap_w =
+-            std::max(1.0f, ImGui::GetContentRegionAvail().x - theme.spacing_md * 2.0f);
+-        const float desc_extra_h =
+-            has_desc ? std::max(0.0f, ImGui::CalcTextSize(item->description, nullptr, false,
+-                                                          desc_wrap_w).y -
+-                                          ImGui::GetTextLineHeight())
+-                     : 0.0f;
+-        const float row_h = has_desc ? theme.row_height + theme.spacing_sm + desc_extra_h
+-                                     : theme.row_height;
++        const bool stepped_value = item->type == RECOMP_RUNTIME_UI_INT;
++        const float row_w = ImGui::GetContentRegionAvail().x;
++        const ImVec2 value_size = ImGui::CalcTextSize(value);
+         const float step_button_w =
+-            touch_friendly ? std::max(76.0f, row_h * 0.90f) : 38.0f * desktop_scale;
++            touch_friendly ? std::max(76.0f, theme.row_height * 0.90f) : ImGui::GetFrameHeight() * 1.3f;
+         const float step_gap = touch_friendly ? 12.0f : 6.0f * desktop_scale;
+-        const float step_controls_w =
+-            item->type == RECOMP_RUNTIME_UI_INT
+-                ? step_button_w * 2.0f + step_gap + theme.spacing_sm
+-                : 0.0f;
++        const float slot_w = std::max(value_size.x, ImGui::CalcTextSize("0000").x) +
++                             theme.spacing_sm;
++        const float control_w = stepped_value
++                                    ? step_button_w * 2.0f + step_gap * 2.0f + slot_w
++                                    : value_size.x;
++        const float text_w = std::max(1.0f, row_w - theme.spacing_md * 3.0f - control_w);
++        const float desc_px = ImGui::GetFontSize() * (touch_friendly ? 1.0f : 0.88f);
++        const float desc_gap = touch_friendly ? 4.0f : 3.0f * desktop_scale;
++        const float desc_h = has_desc
++            ? ImGui::GetFont()->CalcTextSizeA(desc_px, FLT_MAX, text_w, item->description).y
++            : 0.0f;
++        const float content_h = line_h + (has_desc ? desc_gap + desc_h : 0.0f);
++        const float pad_y = theme.spacing_sm * (touch_friendly ? 1.0f : 1.25f);
++        const float row_h = std::max(min_row_h, content_h + pad_y * 2.0f);
+         // INT rows carry -/+ buttons and TEXT rows an edit field, both drawn on
+         // top of the row selectable; without AllowOverlap the selectable would
+         // swallow the clicks meant for them.
+@@ -250,40 +397,71 @@
              if (item->type != RECOMP_RUNTIME_UI_INT)
                  recomp_runtime_ui_adjust_current(ui, 1, 1, 0);
          }
+-        reveal_changed_row(changed && static_cast<int>(index) == row);
 +        row_fills(selected);
-         reveal_changed_row(changed && static_cast<int>(index) == row);
++        reveal_changed_row(changed && static_cast<int>(index) == row, glide_key);
          if (ImGui::IsItemHovered()) {
              ui->row_index = index;
              ui->in_section = 1;
@@ -502,7 +880,14 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 +                shown_values.emplace(row_id, value_id);
 +            } else if (seen->second != value_id) {
 +                seen->second = value_id;
-+                if (!page_changed) glow = 1.0f;
++                if (!page_changed) {
++                    glow = 1.0f;
++                    // Up or down when the value reads as a number or On/Off.
++                    float pitch = 0.7f;
++                    if (!std::strcmp(value, "Off")) pitch = 0.2f;
++                    else if (!std::strcmp(value, "On")) pitch = 0.8f;
++                    ui_sound::emit(ui_sound::Cue::Value, pitch);
++                }
 +            }
 +            glow = ui_motion::approach(glow, 0.0f, 7.0f);
 +            flash = glow;
@@ -510,18 +895,29 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          const ImVec2 end = ImGui::GetItemRectMax();
          const ImVec2 next = ImGui::GetCursorScreenPos();
          const ImU32 label_color = u32(enabled ? theme.text : theme.text_muted,
-@@ -270,12 +362,19 @@
+                                       enabled ? 1.0f : 0.65f);
+-        draw->AddText(ImVec2(start.x + theme.spacing_md,
+-                            start.y + theme.spacing_sm),
++        const float text_top = start.y + (row_h - content_h) * 0.5f;
++        draw->AddText(ImVec2(start.x + theme.spacing_md, text_top),
+                       label_color, item->label ? item->label : "");
+-        const bool stepped_value = item->type == RECOMP_RUNTIME_UI_INT;
+         const bool editing_this = item->type == RECOMP_RUNTIME_UI_TEXT &&
                                    ui->editing_text && selected;
++        const float minus_x = end.x - theme.spacing_md - control_w;
          if (!editing_this) {
-             const ImVec2 value_size = ImGui::CalcTextSize(value);
+-            const ImVec2 value_size = ImGui::CalcTextSize(value);
 -            draw->AddText(ImVec2(end.x - theme.spacing_md - value_size.x -
 -                                    step_controls_w,
 -                                start.y + theme.spacing_sm),
 -                          u32(selected && enabled ? theme.accent2
 -                                                  : theme.text_muted),
 -                          value);
-+            const ImVec2 at(end.x - theme.spacing_md - value_size.x - step_controls_w,
-+                            start.y + theme.spacing_sm);
++            const float value_y = start.y + (row_h - line_h) * 0.5f;
++            const ImVec2 at = stepped_value
++                ? ImVec2(minus_x + step_button_w + step_gap + (slot_w - value_size.x) * 0.5f,
++                         value_y)
++                : ImVec2(end.x - theme.spacing_md - value_size.x, value_y);
 +            if (flash > 0.0f) {
 +                const float pad = theme.spacing_sm * 0.6f;
 +                list->ChannelsSetCurrent(0);
@@ -535,8 +931,43 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 +            draw->AddText(at, mix_u32(rest, theme.text, flash * 0.8f), value);
          }
          if (has_desc) {
-             draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-@@ -343,7 +442,33 @@
+-            draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+-                          ImVec2(start.x + theme.spacing_md,
+-                                 start.y + theme.spacing_sm +
+-                                     ImGui::GetTextLineHeight() + 2.0f * desktop_scale),
+-                          u32(theme.text_muted), item->description, nullptr,
+-                          desc_wrap_w);
++            draw->AddText(ImGui::GetFont(), desc_px,
++                          ImVec2(start.x + theme.spacing_md, text_top + line_h + desc_gap),
++                          u32(theme.text_muted, enabled ? 0.9f : 0.6f), item->description,
++                          nullptr, text_w);
+         }
+         if (editing_this && enabled) {
+             const float field_w = touch_friendly
+@@ -320,10 +498,8 @@
+             const float button_h = touch_friendly
+                 ? std::max(ImGui::GetFrameHeight(), row_h * 0.72f)
+                 : ImGui::GetFrameHeight();
+-            ImGui::SetCursorScreenPos(
+-                ImVec2(end.x - theme.spacing_sm -
+-                           step_button_w * 2.0f - step_gap,
+-                       start.y + (row_h - button_h) * 0.5f));
++            const float button_y = start.y + (row_h - button_h) * 0.5f;
++            ImGui::SetCursorScreenPos(ImVec2(minus_x, button_y));
+             // On the chosen row the buttons would share its fill; lift them.
+             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, col(theme.control_hovered));
+             if (ImGui::Button("-", ImVec2(step_button_w, button_h))) {
+@@ -331,7 +507,8 @@
+                 ui->in_section = 1;
+                 recomp_runtime_ui_adjust_current(ui, -1, 1, 0);
+             }
+-            ImGui::SameLine(0.0f, step_gap);
++            ImGui::SetCursorScreenPos(
++                ImVec2(minus_x + step_button_w + step_gap * 2.0f + slot_w, button_y));
+             if (ImGui::Button("+", ImVec2(step_button_w, button_h))) {
+                 ui->row_index = index;
+                 ui->in_section = 1;
+@@ -343,7 +520,33 @@
          if (!enabled) ImGui::EndDisabled();
          ImGui::PopID();
      }
@@ -570,7 +1001,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
  }
  
  void push_runtime_style(const LauncherTheme &theme, bool touch_friendly,
-@@ -391,13 +516,23 @@
+@@ -391,13 +594,23 @@
      ImGuiIO &io = ImGui::GetIO();
      const ImVec2 display = io.DisplaySize;
      if (display.x <= 0.0f || display.y <= 0.0f) return;
@@ -595,7 +1026,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      ImGui::PushStyleColor(ImGuiCol_WindowBg, col(theme.panel));
      ImGui::PushStyleColor(ImGuiCol_Border, col(theme.accent2, 0.85f));
      ImGui::PushStyleColor(ImGuiCol_Text, col(theme.text));
-@@ -419,7 +554,7 @@
+@@ -419,7 +632,7 @@
      }
      ImGui::End();
      ImGui::PopStyleColor(3);
@@ -604,7 +1035,7 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
  }
  
  } // namespace
-@@ -440,9 +575,23 @@
+@@ -440,9 +653,64 @@
          (ui->config.presentation_flags &
           RECOMP_RUNTIME_UI_PRESENTATION_TOUCH_FRIENDLY) != 0;
  
@@ -619,6 +1050,28 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
 +    last_frame = frame;
 +    last_time = now;
 +    if (g_menu_opened) open_t = 0.0f;
++    {   // Sound: a note when the selection moves (higher up, higher the note);
++        // a confirm going into a section or page, a soft fall coming out.
++        static size_t last_section = 0, last_row = 0, last_depth = 0;
++        static int last_in = 0;
++        const size_t count = recomp_runtime_ui_page_entry_count(ui);
++        if (!g_menu_opened) {
++            if (ui->page_depth > last_depth || (ui->in_section && !last_in))
++                ui_sound::emit(ui_sound::Cue::Select);
++            else if (ui->page_depth < last_depth || (!ui->in_section && last_in))
++                ui_sound::emit(ui_sound::Cue::Back);
++            else if (ui->section_index != last_section && ui->section_count > 1)
++                ui_sound::emit(ui_sound::Cue::Nav,
++                               1.0f - (float)ui->section_index / (float)(ui->section_count - 1));
++            else if (ui->in_section && ui->row_index != last_row && count > 1)
++                ui_sound::emit(ui_sound::Cue::Nav,
++                               1.0f - (float)ui->row_index / (float)(count - 1));
++        }
++        last_section = ui->section_index;
++        last_row = ui->row_index;
++        last_depth = ui->page_depth;
++        last_in = ui->in_section;
++    }
 +    open_t = ui_motion::approach(open_t, 1.0f, ui_motion::kMed);
 +    const float open_in = ui_motion::ease_out(open_t);
 +
@@ -626,10 +1079,38 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
          ImVec2(0.0f, 0.0f), display,
 -        IM_COL32(0, 0, 0, static_cast<int>(255.0f * ui->dim + 0.5f)));
 +        IM_COL32(0, 0, 0, static_cast<int>(255.0f * ui->dim * open_in + 0.5f)));
++    {   // The title's [ambient] look drifts over the dimmed game, behind the
++        // panel, fading in with the menu (theme_game.ini, ui_ambient.h).
++        const LauncherAmbient *a = launcher_theme_game_ambient();
++        ui_ambient::Style s;
++        s.preset = ui_ambient::preset_from_name(a->style);
++        s.density = a->density;
++        const LngColor &mote = (a->set_mask & LAUNCHER_AMBIENT_MOTE) ? a->mote : theme.text;
++        const LngColor &glow = (a->set_mask & LAUNCHER_AMBIENT_GLOW) ? a->glow : theme.accent2;
++        const LngColor &beam = (a->set_mask & LAUNCHER_AMBIENT_BEAM) ? a->beam : theme.text;
++        s.mote = col(mote);
++        s.glow = col(glow);
++        s.beam = col(beam);
++        ui_ambient::Field &field = ui_ambient::menu_field();
++        const ImVec2 pointer = ImGui::IsMousePosValid() ? io.MousePos : ImVec2(-FLT_MAX, -FLT_MAX);
++        field.step(ImVec2(0.0f, 0.0f), display, s, pointer, io.DeltaTime);
++        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMousePosValid())
++            field.ripple(io.MousePos, 0.6f);
++        field.draw_back(ImGui::GetBackgroundDrawList(), 0.7f * open_in, 0.55f);
++    }
  
      const float short_axis = std::min(display.x, display.y);
      // The host owns framebuffer/DPI coordinates. Size the desktop menu in
-@@ -474,11 +623,13 @@
+@@ -466,7 +734,7 @@
+         ? std::max(20.0f, short_axis * 0.025f)
+         : 24.0f * desktop_scale;
+     const float max_width = touch_friendly ? display.x : 780.0f * desktop_scale;
+-    const float max_height = touch_friendly ? display.y : 680.0f * desktop_scale;
++    const float max_height = touch_friendly ? display.y : 560.0f * desktop_scale;
+     const float width = display.x - margin * 2.0f < max_width
+                             ? display.x - margin * 2.0f
+                             : max_width;
+@@ -474,11 +742,13 @@
                               ? display.y - margin * 2.0f
                               : max_height;
      const bool wide = width >= (touch_friendly ? 900.0f : 640.0f * desktop_scale);
@@ -644,14 +1125,752 @@ diff -ruN a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends
      // The host drives selection through recomp_runtime_ui_handle_input. ImGui's
      // own keyboard/gamepad navigation would move a second, hidden cursor over
      // the same rows, and Enter / A would activate whichever row that one is
-@@ -614,6 +765,7 @@
-             recomp_runtime_ui_close(ui);
+@@ -488,6 +758,7 @@
+                                    ImGuiWindowFlags_NoSavedSettings |
+                                    (ui->editing_text ? 0 : ImGuiWindowFlags_NoNavInputs);
+     if (ImGui::Begin("##recomp-runtime-ui", nullptr, flags)) {
++        float menu_font_scale = 1.0f;
+         if (touch_friendly) {
+             // Scale toward a phone-readable physical size regardless of any
+             // host-wide DPI scale already applied to the ImGui context.
+@@ -496,31 +767,66 @@
+             const float base_font_px =
+                 ImGui::GetFont()->FontSize * ImGui::GetFont()->Scale *
+                 io.FontGlobalScale;
+-            const float font_scale =
++            menu_font_scale =
+                 std::clamp(target_font_px / base_font_px, 1.0f, 4.0f);
+-            ImGui::SetWindowFontScale(font_scale);
+         } else {
+-            // Respect any scale the host already applies, and assign an
+-            // absolute value every frame so resizing cannot accumulate it.
+-            const float host_scale = io.FontGlobalScale > 0.0f
+-                ? io.FontGlobalScale : 1.0f;
+-            ImGui::SetWindowFontScale(std::max(1.0f, desktop_scale / host_scale));
+-        }
+-        ImGui::PushStyleColor(ImGuiCol_Text, col(theme.accent2));
+-        ImGui::TextUnformatted(ui->config.title ? ui->config.title : "Settings");
+-        ImGui::PopStyleColor();
+-        if (ui->config.subtitle && ui->config.subtitle[0]) {
+-            ImGui::SameLine();
+-            const float subtitle_w = ImGui::CalcTextSize(ui->config.subtitle).x;
+-            ImGui::SetCursorPosX(ImGui::GetWindowWidth() -
+-                                 ImGui::GetStyle().WindowPadding.x - subtitle_w);
+-            ImGui::TextDisabled("%s", ui->config.subtitle);
++            // Text at kMenuBodyPx x the window's scale, whatever size the
++            // host's font was rastered at and whatever global scale it already
++            // applies. Assigned absolutely every frame, so resizing cannot
++            // accumulate it.
++            const float base_font_px =
++                ImGui::GetFont()->FontSize * ImGui::GetFont()->Scale *
++                (io.FontGlobalScale > 0.0f ? io.FontGlobalScale : 1.0f);
++            menu_font_scale = kMenuBodyPx * desktop_scale / base_font_px;
+         }
+-        ImGui::Separator();
+-
++        ImGui::SetWindowFontScale(menu_font_scale);
++        // Header: the title larger, beside the accent tick; the subtitle
++        // muted at the right on the same line; a hairline under both.
++        {
++            const ImVec2 p = ImGui::GetCursorScreenPos();
++            const float body_h = ImGui::GetTextLineHeight();
++            ImGui::SetWindowFontScale(menu_font_scale * 1.3f);
++            const float title_h = ImGui::GetTextLineHeight();
++            const float tick = std::max(3.0f, theme.spacing_sm * 0.45f);
++            ImGui::GetWindowDrawList()->AddRectFilled(
++                ImVec2(p.x, p.y + title_h * 0.16f), ImVec2(p.x + tick, p.y + title_h * 0.86f),
++                u32(theme.accent), tick * 0.5f);
++            ImGui::SetCursorScreenPos(ImVec2(p.x + tick + theme.spacing_sm, p.y));
++            ImGui::TextUnformatted(ui->config.title ? ui->config.title : "Settings");
++            ImGui::SetWindowFontScale(menu_font_scale);
++            if (ui->config.subtitle && ui->config.subtitle[0]) {
++                const float subtitle_w = ImGui::CalcTextSize(ui->config.subtitle).x;
++                ImGui::SetCursorScreenPos(ImVec2(
++                    p.x + ImGui::GetContentRegionAvail().x - subtitle_w,
++                    p.y + (title_h - body_h) * 0.5f));
++                ImGui::TextDisabled("%s", ui->config.subtitle);
++            }
++            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + title_h + theme.spacing_sm * 0.75f));
++            hairline(theme);
++            ImGui::Dummy(ImVec2(0.0f, theme.spacing_sm * 0.25f));
++        }
++
++        // The footer's control hints, each a key cap and what it does. They
++        // fall back to one wrapped line when the caps would not fit.
++        struct Hint { const char *key; const char *what; };
++        const Hint hints[] = {
++            {ui->config.accept_label ? ui->config.accept_label : "Select", "Select"},
++            {ui->config.back_label ? ui->config.back_label : "Back", "Back"},
++            {"D-pad / Arrows", "Navigate"},
++        };
++        const float cap_pad_x = theme.spacing_sm * 0.75f;
++        const float cap_pad_y = theme.spacing_sm * 0.35f;
++        const float cap_gap = theme.spacing_sm * 0.6f;
++        const float hint_gap = theme.spacing_md;
++        const float cap_h = ImGui::GetTextLineHeight() + cap_pad_y * 2.0f;
++        float caps_w = 0.0f;
++        for (const Hint &h : hints)
++            caps_w += ImGui::CalcTextSize(h.key).x + cap_pad_x * 2.0f + cap_gap +
++                      ImGui::CalcTextSize(h.what).x + hint_gap;
++        caps_w -= hint_gap;
+         const float close_h = touch_friendly
+             ? std::max(ImGui::GetFrameHeight(), theme.row_height * 0.82f)
+-            : 0.0f;
++            : std::max(ImGui::GetFrameHeight(), cap_h);
+         const char *close_label = "Resume";
+         const float available_w = ImGui::GetContentRegionAvail().x;
+         const float wanted_close_w = touch_friendly
+@@ -536,12 +842,12 @@
+                 ui->config.accept_label ? ui->config.accept_label : "Select",
+                 ui->config.back_label ? ui->config.back_label : "Back");
+         }
+-        float text_h = ImGui::CalcTextSize(hint, nullptr, false, text_w).y;
++        const bool caps = !touch_friendly && caps_w <= text_w;
++        float text_h = caps ? cap_h : ImGui::CalcTextSize(hint, nullptr, false, text_w).y;
+         if (ui->status_frames)
+             text_h += ImGui::GetStyle().ItemSpacing.y +
+                       ImGui::CalcTextSize(ui->status, nullptr, false, text_w).y;
+-        const float footer_content_h = std::max(text_h,
+-            touch_friendly ? close_h : ImGui::GetFrameHeight());
++        const float footer_content_h = std::max(text_h, close_h);
+         const float footer_h = footer_content_h + theme.spacing_lg + 2.0f;
+         const float content_h = std::max(1.0f, ImGui::GetContentRegionAvail().y - footer_h);
+         if (wide) {
+@@ -552,7 +858,11 @@
+             // left, a hairline, then the rows under a tracked title.
+             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+             ImGui::BeginChild("##sections", ImVec2(sidebar_w, content_h), false);
+-            draw_sections(ui, theme, false);
++            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
++                                ImVec2(ImGui::GetStyle().ItemSpacing.x, theme.spacing_sm * 0.4f));
++            draw_sections(ui, theme, false,
++                          touch_friendly ? theme.row_height : theme.row_height * 0.8f);
++            ImGui::PopStyleVar();
+             ImGui::EndChild();
+             ImGui::SameLine(0.0f, theme.spacing_lg);
+             {
+@@ -587,19 +897,35 @@
+                 ImGui::Separator();
+                 draw_items(ui, theme, touch_friendly, desktop_scale);
+             } else {
+-                draw_sections(ui, theme, true);
++                draw_sections(ui, theme, true, theme.row_height);
+             }
+             ImGui::EndChild();
+             ImGui::PopStyleColor();
+         }
+ 
+-        ImGui::Separator();
++        hairline(theme);
+         // Text owns its own wrapping region; it cannot run behind Resume.
+         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+         ImGui::BeginChild("##footer", ImVec2(text_w, footer_content_h), false,
+                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+         ImGui::PushTextWrapPos(0.0f);
+-        ImGui::TextDisabled("%s", hint);
++        if (caps) {
++            ImDrawList *draw = ImGui::GetWindowDrawList();
++            ImVec2 at = ImGui::GetCursorScreenPos();
++            for (const Hint &h : hints) {
++                const ImVec2 key_size = ImGui::CalcTextSize(h.key);
++                const ImVec2 cap_max(at.x + key_size.x + cap_pad_x * 2.0f, at.y + cap_h);
++                draw->AddRectFilled(at, cap_max, u32(theme.control), theme.radius_sm);
++                draw->AddRect(at, cap_max, u32(theme.border, 0.8f), theme.radius_sm, 0, 1.0f);
++                draw->AddText(ImVec2(at.x + cap_pad_x, at.y + cap_pad_y), u32(theme.text), h.key);
++                draw->AddText(ImVec2(cap_max.x + cap_gap, at.y + cap_pad_y),
++                              u32(theme.text_muted), h.what);
++                at.x = cap_max.x + cap_gap + ImGui::CalcTextSize(h.what).x + hint_gap;
++            }
++            ImGui::Dummy(ImVec2(caps_w, cap_h));
++        } else {
++            ImGui::TextDisabled("%s", hint);
++        }
+         if (ui->status_frames) {
+             ImGui::PushStyleColor(ImGuiCol_Text, col(theme.accent2));
+             ImGui::TextUnformatted(ui->status);
+@@ -610,10 +936,24 @@
+         ImGui::EndChild();
+         ImGui::PopStyleColor();
+         ImGui::SameLine();
+-        if (ImGui::Button(close_label, ImVec2(close_w, close_h)))
+-            recomp_runtime_ui_close(ui);
++        // Resume is the menu's one primary action: the accent fill.
++        {
++            const ImVec4 accent = col(theme.accent);
++            ImGui::PushStyleColor(ImGuiCol_Button, accent);
++            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
++                                  ImVec4(accent.x + (1.0f - accent.x) * 0.14f,
++                                         accent.y + (1.0f - accent.y) * 0.14f,
++                                         accent.z + (1.0f - accent.z) * 0.14f, accent.w));
++            ImGui::PushStyleColor(ImGuiCol_ButtonActive, col(theme.accent_dim));
++            ImGui::PushStyleColor(ImGuiCol_Text, col(theme.accent_text));
++            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
++            if (ImGui::Button(close_label, ImVec2(close_w, close_h)))
++                recomp_runtime_ui_close(ui);
++            ImGui::PopStyleColor(5);
++        }
      }
      ImGui::End();
 +    ImGui::PopStyleVar();   // the opening fade
      pop_runtime_style();
      // Over the menu too: a shortcut can still answer while it is open.
      if (recomp_runtime_ui_toast_visible(ui)) draw_toast(ui, theme);
+diff -ruN a/src/common/backends/imgui/ui_ambient.h b/src/common/backends/imgui/ui_ambient.h
+--- a/src/common/backends/imgui/ui_ambient.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/common/backends/imgui/ui_ambient.h	2026-12-14 02:55:21.555624815 -0500
+@@ -0,0 +1,552 @@
++// ui_ambient.h -- the living background behind the launcher and the in-game
++// menu: drifting motes on a slowly turning current of air, light shafts that
++// sway, fireflies that blink and wander, all reacting softly to the pointer.
++//
++// Nothing here is a canned animation. Every mote follows a curl-noise flow
++// field (the curl of a smooth 3D noise is divergence-free, so the motion
++// swirls like air or water instead of drifting in straight lines), and the
++// field itself evolves with time. Motes that pass through a light shaft catch
++// the light. Fireflies blink in a firefly's rhythm (a slow swell, a short
++// hold, a longer fade, then a dark pause of random length), wander on their
++// own noise, come closer to a pointer that rests and scatter from one that
++// darts. A click sends a ripple through the motes.
++//
++// A title chooses its look in theme_game.ini [ambient] (see
++// launcher_theme_overrides.h): canopy, motes, embers, snow or none. The same
++// code then gives every recomp its own feel from the same parts.
++//
++// Public Dear ImGui API only; draws on whatever ImDrawList it is given.
++#pragma once
++
++#include "imgui.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++namespace ui_ambient {
++
++enum class Preset { None, Motes, Canopy, Embers, Snow };
++
++struct Style {
++    Preset preset = Preset::Motes;
++    float density = 1.0f;                     // 0..2: how many of everything
++    ImVec4 mote = ImVec4(1, 1, 1, 1);         // motes (pollen, dust, embers, snow)
++    ImVec4 glow = ImVec4(1, 0.9f, 0.4f, 1);   // fireflies and sparks
++    ImVec4 beam = ImVec4(1, 0.95f, 0.8f, 1);  // light shafts
++};
++
++inline Preset preset_from_name(const char *name) {
++    if (!name || !*name) return Preset::Motes;
++    auto is = [&](const char *s) {
++        const char *a = name;
++        for (; *a && *s; ++a, ++s)
++            if ((*a | 0x20) != (*s | 0x20)) return false;
++        return !*a && !*s;
++    };
++    if (is("none") || is("off")) return Preset::None;
++    if (is("canopy")) return Preset::Canopy;
++    if (is("embers")) return Preset::Embers;
++    if (is("snow")) return Preset::Snow;
++    return Preset::Motes;
++}
++
++// ---------------------------------------------------------------- noise --
++// Classic 3D gradient noise (Perlin, improved), from a fixed permutation, so
++// the same field reads the same on every machine.
++class Noise {
++public:
++    Noise() {
++        uint32_t s = 0x9E3779B9u;
++        for (int i = 0; i < 256; ++i) p_[i] = (uint8_t)i;
++        for (int i = 255; i > 0; --i) {
++            s = s * 1664525u + 1013904223u;
++            const int j = (int)((s >> 8) % (uint32_t)(i + 1));
++            std::swap(p_[i], p_[j]);
++        }
++        for (int i = 0; i < 256; ++i) p_[256 + i] = p_[i];
++    }
++    float operator()(float x, float y, float z) const {
++        const int X = (int)std::floor(x) & 255, Y = (int)std::floor(y) & 255,
++                  Z = (int)std::floor(z) & 255;
++        x -= std::floor(x); y -= std::floor(y); z -= std::floor(z);
++        const float u = fade(x), v = fade(y), w = fade(z);
++        const int A = p_[X] + Y, AA = p_[A] + Z, AB = p_[A + 1] + Z;
++        const int B = p_[X + 1] + Y, BA = p_[B] + Z, BB = p_[B + 1] + Z;
++        return lerp(w,
++            lerp(v, lerp(u, grad(p_[AA], x, y, z), grad(p_[BA], x - 1, y, z)),
++                    lerp(u, grad(p_[AB], x, y - 1, z), grad(p_[BB], x - 1, y - 1, z))),
++            lerp(v, lerp(u, grad(p_[AA + 1], x, y, z - 1), grad(p_[BA + 1], x - 1, y, z - 1)),
++                    lerp(u, grad(p_[AB + 1], x, y - 1, z - 1),
++                         grad(p_[BB + 1], x - 1, y - 1, z - 1))));
++    }
++
++private:
++    uint8_t p_[512];
++    static float fade(float t) { return t * t * t * (t * (t * 6 - 15) + 10); }
++    static float lerp(float t, float a, float b) { return a + t * (b - a); }
++    static float grad(int h, float x, float y, float z) {
++        h &= 15;
++        const float u = h < 8 ? x : y, v = h < 4 ? y : (h == 12 || h == 14 ? x : z);
++        return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
++    }
++};
++
++// ---------------------------------------------------------------- field --
++class Field {
++public:
++    // Advance the simulation one frame over the rectangle [origin, origin+size).
++    // `pointer` is the mouse in the same space (FLT_MAX when there is none).
++    void step(ImVec2 origin, ImVec2 size, const Style &style, ImVec2 pointer, float dt) {
++        if (size.x < 2.0f || size.y < 2.0f) return;
++        dt = std::clamp(dt, 0.0f, 0.05f);
++        const bool resized = std::fabs(size.x - size_.x) > 1.0f || std::fabs(size.y - size_.y) > 1.0f;
++        if (style.preset != style_.preset || std::fabs(style.density - style_.density) > 0.01f ||
++            resized || !seeded_) {
++            origin_ = origin; size_ = size; style_ = style;
++            seed();
++        }
++        origin_ = origin; size_ = size; style_ = style;
++        if (style.preset == Preset::None) return;
++        time_ += dt;
++        scale_ = std::max(0.6f, std::min(size.x, size.y) / 720.0f);
++
++        // The pointer: how far it moved, and for how long it has rested.
++        const bool has_pointer = pointer.x > -1e6f && pointer.x < 1e6f &&
++                                 pointer.y > -1e6f && pointer.y < 1e6f;
++        if (has_pointer && have_last_pointer_) {
++            const float dx = pointer.x - last_pointer_.x, dy = pointer.y - last_pointer_.y;
++            const float speed = std::sqrt(dx * dx + dy * dy) / std::max(dt, 1e-4f);
++            pointer_speed_ += (speed - pointer_speed_) * (1.0f - std::exp(-8.0f * dt));
++            rest_ = speed < 40.0f * scale_ ? rest_ + dt : 0.0f;
++        } else {
++            pointer_speed_ = 0.0f;
++            rest_ = 0.0f;
++        }
++        have_last_pointer_ = has_pointer;
++        last_pointer_ = pointer;
++
++        step_motes(dt, has_pointer, pointer);
++        step_flies(dt, has_pointer, pointer);
++        step_sparks(dt);
++        for (Ripple &r : ripples_) r.age += dt;
++        ripples_.erase(std::remove_if(ripples_.begin(), ripples_.end(),
++                                      [](const Ripple &r) { return r.age > 1.6f; }),
++                       ripples_.end());
++        attract_w_ *= std::exp(-6.0f * dt);   // an attractor lasts while it is renewed
++    }
++
++    // The far layers: light shafts, motes and fireflies behind the interface.
++    // `beams` scales the light shafts on their own (softer over a game).
++    void draw_back(ImDrawList *dl, float alpha = 1.0f, float beams = 1.0f) const {
++        if (style_.preset == Preset::None || alpha <= 0.0f) return;
++        if (style_.preset == Preset::Canopy) draw_beams(dl, alpha * beams);
++        for (const Ripple &r : ripples_) draw_ripple(dl, r, alpha);
++        draw_motes(dl, 0.0f, kNear, alpha);
++        draw_flies(dl, false, alpha);
++        draw_sparks(dl, alpha);
++    }
++
++    // The near layer: a few motes and fireflies in front of the interface,
++    // fainter, so the page sits inside the air rather than under it.
++    void draw_front(ImDrawList *dl, float alpha = 0.55f) const {
++        if (style_.preset == Preset::None || alpha <= 0.0f) return;
++        draw_motes(dl, kNear, 1.01f, alpha);
++        draw_flies(dl, true, alpha);
++    }
++
++    // A click: a ring of air pushes the motes outward.
++    void ripple(ImVec2 at, float strength = 1.0f) {
++        if (style_.preset == Preset::None) return;
++        ripples_.push_back(Ripple{at, 0.0f, strength});
++        const float reach = 170.0f * scale_ * std::sqrt(strength);
++        for (Mote &m : motes_) {
++            const float dx = m.p.x - at.x, dy = m.p.y - at.y;
++            const float d = std::sqrt(dx * dx + dy * dy);
++            if (d > reach || d < 1e-3f) continue;
++            const float k = (1.0f - d / reach) * 260.0f * scale_ * strength;
++            m.v.x += dx / d * k; m.v.y += dy / d * k;
++        }
++    }
++
++    // A burst of sparks, for a moment worth marking.
++    void burst(ImVec2 at, int count, float speed = 1.0f) {
++        if (style_.preset == Preset::None) return;
++        for (int i = 0; i < count; ++i) {
++            const float a = rnd() * 6.2831853f, s = (60.0f + rnd() * 140.0f) * scale_ * speed;
++            Spark sp;
++            sp.p = at;
++            sp.v = ImVec2(std::cos(a) * s, std::sin(a) * s - 30.0f * scale_);
++            sp.life = sp.max_life = 0.7f + rnd() * 0.9f;
++            sp.size = (1.2f + rnd() * 1.6f) * scale_;
++            sparks_.push_back(sp);
++        }
++        ripple(at, 0.6f);
++    }
++
++    // While called each frame, fireflies come to circle `at` (a hovered
++    // primary button, say).
++    void attract(ImVec2 at, float strength = 1.0f) {
++        attract_ = at;
++        attract_w_ = std::max(attract_w_, std::clamp(strength, 0.0f, 1.0f));
++    }
++
++    bool active() const { return style_.preset != Preset::None; }
++
++private:
++    static constexpr float kNear = 0.88f;   // depth from which a mote is "near"
++
++    struct Mote { ImVec2 p, v; float depth, size, phase, twinkle; };
++    struct Fly {
++        ImVec2 p, v;
++        float depth, seed;
++        float clock, dark;      // where in its blink it is; how long the dark pause lasts
++        bool front;
++    };
++    struct Spark { ImVec2 p, v; float life, max_life, size; };
++    struct Ripple { ImVec2 at; float age, strength; };
++
++    Noise noise_;
++    Style style_;
++    ImVec2 origin_{0, 0}, size_{0, 0};
++    float scale_ = 1.0f, time_ = 0.0f;
++    bool seeded_ = false;
++    uint32_t rng_ = 0x2545F491u;
++    std::vector<Mote> motes_;
++    std::vector<Fly> flies_;
++    std::vector<Spark> sparks_;
++    std::vector<Ripple> ripples_;
++    ImVec2 last_pointer_{0, 0};
++    bool have_last_pointer_ = false;
++    float pointer_speed_ = 0.0f, rest_ = 0.0f;
++    ImVec2 attract_{0, 0};
++    float attract_w_ = 0.0f;
++
++    float rnd() {
++        rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5;
++        return (float)(rng_ & 0xFFFFFF) / 16777216.0f;
++    }
++
++    // ---- preset parameters
++    struct Params {
++        int motes; int flies;
++        float drift_x, drift_y;   // steady drift, px/s at 720 lines
++        float flow;               // swirl speed
++        float size_lo, size_hi;
++        float alpha;
++        bool beams;
++    };
++    Params params() const {
++        switch (style_.preset) {
++        case Preset::Canopy: return {170, 12, 4.0f, -5.0f, 22.0f, 0.55f, 1.5f, 0.62f, true};
++        case Preset::Embers: return {90, 0, 3.0f, -34.0f, 26.0f, 0.6f, 1.6f, 0.7f, false};
++        case Preset::Snow: return {130, 0, 6.0f, 26.0f, 14.0f, 0.7f, 1.8f, 0.55f, false};
++        case Preset::Motes: return {110, 0, 2.0f, -3.0f, 16.0f, 0.5f, 1.3f, 0.45f, false};
++        default: return {0, 0, 0, 0, 0, 0, 0, 0, false};
++        }
++    }
++
++    void seed() {
++        seeded_ = true;
++        motes_.clear(); flies_.clear(); sparks_.clear(); ripples_.clear();
++        if (style_.preset == Preset::None) return;
++        scale_ = std::max(0.6f, std::min(size_.x, size_.y) / 720.0f);
++        const Params pr = params();
++        const float area = (size_.x * size_.y) / (1280.0f * 720.0f);
++        const int nm = (int)(pr.motes * style_.density * std::clamp(area, 0.6f, 1.6f));
++        for (int i = 0; i < nm; ++i) {
++            Mote m;
++            m.p = ImVec2(origin_.x + rnd() * size_.x, origin_.y + rnd() * size_.y);
++            m.v = ImVec2(0, 0);
++            m.depth = std::pow(rnd(), 1.4f);   // most far, a few near
++            m.size = pr.size_lo + (pr.size_hi - pr.size_lo) * rnd();
++            m.phase = rnd() * 6.2831853f;
++            m.twinkle = 0.4f + rnd() * 1.4f;
++            motes_.push_back(m);
++        }
++        const int nf = (int)std::round(pr.flies * style_.density);
++        for (int i = 0; i < nf; ++i) {
++            Fly f;
++            f.p = ImVec2(origin_.x + rnd() * size_.x, origin_.y + size_.y * (0.25f + 0.7f * rnd()));
++            f.v = ImVec2(0, 0);
++            f.depth = 0.3f + 0.7f * rnd();
++            f.seed = rnd() * 100.0f;
++            f.dark = 1.0f + rnd() * 4.0f;
++            f.clock = rnd() * 4.0f - 1.5f;   // staggered: some already glowing
++            f.front = i % 4 == 3;      // about a quarter fly in front
++            flies_.push_back(f);
++        }
++    }
++
++    // The flow at a point: the curl of slowly evolving noise.
++    ImVec2 flow(ImVec2 p, float z) const {
++        const float f = 0.0024f / scale_;
++        const float e = 0.6f;
++        const float x = (p.x - origin_.x) * f, y = (p.y - origin_.y) * f;
++        const float n1 = noise_(x, y + e, z), n2 = noise_(x, y - e, z);
++        const float n3 = noise_(x + e, y, z), n4 = noise_(x - e, y, z);
++        return ImVec2((n1 - n2) / (2 * e), -(n3 - n4) / (2 * e));
++    }
++
++    // Light shafts: a few soft beams from above, leaning and swaying.
++    struct Beam { float x_top, lean, w_top, w_bottom, reach, strength; };
++    int beams(Beam *out) const {
++        const float W = size_.x, H = size_.y;
++        static const float kX[4] = {0.16f, 0.38f, 0.63f, 0.86f};
++        static const float kW[4] = {0.07f, 0.11f, 0.06f, 0.09f};
++        int n = 0;
++        for (int i = 0; i < 4; ++i) {
++            const float sway = 0.04f * std::sin(time_ * 0.07f + i * 1.7f);
++            const float breathe = 0.5f + 0.5f * noise_(i * 3.1f, time_ * 0.05f, 0.5f) * 1.6f;
++            Beam b;
++            b.x_top = origin_.x + W * kX[i];
++            b.lean = 0.32f + sway;   // horizontal run per unit of drop
++            b.w_top = W * kW[i] * 0.45f;
++            b.w_bottom = W * kW[i] * 1.6f;
++            b.reach = H * (0.75f + 0.2f * (i & 1));
++            b.strength = std::clamp(breathe, 0.15f, 1.0f);
++            out[n++] = b;
++        }
++        return n;
++    }
++
++    // How much light a point gets from the beams (0..1).
++    float light_at(ImVec2 p) const {
++        if (style_.preset != Preset::Canopy) return 0.0f;
++        Beam bs[4];
++        const int n = beams(bs);
++        float light = 0.0f;
++        for (int i = 0; i < n; ++i) {
++            const Beam &b = bs[i];
++            const float t = (p.y - origin_.y) / b.reach;
++            if (t < 0.0f || t > 1.0f) continue;
++            const float cx = b.x_top + b.lean * (p.y - origin_.y);
++            const float half = (b.w_top + (b.w_bottom - b.w_top) * t) * 0.5f;
++            const float d = std::fabs(p.x - cx) / std::max(half, 1.0f);
++            if (d > 1.0f) continue;
++            light += (1.0f - d * d) * (1.0f - t) * b.strength;
++        }
++        return std::min(light, 1.0f);
++    }
++
++    void wrap(ImVec2 &p) const {
++        const float m = 24.0f * scale_;
++        if (p.x < origin_.x - m) p.x += size_.x + 2 * m;
++        if (p.x > origin_.x + size_.x + m) p.x -= size_.x + 2 * m;
++        if (p.y < origin_.y - m) p.y += size_.y + 2 * m;
++        if (p.y > origin_.y + size_.y + m) p.y -= size_.y + 2 * m;
++    }
++
++    void step_motes(float dt, bool has_pointer, ImVec2 ptr) {
++        const Params pr = params();
++        const float z = time_ * 0.045f;
++        // Gusts: the steady drift breathes in and out.
++        const float gust = 1.0f + 0.6f * noise_(time_ * 0.08f, 7.3f, 1.1f);
++        const float reach = 120.0f * scale_;
++        const float push = (90.0f + std::min(pointer_speed_, 1500.0f) * 0.35f) * scale_;
++        for (Mote &m : motes_) {
++            const float speed = (0.45f + 0.75f * m.depth) * scale_;   // near moves faster
++            const ImVec2 f = flow(m.p, z + m.depth * 0.7f);
++            ImVec2 target(f.x * pr.flow * 2.2f * speed + pr.drift_x * gust * speed,
++                          f.y * pr.flow * 2.2f * speed + pr.drift_y * gust * speed);
++            if (has_pointer) {
++                const float dx = m.p.x - ptr.x, dy = m.p.y - ptr.y;
++                const float d = std::sqrt(dx * dx + dy * dy);
++                if (d < reach && d > 1e-3f) {
++                    const float k = (1.0f - d / reach);
++                    target.x += dx / d * push * k * k * (0.4f + 0.6f * m.depth);
++                    target.y += dy / d * push * k * k * (0.4f + 0.6f * m.depth);
++                }
++            }
++            const float follow = 1.0f - std::exp(-1.6f * dt);
++            m.v.x += (target.x - m.v.x) * follow;
++            m.v.y += (target.y - m.v.y) * follow;
++            m.p.x += m.v.x * dt;
++            m.p.y += m.v.y * dt;
++            wrap(m.p);
++        }
++    }
++
++    void step_flies(float dt, bool has_pointer, ImVec2 ptr) {
++        for (Fly &f : flies_) {
++            // Blink: swell 0.45 s, hold 0.25 s, fade 1.1 s, dark pause.
++            f.clock += dt;
++            const float cycle = 0.45f + 0.25f + 1.1f + f.dark;
++            if (f.clock > cycle) { f.clock -= cycle; f.dark = 0.8f + rnd() * 4.5f; }
++            // Wander on its own slice of the noise.
++            const float t = time_ * 0.18f + f.seed;
++            ImVec2 want(noise_(t, f.seed, 0.3f) * 46.0f * scale_,
++                        noise_(f.seed, t, 2.7f) * 30.0f * scale_ - 3.0f * scale_);
++            // Keep to the lower three quarters, where the canopy is dark.
++            const float top = origin_.y + size_.y * 0.18f;
++            if (f.p.y < top) want.y += (top - f.p.y) * 0.8f;
++            // Curious about a resting pointer; startled by a darting one.
++            if (has_pointer) {
++                const float dx = ptr.x - f.p.x, dy = ptr.y - f.p.y;
++                const float d = std::sqrt(dx * dx + dy * dy);
++                if (d > 1e-3f && d < 320.0f * scale_) {
++                    if (pointer_speed_ > 900.0f * scale_) {
++                        want.x -= dx / d * 160.0f * scale_;
++                        want.y -= dy / d * 160.0f * scale_;
++                    } else if (rest_ > 0.8f && d > 46.0f * scale_) {
++                        const float k = std::min(1.0f, (rest_ - 0.8f) * 0.5f);
++                        want.x += dx / d * 26.0f * scale_ * k;
++                        want.y += dy / d * 26.0f * scale_ * k;
++                    }
++                }
++            }
++            // A hovered primary button: come and circle it.
++            if (attract_w_ > 0.02f) {
++                const float a = time_ * 0.6f + f.seed;
++                const ImVec2 orbit(attract_.x + std::cos(a) * 90.0f * scale_,
++                                   attract_.y + std::sin(a) * 34.0f * scale_);
++                const float dx = orbit.x - f.p.x, dy = orbit.y - f.p.y;
++                const float d = std::sqrt(dx * dx + dy * dy) + 1e-3f;
++                const float pull = std::min(d, 140.0f * scale_) * attract_w_;
++                want.x += dx / d * pull; want.y += dy / d * pull;
++            }
++            const float follow = 1.0f - std::exp(-1.2f * dt);
++            f.v.x += (want.x - f.v.x) * follow;
++            f.v.y += (want.y - f.v.y) * follow;
++            f.p.x += f.v.x * dt;
++            f.p.y += f.v.y * dt;
++            wrap(f.p);
++        }
++    }
++
++    void step_sparks(float dt) {
++        for (Spark &s : sparks_) {
++            s.life -= dt;
++            const float drag = std::exp(-2.4f * dt);
++            s.v.x *= drag; s.v.y = s.v.y * drag - 12.0f * scale_ * dt;   // they rise a little
++            s.p.x += s.v.x * dt; s.p.y += s.v.y * dt;
++        }
++        sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(),
++                                     [](const Spark &s) { return s.life <= 0.0f; }),
++                      sparks_.end());
++    }
++
++    // ---- drawing
++    static ImU32 rgba(const ImVec4 &c, float a) {
++        return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, std::clamp(c.w * a, 0.0f, 1.0f)));
++    }
++
++    // A soft disc: a bright centre falling to nothing at the rim.
++    static void glow_disc(ImDrawList *dl, ImVec2 c, float r, ImU32 inner, ImU32 outer, int segs = 16) {
++        const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
++        dl->PrimReserve(segs * 3, segs + 1);
++        const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
++        dl->PrimWriteVtx(c, uv, inner);
++        for (int i = 0; i < segs; ++i) {
++            const float a = (float)i / segs * 6.2831853f;
++            dl->PrimWriteVtx(ImVec2(c.x + std::cos(a) * r, c.y + std::sin(a) * r), uv, outer);
++        }
++        for (int i = 0; i < segs; ++i) {
++            dl->PrimWriteIdx(base);
++            dl->PrimWriteIdx((ImDrawIdx)(base + 1 + i));
++            dl->PrimWriteIdx((ImDrawIdx)(base + 1 + (i + 1) % segs));
++        }
++    }
++
++    void draw_beams(ImDrawList *dl, float alpha) const {
++        Beam bs[4];
++        const int n = beams(bs);
++        const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
++        for (int i = 0; i < n; ++i) {
++            const Beam &b = bs[i];
++            const float a = 0.11f * b.strength * alpha;
++            const float y0 = origin_.y, y1 = origin_.y + b.reach;
++            const float cx0 = b.x_top, cx1 = b.x_top + b.lean * b.reach;
++            // Three strips across: a soft edge, the core, a soft edge. The
++            // light fades out toward the far end.
++            const float xs0[4] = {cx0 - b.w_top, cx0 - b.w_top * 0.35f, cx0 + b.w_top * 0.35f, cx0 + b.w_top};
++            const float xs1[4] = {cx1 - b.w_bottom, cx1 - b.w_bottom * 0.35f, cx1 + b.w_bottom * 0.35f, cx1 + b.w_bottom};
++            const float top_a[4] = {0.0f, a, a, 0.0f};
++            dl->PrimReserve(18, 8);
++            const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
++            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs0[k], y0), uv, rgba(style_.beam, top_a[k]));
++            for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(ImVec2(xs1[k], y1), uv, rgba(style_.beam, 0.0f));
++            for (int k = 0; k < 3; ++k) {
++                const ImDrawIdx t0 = (ImDrawIdx)(base + k), t1 = (ImDrawIdx)(base + k + 1);
++                const ImDrawIdx b0 = (ImDrawIdx)(base + 4 + k), b1 = (ImDrawIdx)(base + 4 + k + 1);
++                dl->PrimWriteIdx(t0); dl->PrimWriteIdx(t1); dl->PrimWriteIdx(b1);
++                dl->PrimWriteIdx(t0); dl->PrimWriteIdx(b1); dl->PrimWriteIdx(b0);
++            }
++        }
++    }
++
++    void draw_motes(ImDrawList *dl, float depth_lo, float depth_hi, float alpha) const {
++        const Params pr = params();
++        for (const Mote &m : motes_) {
++            if (m.depth < depth_lo || m.depth >= depth_hi) continue;
++            const float tw = 0.55f + 0.45f * std::sin(time_ * m.twinkle + m.phase);
++            const float lit = light_at(m.p);
++            const float a = pr.alpha * (0.35f + 0.65f * m.depth) * tw * (1.0f + 2.2f * lit) * alpha;
++            const float r = m.size * scale_ * (0.7f + 0.6f * m.depth) * (1.0f + 0.35f * lit);
++            if (a <= 0.01f) continue;
++            if (r > 1.6f || lit > 0.2f)
++                glow_disc(dl, m.p, r * 1.8f, rgba(style_.mote, a), rgba(style_.mote, 0.0f), 10);
++            else
++                dl->AddCircleFilled(m.p, r, rgba(style_.mote, a), 6);
++        }
++    }
++
++    float fly_brightness(const Fly &f) const {
++        const float c = f.clock;
++        if (c < 0.0f) return 0.0f;
++        if (c < 0.45f) { const float t = c / 0.45f; return t * t * (3 - 2 * t); }
++        if (c < 0.70f) return 1.0f;
++        if (c < 1.80f) { const float t = (c - 0.70f) / 1.10f; return (1 - t) * (1 - t); }
++        return 0.0f;
++    }
++
++    void draw_flies(ImDrawList *dl, bool front, float alpha) const {
++        for (const Fly &f : flies_) {
++            if (f.front != front) continue;
++            const float b = fly_brightness(f) * alpha;
++            if (b <= 0.01f) continue;
++            const float s = scale_ * (0.7f + 0.5f * f.depth);
++            glow_disc(dl, f.p, 30.0f * s, rgba(style_.glow, 0.13f * b), rgba(style_.glow, 0.0f), 20);
++            glow_disc(dl, f.p, 9.0f * s, rgba(style_.glow, 0.55f * b), rgba(style_.glow, 0.0f), 16);
++            dl->AddCircleFilled(f.p, 2.2f * s,
++                                ImGui::ColorConvertFloat4ToU32(ImVec4(1, 1, 0.9f, std::min(1.0f, b))), 8);
++        }
++    }
++
++    void draw_sparks(ImDrawList *dl, float alpha) const {
++        for (const Spark &s : sparks_) {
++            const float t = s.life / s.max_life;
++            const float a = t * t * alpha;
++            glow_disc(dl, s.p, s.size * 4.0f * (0.6f + 0.4f * t), rgba(style_.glow, 0.5f * a),
++                      rgba(style_.glow, 0.0f), 12);
++            dl->AddCircleFilled(s.p, s.size * (0.5f + 0.5f * t), rgba(style_.glow, a), 6);
++        }
++    }
++
++    void draw_ripple(ImDrawList *dl, const Ripple &r, float alpha) const {
++        const float t = r.age / 1.6f;
++        const float radius = (30.0f + 220.0f * (1.0f - (1.0f - t) * (1.0f - t))) * scale_ * std::sqrt(r.strength);
++        const float a = (1.0f - t) * (1.0f - t) * 0.16f * alpha * r.strength;
++        dl->AddCircle(r.at, radius, rgba(style_.mote, a), 48, 1.2f * scale_);
++    }
++};
++
++// One field per ImGui context user (the launcher, the in-game menu).
++inline Field &launcher_field() { static Field f; return f; }
++inline Field &menu_field() { static Field f; return f; }
++
++// A soft darkening toward the edges of a rectangle, for depth.
++inline void vignette(ImDrawList *dl, ImVec2 mn, ImVec2 mx, float strength = 0.35f) {
++    const float w = mx.x - mn.x, h = mx.y - mn.y;
++    const float edge = std::min(w, h) * 0.22f;
++    const ImU32 dark = ImGui::ColorConvertFloat4ToU32(ImVec4(0, 0, 0, strength));
++    const ImU32 clear = ImGui::ColorConvertFloat4ToU32(ImVec4(0, 0, 0, 0));
++    dl->AddRectFilledMultiColor(mn, ImVec2(mx.x, mn.y + edge), dark, dark, clear, clear);
++    dl->AddRectFilledMultiColor(ImVec2(mn.x, mx.y - edge), mx, clear, clear, dark, dark);
++    dl->AddRectFilledMultiColor(mn, ImVec2(mn.x + edge, mx.y), dark, clear, clear, dark);
++    dl->AddRectFilledMultiColor(ImVec2(mx.x - edge, mn.y), mx, clear, dark, dark, clear);
++}
++
++} // namespace ui_ambient
 diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui_motion.h
 --- a/src/common/backends/imgui/ui_motion.h	1969-12-31 19:00:00.000000000 -0500
 +++ b/src/common/backends/imgui/ui_motion.h	2026-12-14 00:45:04.877232987 -0500
@@ -783,10 +2002,742 @@ diff -ruN a/src/common/backends/imgui/ui_motion.h b/src/common/backends/imgui/ui
 +}
 +
 +} // namespace ui_motion
+diff -ruN a/src/common/backends/imgui/ui_sound.h b/src/common/backends/imgui/ui_sound.h
+--- a/src/common/backends/imgui/ui_sound.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/common/backends/imgui/ui_sound.h	2026-12-14 03:18:43.879360791 -0500
+@@ -0,0 +1,398 @@
++// ui_sound.h -- the launcher's and the in-game menu's sound: small cues made
++// by synthesis, no sample files.
++//
++// Two parts:
++//  * Cues (always available, no SDL): ui_sound::emit(Cue, pitch). Drawing code
++//    calls it when something happens; with no engine installed it does nothing,
++//    so code that only draws (and its tests) needs nothing else.
++//  * The engine (only where UI_SOUND_ENGINE is defined before this header, with
++//    SDL already included): one SDL audio stream, a handful of voices, a light
++//    room around them. It is opened once and kept for the whole process, so a
++//    cue that starts in the launcher (PLAY's swell) rings on into the game.
++//
++// Every note comes from one pentatonic scale, so any run of cues -- a pointer
++// sweeping down a list, a gamepad stepping through rows -- is a little tune
++// and never a clash. Higher on the screen is higher in pitch.
++//
++// A title picks its palette in theme_game.ini [sound] (launcher_theme_overrides.h):
++// marimba (wood), glass (bells), soft (rounded blips) or none.
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <mutex>
++#include <vector>
++
++namespace ui_sound {
++
++enum class Cue {
++    Hover,   // the pointer reached a new item
++    Nav,     // keyboard/gamepad moved to a new item
++    Select,  // something was pressed or chosen
++    Back,    // backed out of something
++    Value,   // a setting's value changed (pitch: up high, down low)
++    Error,   // refused
++    Open,    // a menu opened
++    Close,   // a menu closed
++    Play,    // the game is starting
++};
++
++using Sink = void (*)(Cue, float pitch);
++inline Sink &sink() { static Sink s = nullptr; return s; }
++// pitch: 0 (low) .. 1 (high); a cue picks its note from it.
++inline void emit(Cue cue, float pitch = 0.5f) {
++    if (Sink s = sink()) s(cue, pitch);
++}
++
++#if defined(UI_SOUND_ENGINE)
++
++enum class Palette { None, Marimba, Glass, Soft };
++
++inline Palette palette_from_name(const char *name) {
++    if (!name || !*name) return Palette::Soft;
++    auto is = [&](const char *s) {
++        const char *a = name;
++        for (; *a && *s; ++a, ++s)
++            if ((*a | 0x20) != (*s | 0x20)) return false;
++        return !*a && !*s;
++    };
++    if (is("none") || is("off")) return Palette::None;
++    if (is("marimba") || is("wood")) return Palette::Marimba;
++    if (is("glass") || is("bells")) return Palette::Glass;
++    return Palette::Soft;
++}
++
++class Engine {
++public:
++    // Opens the stream on first use; later calls only change palette/volume.
++    bool open(Palette palette, float volume) {
++        std::lock_guard<std::mutex> lk(mu_);
++        palette_ = palette;
++        volume_ = volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume);
++        if (opened_ || failed_) return opened_;
++        if (palette_ == Palette::None) return false;
++#if SDL_MAJOR_VERSION >= 3
++        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) { failed_ = true; return false; }
++        SDL_AudioSpec spec;
++        SDL_zero(spec);
++        spec.format = SDL_AUDIO_F32;
++        spec.channels = 2;
++        spec.freq = 48000;
++        stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
++                                            &Engine::sdl3_callback, this);
++        if (!stream_) { failed_ = true; return false; }
++        rate_ = 48000.0f;
++        SDL_ResumeAudioStreamDevice(stream_);
++#else
++        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) { failed_ = true; return false; }
++        SDL_AudioSpec want, have;
++        SDL_zero(want);
++        want.freq = 48000;
++        want.format = AUDIO_F32SYS;
++        want.channels = 2;
++        want.samples = 512;
++        want.callback = &Engine::sdl2_callback;
++        want.userdata = this;
++        device_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
++        if (!device_) { failed_ = true; return false; }
++        rate_ = (float)have.freq;
++        SDL_PauseAudioDevice(device_, 0);
++#endif
++        reverb_init();
++        opened_ = true;
++        return true;
++    }
++
++    // A cue becomes one or more voices; safe from any thread.
++    void cue(Cue c, float pitch) {
++        std::lock_guard<std::mutex> lk(mu_);
++        if (!opened_ || palette_ == Palette::None || volume_ <= 0.0f) return;
++        const uint64_t now = clock_;
++        pitch = pitch < 0.0f ? 0.0f : (pitch > 1.0f ? 1.0f : pitch);
++        switch (c) {
++        case Cue::Hover:
++        case Cue::Nav: {
++            // Ticks under 32 ms apart merge: a fast sweep stays a run of
++            // notes, not a buzz.
++            if (now - last_tick_ < (uint64_t)(0.032f * rate_)) return;
++            last_tick_ = now;
++            mallet(note(degree_to_semitone(scale_step(pitch, 10)), 72),
++                   c == Cue::Nav ? 0.16f : 0.11f, 0, 0.55f);
++            break;
++        }
++        case Cue::Select:
++            mallet(note(0, 72), 0.20f, 0, 1.0f);
++            mallet(note(7, 72), 0.17f, ms(55), 1.0f);
++            break;
++        case Cue::Back:
++            mallet(note(7, 72), 0.15f, 0, 0.9f);
++            mallet(note(0, 72), 0.14f, ms(55), 0.9f);
++            break;
++        case Cue::Value: {
++            const int step = pitch >= 0.5f ? 4 : 2;
++            mallet(note(step, 72), 0.15f, 0, 0.8f);
++            mallet(note(pitch >= 0.5f ? 7 : 0, 72), 0.13f, ms(40), 0.8f);
++            break;
++        }
++        case Cue::Error:
++            mallet(note(0, 48), 0.24f, 0, 0.35f);
++            mallet(note(-1, 48), 0.16f, ms(10), 0.35f);
++            break;
++        case Cue::Open:
++            whoosh(0.30f, 900.0f, 3400.0f, 0.10f);
++            mallet(note(7, 72), 0.13f, ms(120), 1.1f);
++            break;
++        case Cue::Close:
++            whoosh(0.26f, 3000.0f, 800.0f, 0.08f);
++            mallet(note(0, 72), 0.11f, ms(60), 0.9f);
++            break;
++        case Cue::Play: {
++            // A rising arpeggio over a swelling chord, and air lifting under it.
++            static const int arp[] = {0, 4, 7, 12, 16, 19};
++            for (int i = 0; i < 6; ++i)
++                mallet(note(arp[i], 60), 0.15f + 0.02f * i, ms(58 * i), 1.3f);
++            static const int chord[] = {-12, -5, 0, 4};
++            for (int i = 0; i < 4; ++i) pad(note(chord[i], 60), 0.085f, ms(40), 2.3f);
++            whoosh(1.05f, 500.0f, 5200.0f, 0.12f);
++            break;
++        }
++        }
++    }
++
++    bool is_open() const { return opened_; }
++
++    // Fills `frames` stereo frames (interleaved float). The audio callback
++    // calls it; a test can too.
++    void render(float *out, int frames);
++
++private:
++    enum Kind { Mallet, Pad, Whoosh };
++    struct Voice {
++        Kind kind;
++        float freq, amp, dur;   // dur: seconds to silence
++        int64_t delay;          // samples before it starts
++        float t = 0.0f;         // seconds since start
++        float pan = 0.0f;       // -1..1
++        float from = 0.0f, to = 0.0f;   // whoosh cutoff sweep (Hz)
++        float lp = 0.0f, lp2 = 0.0f;
++        float decay = 1.0f;     // mallet: >1 rings longer
++        uint32_t noise = 0x1234567u;
++    };
++
++    std::mutex mu_;
++    std::vector<Voice> voices_;
++    Palette palette_ = Palette::Soft;
++    float volume_ = 0.5f;
++    float rate_ = 48000.0f;
++    bool opened_ = false, failed_ = false;
++    uint64_t clock_ = 0, last_tick_ = 0;
++    uint32_t pan_seed_ = 0x9E3779B9u;
++#if SDL_MAJOR_VERSION >= 3
++    SDL_AudioStream *stream_ = nullptr;
++    std::vector<float> scratch_;
++#else
++    SDL_AudioDeviceID device_ = 0;
++#endif
++    // A small room: two feedback combs and an allpass per side.
++    std::vector<float> comb_[4];
++    size_t comb_pos_[4] = {0, 0, 0, 0};
++    std::vector<float> ap_[2];
++    size_t ap_pos_[2] = {0, 0};
++
++    int64_t ms(int m) const { return (int64_t)(m * 0.001f * rate_); }
++
++    // Pentatonic (major): 0 2 4 7 9 per octave. `step` counts scale degrees.
++    static int degree_to_semitone(int step) {
++        static const int k[5] = {0, 2, 4, 7, 9};
++        int oct = step >= 0 ? step / 5 : -((-step + 4) / 5);
++        int d = step - oct * 5;
++        return oct * 12 + k[d];
++    }
++    static int scale_step(float pitch, int range) {
++        return (int)std::lround(pitch * (float)(range - 1));
++    }
++    // A note `semitones` above MIDI `root` (72 = C5, 60 = C4, 48 = C3).
++    static float note(int semitones, int root) {
++        return 440.0f * std::pow(2.0f, ((float)(root + semitones) - 69.0f) / 12.0f);
++    }
++    float next_pan() {
++        pan_seed_ ^= pan_seed_ << 13; pan_seed_ ^= pan_seed_ >> 17; pan_seed_ ^= pan_seed_ << 5;
++        return ((float)(pan_seed_ & 0xFFFF) / 65535.0f - 0.5f) * 0.5f;
++    }
++
++    void mallet(float f, float amp, int64_t delay, float decay) {
++        Voice v{};
++        v.kind = Mallet; v.freq = f; v.amp = amp; v.delay = delay; v.decay = decay;
++        v.dur = (palette_ == Palette::Glass ? 2.2f : 1.2f) * decay;
++        v.pan = next_pan();
++        push(v);
++    }
++    void pad(float f, float amp, int64_t delay, float dur) {
++        Voice v{};
++        v.kind = Pad; v.freq = f; v.amp = amp; v.delay = delay; v.dur = dur;
++        v.pan = next_pan() * 2.0f;
++        push(v);
++    }
++    void whoosh(float dur, float from, float to, float amp) {
++        Voice v{};
++        v.kind = Whoosh; v.dur = dur; v.from = from; v.to = to; v.amp = amp;
++        v.noise ^= (uint32_t)clock_;
++        push(v);
++    }
++    void push(const Voice &v) {
++        if (voices_.size() >= 48) voices_.erase(voices_.begin());   // oldest goes
++        voices_.push_back(v);
++    }
++
++    float sample(Voice &v) {
++        const float t = v.t;
++        const float two_pi = 6.2831853f;
++        switch (v.kind) {
++        case Mallet: {
++            const float d = 1.0f / v.decay;
++            const float atk = 1.0f - std::exp(-t * 900.0f);
++            float s = 0.0f;
++            switch (palette_) {
++            case Palette::Marimba:   // wood: fundamental, a 4th partial, a click
++                s = std::sin(two_pi * v.freq * t) * std::exp(-t * 7.0f * d) +
++                    0.30f * std::sin(two_pi * v.freq * 3.98f * t) * std::exp(-t * 30.0f * d) +
++                    0.07f * std::sin(two_pi * v.freq * 9.2f * t) * std::exp(-t * 60.0f * d);
++                if (t < 0.004f) s += 0.25f * noise(v) * (1.0f - t / 0.004f);
++                break;
++            case Palette::Glass:     // bell: inharmonic partials, long ring
++                s = std::sin(two_pi * v.freq * t) * std::exp(-t * 3.2f * d) +
++                    0.45f * std::sin(two_pi * v.freq * 2.756f * t) * std::exp(-t * 5.5f * d) +
++                    0.22f * std::sin(two_pi * v.freq * 5.404f * t) * std::exp(-t * 9.0f * d) +
++                    0.08f * std::sin(two_pi * v.freq * 8.93f * t) * std::exp(-t * 15.0f * d);
++                break;
++            default: {               // soft: a rounded blip
++                const float a = 1.0f - std::exp(-t * 180.0f);
++                s = a * (std::sin(two_pi * v.freq * t) +
++                         0.12f * std::sin(two_pi * v.freq * 2.0f * t)) * std::exp(-t * 11.0f * d);
++                break;
++            }
++            }
++            return s * atk * v.amp;
++        }
++        case Pad: {
++            // Three slightly detuned sines: a soft, breathing chord.
++            const float attack = 0.55f, release = v.dur - attack;
++            // Swell in, then a long fall that reaches silence exactly at dur
++            // (no click when the voice is let go).
++            const float u = (t - attack) / release;
++            const float env = t < attack ? (t / attack) * (t / attack)
++                                         : std::exp(-u * 2.8f) * std::max(0.0f, 1.0f - u);
++            const float s = std::sin(two_pi * v.freq * t) +
++                            0.6f * std::sin(two_pi * v.freq * 1.0035f * t + 1.3f) +
++                            0.6f * std::sin(two_pi * v.freq * 0.9968f * t + 2.1f);
++            return s * env * v.amp * 0.45f;
++        }
++        case Whoosh: {
++            // Noise through a sweeping two-pole low-pass: air moving.
++            const float u = t / v.dur;
++            const float cutoff = v.from * std::pow(v.to / v.from, u);
++            const float k = 1.0f - std::exp(-two_pi * cutoff / rate_);
++            v.lp += (noise(v) - v.lp) * k;
++            v.lp2 += (v.lp - v.lp2) * k;
++            const float env = std::sin(3.14159265f * std::min(u, 1.0f));
++            return v.lp2 * env * env * v.amp * 2.2f;
++        }
++        }
++        return 0.0f;
++    }
++
++    static float noise(Voice &v) {
++        v.noise ^= v.noise << 13; v.noise ^= v.noise >> 17; v.noise ^= v.noise << 5;
++        return (float)(v.noise & 0xFFFF) / 32767.5f - 1.0f;
++    }
++
++    void reverb_init() {
++        const float scale = rate_ / 48000.0f;
++        const int lens[4] = {1687, 2111, 1733, 2179};   // left pair, right pair
++        for (int i = 0; i < 4; ++i) comb_[i].assign((size_t)(lens[i] * scale), 0.0f);
++        ap_[0].assign((size_t)(347 * scale), 0.0f);
++        ap_[1].assign((size_t)(373 * scale), 0.0f);
++    }
++
++    float comb(int i, float in) {
++        std::vector<float> &b = comb_[i];
++        const float out = b[comb_pos_[i]];
++        b[comb_pos_[i]] = in + out * 0.46f;
++        if (++comb_pos_[i] >= b.size()) comb_pos_[i] = 0;
++        return out;
++    }
++    float allpass(int i, float in) {
++        std::vector<float> &b = ap_[i];
++        const float buf = b[ap_pos_[i]];
++        const float out = -in + buf;
++        b[ap_pos_[i]] = in + buf * 0.5f;
++        if (++ap_pos_[i] >= b.size()) ap_pos_[i] = 0;
++        return out;
++    }
++
++    void render_locked(float *out, int frames) {
++        const float dt = 1.0f / rate_;
++        const float master = volume_ * 0.9f;
++        for (int n = 0; n < frames; ++n) {
++            float l = 0.0f, r = 0.0f;
++            for (Voice &v : voices_) {
++                if (v.delay > 0) { --v.delay; continue; }
++                const float s = sample(v);
++                l += s * (1.0f - v.pan) * 0.5f * 1.4f;
++                r += s * (1.0f + v.pan) * 0.5f * 1.4f;
++                v.t += dt;
++            }
++            // The room: a little of everything, mostly the high notes' tails.
++            const float in = (l + r) * 0.5f;
++            const float wl = allpass(0, comb(0, in) + comb(1, in));
++            const float wr = allpass(1, comb(2, in) + comb(3, in));
++            l += wl * 0.16f;
++            r += wr * 0.16f;
++            out[n * 2] = std::tanh(l * 1.15f) * master;
++            out[n * 2 + 1] = std::tanh(r * 1.15f) * master;
++            ++clock_;
++        }
++        // Voices that have finished leave.
++        voices_.erase(std::remove_if(voices_.begin(), voices_.end(),
++                                     [](const Voice &v) { return v.delay <= 0 && v.t > v.dur; }),
++                      voices_.end());
++    }
++
++#if SDL_MAJOR_VERSION >= 3
++    static void SDLCALL sdl3_callback(void *user, SDL_AudioStream *stream, int additional, int) {
++        Engine *e = (Engine *)user;
++        const int frames = additional / (int)(sizeof(float) * 2);
++        if (frames <= 0) return;
++        e->scratch_.resize((size_t)frames * 2);
++        e->render(e->scratch_.data(), frames);
++        SDL_PutAudioStreamData(stream, e->scratch_.data(), frames * (int)sizeof(float) * 2);
++    }
++#else
++    static void SDLCALL sdl2_callback(void *user, Uint8 *stream, int len) {
++        Engine *e = (Engine *)user;
++        e->render((float *)stream, len / (int)(sizeof(float) * 2));
++    }
++#endif
++};
++
++inline void Engine::render(float *out, int frames) {
++    std::lock_guard<std::mutex> lk(mu_);
++    render_locked(out, frames);
++}
++
++// One engine for the process. Deliberately never destroyed: the host shuts SDL
++// down before static destructors would run.
++inline Engine &engine() { static Engine *e = new Engine(); return *e; }
++
++// Routes emit() to the engine. Hover and Nav carry a pitch; the engine turns
++// it into a scale degree itself.
++inline void install(Palette palette, float volume) {
++    engine().open(palette, volume);
++    sink() = [](Cue c, float pitch) { engine().cue(c, pitch); };
++}
++
++#endif  // UI_SOUND_ENGINE
++
++}  // namespace ui_sound
+diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+--- a/src/common/launcher_theme_overrides.c	2026-12-14 02:52:42.317086853 -0500
++++ b/src/common/launcher_theme_overrides.c	2026-12-14 03:19:07.570179132 -0500
+@@ -37,6 +37,8 @@
+ 
+ static LauncherThemeOverrides g_game_overrides;
+ static int g_game_overrides_loaded;
++static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
++static LauncherSound g_game_sound = {"soft", 0.5f};
+ 
+ static void trim(const char** begin, const char** end) {
+     while (*begin < *end && isspace((unsigned char)**begin)) ++*begin;
+@@ -114,6 +116,114 @@
+     return count;
+ }
+ 
++// ---- [ambient]
++static int ambient_entry(const char* line, const char* end, LauncherAmbient* out) {
++    const char* eq = memchr(line, '=', (size_t)(end - line));
++    if (!eq) return 0;
++    const char *kb = line, *ke = eq, *vb = eq + 1, *ve = end;
++    trim(&kb, &ke);
++    trim(&vb, &ve);
++    strip_inline_comment(vb, &ve);
++    const size_t klen = (size_t)(ke - kb), vlen = (size_t)(ve - vb);
++    if (klen == 5 && strncmp(kb, "style", 5) == 0 && vlen > 0 && vlen < sizeof out->style) {
++        memcpy(out->style, vb, vlen);
++        out->style[vlen] = '\0';
++        return 1;
++    }
++    if (klen == 7 && strncmp(kb, "density", 7) == 0 && vlen > 0 && vlen < 16) {
++        char num[16];
++        memcpy(num, vb, vlen);
++        num[vlen] = '\0';
++        char* stop = NULL;
++        const double d = strtod(num, &stop);
++        if (stop && *stop == '\0' && d >= 0.0 && d <= 2.0) { out->density = (float)d; return 1; }
++    }
++    static const struct { const char* key; uint32_t bit; size_t offset; } colors[] = {
++        {"mote", LAUNCHER_AMBIENT_MOTE, offsetof(LauncherAmbient, mote)},
++        {"glow", LAUNCHER_AMBIENT_GLOW, offsetof(LauncherAmbient, glow)},
++        {"beam", LAUNCHER_AMBIENT_BEAM, offsetof(LauncherAmbient, beam)},
++    };
++    for (size_t i = 0; i < sizeof colors / sizeof colors[0]; ++i) {
++        LngColor c;
++        if (klen == strlen(colors[i].key) && strncmp(kb, colors[i].key, klen) == 0 &&
++            parse_color(vb, vlen, &c)) {
++            *(LngColor*)((char*)out + colors[i].offset) = c;
++            out->set_mask |= colors[i].bit;
++            return 1;
++        }
++    }
++    fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
++    return 0;
++}
++
++int launcher_ambient_parse(const char* text, LauncherAmbient* out) {
++    memset(out, 0, sizeof *out);
++    memcpy(out->style, "motes", 6);
++    out->density = 1.0f;
++    int count = 0, in_section = 0;
++    for (const char* p = text; p && *p;) {
++        const char* nl = strchr(p, '\n');
++        const char* end = nl ? nl : p + strlen(p);
++        const char *b = p, *e = end;
++        trim(&b, &e);
++        if (b < e && *b == '[')
++            in_section = (size_t)(e - b) == 9 && strncmp(b + 1, "ambient", 7) == 0;
++        else if (b < e && *b != ';' && in_section)
++            count += ambient_entry(b, e, out);
++        p = nl ? nl + 1 : end;
++    }
++    return count;
++}
++
++const LauncherAmbient* launcher_theme_game_ambient(void) { return &g_game_ambient; }
++
++// ---- [sound]
++static int sound_entry(const char* line, const char* end, LauncherSound* out) {
++    const char* eq = memchr(line, '=', (size_t)(end - line));
++    if (!eq) return 0;
++    const char *kb = line, *ke = eq, *vb = eq + 1, *ve = end;
++    trim(&kb, &ke);
++    trim(&vb, &ve);
++    strip_inline_comment(vb, &ve);
++    const size_t klen = (size_t)(ke - kb), vlen = (size_t)(ve - vb);
++    if (klen == 7 && strncmp(kb, "palette", 7) == 0 && vlen > 0 && vlen < sizeof out->palette) {
++        memcpy(out->palette, vb, vlen);
++        out->palette[vlen] = '\0';
++        return 1;
++    }
++    if (klen == 6 && strncmp(kb, "volume", 6) == 0 && vlen > 0 && vlen < 16) {
++        char num[16];
++        memcpy(num, vb, vlen);
++        num[vlen] = '\0';
++        char* stop = NULL;
++        const double v = strtod(num, &stop);
++        if (stop && *stop == '\0' && v >= 0.0 && v <= 1.0) { out->volume = (float)v; return 1; }
++    }
++    fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
++    return 0;
++}
++
++int launcher_sound_parse(const char* text, LauncherSound* out) {
++    memset(out, 0, sizeof *out);
++    memcpy(out->palette, "soft", 5);
++    out->volume = 0.5f;
++    int count = 0, in_section = 0;
++    for (const char* p = text; p && *p;) {
++        const char* nl = strchr(p, '\n');
++        const char* end = nl ? nl : p + strlen(p);
++        const char *b = p, *e = end;
++        trim(&b, &e);
++        if (b < e && *b == '[')
++            in_section = (size_t)(e - b) == 7 && strncmp(b + 1, "sound", 5) == 0;
++        else if (b < e && *b != ';' && in_section)
++            count += sound_entry(b, e, out);
++        p = nl ? nl + 1 : end;
++    }
++    return count;
++}
++
++const LauncherSound* launcher_theme_game_sound(void) { return &g_game_sound; }
++
+ void launcher_theme_overrides_apply(const LauncherThemeOverrides* o, LauncherTheme* t) {
+     for (int i = 0; i < LAUNCHER_THEME_OVERRIDE_TOKENS; ++i)
+         if (o->set_mask & (1u << i))
+@@ -133,6 +243,8 @@
+ int launcher_theme_load_game_overrides(const char* path) {
+     char* text = path ? read_small_file(path) : NULL;
+     const int count = launcher_theme_overrides_parse(text, &g_game_overrides);
++    launcher_ambient_parse(text, &g_game_ambient);
++    launcher_sound_parse(text, &g_game_sound);
+     free(text);
+     g_game_overrides_loaded = 1;
+     return count;
+diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+--- a/src/common/launcher_theme_overrides.h	2026-12-14 02:52:42.320849289 -0500
++++ b/src/common/launcher_theme_overrides.h	2026-12-14 03:19:07.569597397 -0500
+@@ -32,6 +32,45 @@
+ const LauncherThemeOverrides* launcher_theme_game_overrides(void);
+ int launcher_theme_game_overrides_loaded(void);
+ 
++// [ambient]: the living background behind the launcher and the in-game menu
++// (ui_ambient.h). Every key is optional:
++//
++//   [ambient]
++//   style   = canopy     ; canopy, motes, embers, snow or none (default motes)
++//   density = 1.0        ; 0 to 2: how many motes, fireflies and sparks
++//   mote    = #F2EAD3    ; the drifting motes   (default: the theme's text)
++//   glow    = #D8E060    ; fireflies and sparks (default: the theme's accent2)
++//   beam    = #F6E7B0    ; light shafts         (default: the theme's text)
++//
++// A title without the section gets the quiet "motes" style.
++#define LAUNCHER_AMBIENT_MOTE 1u
++#define LAUNCHER_AMBIENT_GLOW 2u
++#define LAUNCHER_AMBIENT_BEAM 4u
++typedef struct {
++    char style[16];
++    float density;
++    uint32_t set_mask;   // LAUNCHER_AMBIENT_* colors given
++    LngColor mote, glow, beam;
++} LauncherAmbient;
++
++// [sound]: the launcher's and menu's synthesized cues (ui_sound.h).
++//
++//   [sound]
++//   palette = marimba    ; marimba, glass, soft or none (default soft)
++//   volume  = 0.6        ; 0 to 1 (default 0.5)
++typedef struct {
++    char palette[16];
++    float volume;
++} LauncherSound;
++
++int launcher_sound_parse(const char* text, LauncherSound* out);
++const LauncherSound* launcher_theme_game_sound(void);
++
++// Parses the [ambient] section (defaults first); returns the keys read.
++int launcher_ambient_parse(const char* text, LauncherAmbient* out);
++// The loaded game's ambient settings (defaults until loaded).
++const LauncherAmbient* launcher_theme_game_ambient(void);
++
+ // Applies the loaded game overrides (none until a host or the launcher loads).
+ void launcher_theme_apply_game_overrides(LauncherTheme* t);
+ 
+diff -ruN a/src/consoles/psx/psx_menu_provider_imgui.cpp b/src/consoles/psx/psx_menu_provider_imgui.cpp
+--- a/src/consoles/psx/psx_menu_provider_imgui.cpp	2026-12-14 01:47:29.614812434 -0500
++++ b/src/consoles/psx/psx_menu_provider_imgui.cpp	2026-12-14 03:20:46.951911106 -0500
+@@ -20,15 +20,66 @@
+ #endif
+ 
+ #include <cfloat>
++#include <cmath>
+ #include <cstdint>
++#include <string>
+ #include <vector>
+ 
++#include "launcher_theme_overrides.h"   // the title's [sound] palette
++#define UI_SOUND_ENGINE                 // SDL is included above
++#include "backends/imgui/ui_sound.h"
++
+ namespace rui_psx {
+ namespace {
+ 
+ ImGuiContext *g_ctx = nullptr;   // GL thread
+ bool g_gl_ready = false;
+ uint64_t g_last_ns = 0;
++
++// The menu's text: the launcher's own Lato (assets/fonts next to the exe),
++// rastered at the size the menu draws it in this window, so it is sharp
++// rather than ImGui's pixel font scaled up. When the window changes size class
++// (windowed <-> fullscreen) the atlas is rebuilt at the new size. Without the
++// font file the menu keeps ImGui's built-in font, as before.
++constexpr float kMenuBodyPx = 15.0f;   // at a 720-line window (runtime_ui_imgui.cpp)
++float g_font_px = 0.0f;                // GL thread; 0 = not built yet
++void *g_font_data = nullptr;           // owned here (SDL_LoadFile), not by the atlas
++
++float menu_font_px(int w, int h) {
++    const float short_axis = (float)(w < h ? w : h);
++    float scale = short_axis / 720.0f;
++    if (scale < 1.0f) scale = 1.0f;
++    if (scale > 3.0f) scale = 3.0f;
++    return std::round(kMenuBodyPx * scale);
++}
++
++std::string menu_font_path() {
++    std::string dir;
++#if defined(LNG_SDL3)
++    if (const char *base = SDL_GetBasePath()) dir = base;   // SDL keeps this one
++#else
++    if (char *base = SDL_GetBasePath()) { dir = base; SDL_free(base); }
++#endif
++    return dir + "assets/fonts/LatoLatin-Regular.ttf";
++}
++
++void build_fonts(const RecompUiPsxTitleRows *title, float px) {
++    ImGuiIO &io = ImGui::GetIO();
++    io.Fonts->Clear();
++    if (g_font_data) { SDL_free(g_font_data); g_font_data = nullptr; }
++    size_t size = 0;
++    g_font_data = SDL_LoadFile(menu_font_path().c_str(), &size);
++    if (g_font_data && size > 0) {
++        ImFontConfig cfg;
++        cfg.FontDataOwnedByAtlas = false;
++        cfg.OversampleH = 2;
++        cfg.OversampleV = 1;
++        io.Fonts->AddFontFromMemoryTTF(g_font_data, (int)size, px, &cfg);
++    }
++    // Then the title's own fonts (its HUD keeps the ones it asks for).
++    if (title && title->hud_setup) title->hud_setup(title->context, io.Fonts);
++    g_font_px = px;
++}
+ unsigned g_pad_held = 0;         // main thread
+ 
+ // Mouse, while the menu is open. Events arrive on the main thread and are
+@@ -211,18 +262,44 @@
+     const RecompUiPsxTitleRows *title = title_rows_locked();
+     const bool hud = title && title->hud_draw &&
+                      (!title->hud_active || title->hud_active(title->context));
+-    if (!open && !hud) return;
++    // The game fades up from black over its first moments, where the
++    // launcher's PLAY transition left off. Timed from the first frame drawn.
++    static uint64_t boot_ns = 0;
++    const uint64_t frequency_now = SDL_GetPerformanceFrequency();
++    if (!boot_ns) boot_ns = SDL_GetPerformanceCounter();
++    const double since_boot = frequency_now
++        ? (double)(SDL_GetPerformanceCounter() - boot_ns) / (double)frequency_now : 10.0;
++    const float boot_fade = since_boot < 0.9 ? (float)(1.0 - since_boot / 0.9) : 0.0f;
++    // The menu breathes in when it opens and out when it closes.
++    static bool was_open = false;
++    if (open != was_open) {
++        static bool sound_ready = false;
++        if (!sound_ready) {
++            sound_ready = true;
++            const LauncherSound *snd = launcher_theme_game_sound();
++            ui_sound::install(ui_sound::palette_from_name(snd->palette), snd->volume);
++        }
++        ui_sound::emit(open ? ui_sound::Cue::Open : ui_sound::Cue::Close);
++        was_open = open;
++    }
++    if (!open && !hud && boot_fade <= 0.0f) return;
+     ImGuiContext *prev = ImGui::GetCurrentContext();
+     if (!g_ctx) {
+         g_ctx = ImGui::CreateContext();
+         ImGui::SetCurrentContext(g_ctx);
+         ImGui::GetIO().IniFilename = nullptr;
+-        // Before the atlas is built (first NewFrame): the title's fonts.
+-        if (title && title->hud_setup) title->hud_setup(title->context, ImGui::GetIO().Fonts);
++        g_font_px = 0.0f;
+     }
+     ImGui::SetCurrentContext(g_ctx);
+     if (!g_gl_ready) g_gl_ready = ImGui_ImplOpenGL3_Init(nullptr);
+     if (!g_gl_ready) { ImGui::SetCurrentContext(prev); return; }
++    {   // Fonts before the atlas is built (NewFrame builds it when missing).
++        const float want = menu_font_px(w, h);
++        if (g_font_px == 0.0f || std::fabs(want - g_font_px) > 0.5f) {
++            if (g_font_px != 0.0f) ImGui_ImplOpenGL3_DestroyFontsTexture();
++            build_fonts(title, want);
++        }
++    }
+     ImGuiIO &io = ImGui::GetIO();
+     io.DisplaySize = ImVec2((float)w, (float)h);
+     io.DisplayFramebufferScale = ImVec2(1, 1);
+@@ -246,8 +323,17 @@
+     g_last_ns = now;
+     ImGui_ImplOpenGL3_NewFrame();
+     ImGui::NewFrame();
++#if defined(IMGUI_HAS_RECOMP_SMOOTH_SCROLL)
++    ImGui::RecompSmoothWheelScroll();   // the wheel glides, as in the launcher
++#endif
+     if (hud) title->hud_draw(title->context, w, h);
+     if (open) recomp_runtime_ui_render_imgui(ui);
++    if (boot_fade > 0.0f) {
++        const float a = boot_fade * boot_fade * (3.0f - 2.0f * boot_fade);
++        ImGui::GetForegroundDrawList()->AddRectFilled(
++            ImVec2(0.0f, 0.0f), ImVec2((float)w, (float)h),
++            IM_COL32(0, 0, 0, (int)(255.0f * a)));
++    }
+     ImGui::Render();
+     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+     ImGui::SetCurrentContext(prev);
+@@ -264,6 +350,8 @@
+     g_ctx = nullptr;
+     g_gl_ready = false;
+     g_last_ns = 0;
++    g_font_px = 0.0f;
++    if (g_font_data) { SDL_free(g_font_data); g_font_data = nullptr; }
+ }
+ 
+ }  // namespace rui_psx
 diff -ruN a/src/third_party/imgui/imgui.h b/src/third_party/imgui/imgui.h
 --- a/src/third_party/imgui/imgui.h	2026-12-14 00:06:18.017936975 -0500
-+++ b/src/third_party/imgui/imgui.h	2026-12-14 00:44:50.359202279 -0500
-@@ -548,6 +548,18 @@
++++ b/src/third_party/imgui/imgui.h	2026-12-14 03:16:51.953306771 -0500
+@@ -548,6 +548,25 @@
      // - Most widgets return true when the value has been changed or when pressed/selected
      // - You may also use one of the many IsItemXXX functions (e.g. IsItemActive, IsItemHovered, etc.) to query widget state.
      IMGUI_API bool          Button(const char* label, const ImVec2& size = ImVec2(0, 0));   // button
@@ -802,13 +2753,20 @@ diff -ruN a/src/third_party/imgui/imgui.h b/src/third_party/imgui/imgui.h
 +    // always wins. RecompFramesEasing() is true while a glide runs.
 +    IMGUI_API void          RecompSmoothWheelScroll();
 +#define IMGUI_HAS_RECOMP_SMOOTH_SCROLL 1
++    // recomp-ui: what the pointer and navigation are on, for sound cues. Call
++    // late in the frame. hovered: the item under the pointer (0 when none or
++    // disabled); nav: the keyboard/gamepad item, nav_visible when its cursor
++    // shows, nav_y its centre on screen; activated: an item that became
++    // active this frame (a press, a click into a field), else 0.
++    IMGUI_API void          RecompUiState(ImGuiID* hovered, ImGuiID* nav, bool* nav_visible, float* nav_y, ImGuiID* activated);
++#define IMGUI_HAS_RECOMP_UI_STATE 1
      IMGUI_API bool          SmallButton(const char* label);                                 // button with (FramePadding.y == 0) to easily embed within text
      IMGUI_API bool          InvisibleButton(const char* str_id, const ImVec2& size, ImGuiButtonFlags flags = 0); // flexible button behavior without the visuals, frequently useful to build custom behaviors using the public api (along with IsItemActive, IsItemHovered, etc.)
      IMGUI_API bool          ArrowButton(const char* str_id, ImGuiDir dir);                  // square button with an arrow shape
 diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgui_widgets.cpp
 --- a/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 00:06:18.009800889 -0500
-+++ b/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 00:44:50.361626440 -0500
-@@ -139,6 +139,100 @@
++++ b/src/third_party/imgui/imgui_widgets.cpp	2026-12-14 03:16:51.955507945 -0500
+@@ -139,6 +139,118 @@
  static ImVec2   InputTextCalcTextSize(ImGuiContext* ctx, const char* text_begin, const char* text_end, const char** remaining = NULL, ImVec2* out_offset = NULL, bool stop_on_new_line = false);
  
  //-------------------------------------------------------------------------
@@ -861,6 +2819,24 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
 +struct RecompScrollGlide { ImGuiID Window; float Target; float Applied; };
 +static ImVector<RecompScrollGlide> GRecompScrollGlides;
 +
++void ImGui::RecompUiState(ImGuiID* hovered, ImGuiID* nav, bool* nav_visible, float* nav_y, ImGuiID* activated)
++{
++    ImGuiContext& g = *GImGui;
++    if (hovered) *hovered = g.HoveredIdIsDisabled ? 0 : g.HoveredId;
++    if (nav) *nav = g.NavId;
++    if (nav_visible) *nav_visible = g.NavCursorVisible && g.NavId != 0;
++    if (nav_y)
++    {
++        *nav_y = -1.0f;
++        if (g.NavWindow && g.NavId)
++        {
++            const ImRect& r = g.NavWindow->NavRectRel[g.NavLayer];
++            *nav_y = g.NavWindow->Pos.y - g.NavWindow->Scroll.y + (r.Min.y + r.Max.y) * 0.5f;
++        }
++    }
++    if (activated) *activated = (g.ActiveIdIsJustActivated && g.ActiveId) ? g.ActiveId : 0;
++}
++
 +void ImGui::RecompSmoothWheelScroll()
 +{
 +    ImGuiContext& g = *GImGui;
@@ -909,7 +2885,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
  // [SECTION] Widgets: Text, etc.
  //-------------------------------------------------------------------------
  // - TextEx() [Internal]
-@@ -746,7 +840,7 @@
+@@ -746,7 +858,7 @@
      bool pressed = ButtonBehavior(bb, id, &hovered, &held, flags);
  
      // Render
@@ -918,7 +2894,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(bb, id);
      RenderFrame(bb.Min, bb.Max, col, true, style.FrameRounding);
  
-@@ -1120,7 +1214,7 @@
+@@ -1120,7 +1232,7 @@
      bool pressed = ButtonBehavior(bb, id, &hovered, &held, flags);
  
      // Render
@@ -927,7 +2903,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(bb, id);
      RenderFrame(bb.Min, bb.Max, col, true, ImClamp((float)ImMin(padding.x, padding.y), 0.0f, g.Style.FrameRounding));
      if (bg_col.w > 0.0f)
-@@ -1214,7 +1308,7 @@
+@@ -1214,7 +1326,7 @@
      if (is_visible)
      {
          RenderNavCursor(total_bb, id);
@@ -936,7 +2912,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
          ImU32 check_col = GetColorU32(ImGuiCol_CheckMark);
          if (mixed_value)
          {
-@@ -1884,7 +1978,7 @@
+@@ -1884,7 +1996,7 @@
      }
  
      // Render shape
@@ -945,7 +2921,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      const float value_x2 = ImMax(bb.Min.x, bb.Max.x - arrow_size);
      RenderNavCursor(bb, id);
      if (!(flags & ImGuiComboFlags_NoPreview))
-@@ -2692,7 +2786,7 @@
+@@ -2692,7 +2804,7 @@
      }
  
      // Draw frame
@@ -954,7 +2930,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(frame_bb, id);
      RenderFrame(frame_bb.Min, frame_bb.Max, frame_col, true, style.FrameRounding);
  
-@@ -3278,7 +3372,7 @@
+@@ -3278,7 +3390,7 @@
      }
  
      // Draw frame
@@ -963,7 +2939,7 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(frame_bb, id);
      RenderFrame(frame_bb.Min, frame_bb.Max, frame_col, true, g.Style.FrameRounding);
  
-@@ -3428,7 +3522,7 @@
+@@ -3428,7 +3540,7 @@
      }
  
      // Draw frame
@@ -972,3 +2948,54 @@ diff -ruN a/src/third_party/imgui/imgui_widgets.cpp b/src/third_party/imgui/imgu
      RenderNavCursor(frame_bb, id);
      RenderFrame(frame_bb.Min, frame_bb.Max, frame_col, true, g.Style.FrameRounding);
  
+diff -ruN a/tests/runtime_ui_imgui_test.cpp b/tests/runtime_ui_imgui_test.cpp
+--- a/tests/runtime_ui_imgui_test.cpp	2026-12-14 02:43:13.526859030 -0500
++++ b/tests/runtime_ui_imgui_test.cpp	2026-12-14 02:43:13.552257326 -0500
+@@ -83,7 +83,10 @@
+             ImGui::NewFrame();
+             recomp_runtime_ui_render_imgui(ui);
+             window = ImGui::FindWindowByName("##recomp-runtime-ui");
+-            const float expected_font = std::max(1.0f, test.scale / host_font_scale);
++            // Text lands at 15 px x the window's scale, whatever size the
++            // font was rastered at and whatever global scale the host applies.
++            const float expected_font = 15.0f * test.scale /
++                (ImGui::GetIO().Fonts->Fonts[0]->FontSize * host_font_scale);
+             assert(std::fabs(window->Size.x - test.width) < 1.0f);
+             assert(std::fabs(window->FontWindowScale - expected_font) < 0.001f);
+             assert(window->Pos.x >= 0.0f && window->Pos.y >= 0.0f);
+@@ -317,17 +320,19 @@
+     /* Navigate the real model, with ImGui keyboard navigation disabled. */
+     for (int i = 0; i < 31; ++i)
+         recomp_runtime_ui_handle_input(ui, RECOMP_RUNTIME_UI_INPUT_DOWN, 1, 0);
+-    frame(); frame();
++    /* Following the selection glides; give it time to arrive. */
++    auto settle = [&]() { for (int i = 0; i < 60; ++i) frame(); };
++    settle();
+     assert(ui->row_index == 31 && child->Scroll.y > 500.0f);
+     /* An unchanged selection must allow manual scrolling away from it. */
+     frame(true); frame(); frame();
+     assert(child->Scroll.y == 0.0f);
+     recomp_runtime_ui_handle_input(ui, RECOMP_RUNTIME_UI_INPUT_UP, 1, 0);
+-    frame(); frame();
++    settle();
+     assert(child->Scroll.y > 500.0f);
+     for (int i = 0; i < 30; ++i)
+         recomp_runtime_ui_handle_input(ui, RECOMP_RUNTIME_UI_INPUT_UP, 1, 0);
+-    frame(); frame();
++    settle();
+     assert(ui->row_index == 0 && child->Scroll.y < 1.0f);
+     ImGui::DestroyContext(); recomp_runtime_ui_destroy(ui);
+ }
+@@ -400,9 +405,9 @@
+     confirmation_cadence_case();
+     nested_mouse_case();
+     toast_case();
+-    render_case(0, ImVec2(1280.0f, 720.0f), 779.0f, 671.0f, 781.0f);
+-    render_case(0, ImVec2(2880.0f, 1800.0f), 1949.0f, 1679.0f, 1951.0f);
+-    render_case(0, ImVec2(2880.0f, 1800.0f), 1949.0f, 1679.0f, 1951.0f, 2.0f);
++    render_case(0, ImVec2(1280.0f, 720.0f), 779.0f, 559.0f, 781.0f);
++    render_case(0, ImVec2(2880.0f, 1800.0f), 1949.0f, 1399.0f, 1951.0f);
++    render_case(0, ImVec2(2880.0f, 1800.0f), 1949.0f, 1399.0f, 1951.0f, 2.0f);
+     render_case(RECOMP_RUNTIME_UI_PRESENTATION_TOUCH_FRIENDLY,
+                 ImVec2(3088.0f, 1440.0f), 3000.0f, 1300.0f, 3020.0f);
+     return 0;
