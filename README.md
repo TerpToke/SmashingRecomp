@@ -25,11 +25,9 @@
   <a href="#licence">Licence</a>
 </p>
 
-<!-- Screenshots: place images at docs/screenshots/gameplay.png and
-     docs/screenshots/launcher.png, or update the paths below. -->
 <p align="center">
-  <img src="docs/screenshots/gameplay.png" alt="Gameplay" width="49%">
-  <img src="docs/screenshots/launcher.png" alt="Launcher" width="49%">
+  <img src="docs/screenshots/gameplay.png" alt="Gameplay: the tomb" width="49%">
+  <img src="docs/screenshots/gameplay2.png" alt="Gameplay: the long grass" width="49%">
 </p>
 
 ## Overview
@@ -93,6 +91,16 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 - Optional Discord status showing that you are playing Smashing
 - Disc verification with a clear explanation when a disc is refused
 
+**Feel**
+- A living background behind the launcher and the in-game menu: light through
+  the jungle canopy, drifting pollen and fireflies that follow the local time
+  of day and respond to the pointer
+- Soft synthesized sound: every hover and step plays a note from one
+  pentatonic scale, and PLAY rises into the game
+- Smooth motion throughout: sliding selections, gliding controller focus,
+  smooth scrolling and a transition from the launcher into the game
+- Reduced motion, on request or whenever Windows' animation effects are off
+
 ## FAQ
 
 **Windows shows "Windows protected your PC".**
@@ -150,8 +158,10 @@ BIOS files and save data.
 
 The `psxrecomp` and `recomp-ui` submodules track Smashing's forks on the
 `smashing-local` branch. They add the in-game menu's title page and overlay
-hooks, mouse support in the menu, the launcher settings layout and the
-wrong-disc message. Each change is also kept as a patch in [`patches/`](patches/).
+hooks, mouse support in the menu, the launcher settings layout, the
+wrong-disc message, and the motion, living-background and sound layers that
+any recomp-ui title can theme. Each change is also kept as a patch in
+[`patches/`](patches/).
 
 ## Support
 
