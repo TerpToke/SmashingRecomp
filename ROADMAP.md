@@ -95,7 +95,7 @@ intent, not a schedule; priorities may change as testing reveals new work.
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS mode | Research | The game limits itself to 30 FPS. An unlocked test build will determine whether movement must be rescaled or frames interpolated. |
+| 60 FPS mode | Research | Limiter found: one `VSync(2)` in the flip routine. Game logic is fixed-step, so unlocking doubles game speed; the viable route is psxrecomp geometry interpolation with a title scene provider. See [docs/research/60fps.md](docs/research/60fps.md). |
 | Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
 | Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
 | Cached disc verification for unchanged discs | Planned | Faster start-up |
