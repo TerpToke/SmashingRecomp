@@ -16,6 +16,8 @@ stack_base = "0x801FFFF0"
 # (a CHD of the same dump hashes identically); the fp pins the original track layout.
 required_disc_sha256 = ["6e3b333f2cd688002d925579ec5d2db408ee218d57e69b24fe4de9f9ea386b9d"]
 required_disc_fps = ["956712a9fb2cd241b1466b916d7232ca62b0ec4531c7c6b58facc3ec74fb3f89"]
+# Shown first when a disc is refused (the launcher badge holds 160 characters).
+required_disc_hint = "Smashing needs the Redump dump of The Wild Thornberrys: Animal Adventures (USA), SLUS-01128."
 
 # Digests are for data Track 01 (first BINARY FILE / TRACK 01).
 [prepare_disc]
