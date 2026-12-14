@@ -7,3 +7,5 @@ saves/
 # Release packaging output and work dirs
 dist/
 build-package/
+# Personal dev notes and screenshots stay local
+NotesDev/
