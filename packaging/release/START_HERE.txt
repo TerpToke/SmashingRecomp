@@ -9,3 +9,11 @@ at 4x on a fresh profile; its 1x through 32x choices remain subject to your
 GPU's texture and memory limits. Existing saved choices remain yours.
 
 Keep your native memory cards and settings when updating the application.
+
+First launch on Windows: SmartScreen may say "Windows protected your PC".
+SmashingRecomp is a free fan project and its exe is not code-signed, so
+Windows does not recognise it yet. Choose More info, then Run anyway. You can
+check the download first: the .sha256 file published beside the zip holds its
+SHA-256 checksum, and in PowerShell
+    Get-FileHash -Algorithm SHA256 <the zip>
+must print the same value.
