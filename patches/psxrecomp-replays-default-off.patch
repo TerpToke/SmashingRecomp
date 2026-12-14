@@ -1,0 +1,42 @@
+diff -ruN a/docs/PLAYER_REPLAYS.md b/docs/PLAYER_REPLAYS.md
+--- a/docs/PLAYER_REPLAYS.md	2026-12-14 16:07:21.873457740 -0500
++++ b/docs/PLAYER_REPLAYS.md	2026-12-14 16:07:21.924382497 -0500
+@@ -1,7 +1,7 @@
+ # Playable replays
+ 
+ **Mods → Playable Replays (Single Player)** saves gameplay as `.psxrpl`
+-files in the game's save folder, under `replays`. It is enabled by default,
++files in the game's save folder, under `replays`. It is off by default in Smashing's build,
+ remembers your choice, and applies on the next launch. Quit normally to finish
+ the file. Recording observes normal controller input. In-game saves still
+ write to the player's memory cards, and background compilation continues.
+diff -ruN a/mods/builtin/packages/psx.integration.playable-replays/1.0.0/manifest.toml b/mods/builtin/packages/psx.integration.playable-replays/1.0.0/manifest.toml
+--- a/mods/builtin/packages/psx.integration.playable-replays/1.0.0/manifest.toml	2026-12-14 16:07:21.849649320 -0500
++++ b/mods/builtin/packages/psx.integration.playable-replays/1.0.0/manifest.toml	2026-12-14 16:07:21.923890215 -0500
+@@ -13,9 +13,9 @@
+ [[feature]]
+ id = "playable-replays"
+ name = "Playable Replays (Single Player)"
+-description = "Enabled by default. Saves a playable .psxrpl file in saves/replays when you quit normally. Applies on the next launch. Recording stops with a message if Player 2 becomes active or the controller configuration changes; normal controls and native saves are unaffected. Netplay and special peripherals are not supported. Input Recording, when available, separately collects support-session diagnostics."
++description = "Off by default. Saves a playable .psxrpl file in saves/replays when you quit normally. Applies on the next launch. Recording stops with a message if Player 2 becomes active or the controller configuration changes; normal controls and native saves are unaffected. Netplay and special peripherals are not supported. Input Recording, when available, separately collects support-session diagnostics."
+ group = "Diagnostics"
+-default_enabled = true
++default_enabled = false
+ 
+ [[plugin]]
+ feature = "playable-replays"
+diff -ruN a/runtime/tests/test_builtin_mod_manifests.cpp b/runtime/tests/test_builtin_mod_manifests.cpp
+--- a/runtime/tests/test_builtin_mod_manifests.cpp	2026-12-14 16:07:21.865642523 -0500
++++ b/runtime/tests/test_builtin_mod_manifests.cpp	2026-12-14 16:07:21.924270863 -0500
+@@ -58,9 +58,9 @@
+               entry.path().string() + ": id does not match its directory");
+         if (package.id == "psx.integration.playable-replays") {
+             saw_replays = true;
+-            check(package.features.size() == 1 && package.features[0].default_enabled &&
++            check(package.features.size() == 1 && !package.features[0].default_enabled &&
+                   !package.features[0].hidden && package.features[0].host_only,
+-                  "playable replays are visible, default On, and local to the player");
++                  "playable replays are visible, default Off (Smashing), and local to the player");
+         }
+         if (package.id == "psx.integration.debug-server") {
+             saw_debug_server = true;
