@@ -1,0 +1,157 @@
+# Smashing Roadmap
+
+*Last updated: 13 December 2026*
+
+This document describes the planned direction of Smashing. It is a statement of
+intent, not a schedule; priorities may change as testing reveals new work.
+
+## Status key
+
+| Status | Meaning |
+|---|---|
+| **Done** | Shipped in a released or playtest build |
+| **Next** | In progress or scheduled for the coming milestone |
+| **Planned** | Supported by the current framework; not yet scheduled |
+| **Research** | Feasibility not yet established |
+
+## Principles
+
+1. **Faithful by default.** Original speed, timing and behaviour come first.
+   Enhancements are optional and never alter how the game plays unless the
+   player chooses them.
+2. **No game content.** Smashing never distributes code, assets, audio or BIOS
+   from the original release. Players supply their own verified disc.
+3. **Free, permanently.** Every version, feature and update is free to download
+   and play. Support never unlocks content.
+4. **Nothing hidden.** Network features are opt-in, and Smashing never
+   downloads or installs anything on its own.
+5. **Built to share.** Work that is not specific to this game is designed to be
+   reused by other ports (see [The Recomp Title Kit](#the-recomp-title-kit)).
+
+---
+
+## Milestones
+
+### v0.1 — Playtest
+
+| Item | Status |
+|---|---|
+| Complete game playable from the player's own verified disc | Done |
+| Themed launcher with logo, cover art and application icon | Done |
+| Sidebar settings layout across nine sections | Done |
+| In-game menu matching the launcher, with mouse, keyboard and controller input | Done |
+| Performance overlay with frame-time graph and GPU wait statistics | Done |
+| Optional Discord status | Done |
+| Disc verification against the Redump record, with an actionable refusal message | Done |
+| Release packaging with licence and asset notices, verified on a second PC | Done |
+| Source repository with framework changes published as forks | Done |
+
+### v0.2 — Public release
+
+| Item | Status | Notes |
+|---|---|---|
+| Full playthrough QA on default settings and on the *Best* preset | Next | All 15 levels; produces the known-issues list |
+| Live verification of Discord status | Next | Requires art upload to the Discord application |
+| Review of first-run defaults | Next | Informed by the QA pass |
+| README screenshots and support link | Next | |
+| Issue templates | Planned | Version, disc-check result and location in game |
+| `CHANGELOG.md` and release-notes template | Planned | |
+| First public GitHub release | Planned | |
+| QuiverLauncher catalog listing | Planned | Submission process to be confirmed |
+
+### v1.0 — Complete port
+
+| Item | Status | Notes |
+|---|---|---|
+| Per-level behaviour verified against the original | Planned | Includes the NIGHT staircase and Hole 8 camera observations |
+| Linux build and AppImage | Planned | Supported by the psxrecomp packager |
+| Steam Deck verification | Planned | Controls, resolution and performance |
+| Profile-guided optimisation for release builds | Planned | |
+| Framework changes merged upstream | Planned | Retires the psxrecomp and recomp-ui forks |
+| Code-signing decision | Planned | Azure Artifact Signing or a conventional certificate |
+
+---
+
+## Development tracks
+
+### Picture quality
+
+| Item | Status | Notes |
+|---|---|---|
+| Per-level review of PGXP and filtering settings | Planned | |
+| 16:9 widescreen | Planned | Per-level work on culling and HUD placement |
+| HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
+| Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
+| HD cutscene replacement | Research | |
+
+### Frame rate and performance
+
+| Item | Status | Notes |
+|---|---|---|
+| 60 FPS mode | Research | The game limits itself to 30 FPS. An unlocked test build will determine whether movement must be rescaled or frames interpolated. |
+| Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
+| Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
+| Cached disc verification for unchanged discs | Planned | Faster start-up |
+| Vulkan renderer | Research | Dependent on psxrecomp support for this title |
+
+### Gameplay and convenience
+
+| Item | Status | Notes |
+|---|---|---|
+| Save states in the in-game menu | Planned | The menu already supports state slots |
+| Rewind defaults and presentation | Planned | |
+| Fast-forward hotkey | Planned | |
+| Option to skip boot and intro videos | Planned | |
+| Controller prompts matching the connected pad | Planned | |
+| Optional cheat and debug mods | Research | Level select, unlimited lives |
+| Achievements | Research | |
+
+### Accessibility
+
+| Item | Status |
+|---|---|
+| Interface scaling and larger text | Planned |
+| High-contrast theme | Planned |
+| Complete input remapping review | Planned |
+| Translatable interface text | Planned |
+
+### Launcher and in-game menu
+
+| Item | Status | Notes |
+|---|---|---|
+| Dashboard redesign to match the settings layout | Planned | |
+| "What's new" panel | Planned | |
+| Update check against GitHub Releases | Planned | Opt-in; notifies only, never downloads |
+| Screenshot capture and gallery | Planned | |
+| Compact controller-first quick menu | Planned | |
+
+---
+
+## The Recomp Title Kit
+
+Many of Smashing's additions are not specific to this game. The Title Kit will
+package them for reuse by any psxrecomp title and, where possible, by other
+ports built on recomp-ui.
+
+| Phase | Scope | Status |
+|---|---|---|
+| **1. Extract** | Generic performance overlay with an optional per-game location hook; Discord status module; in-game menu page helpers; theme files with a documented palette and contrast requirements | Planned |
+| **2. Brand pack** | Generator that turns one master image into the logo mark, cover art, Windows and window icons and Discord art, together with their packaging notices and fingerprints; brand guidelines template | Planned |
+| **3. Onboarding** | Generalised setup wizard and GitHub publishing wizard for any psxrecomp title; "start a new port" guide | Planned |
+| **4. Other consoles** | Adaptation to other recomp-ui platforms | Research |
+
+---
+
+## Project infrastructure
+
+| Item | Status |
+|---|---|
+| Contribution guide (`CONTRIBUTING.md`) | Planned |
+| Release automation: package, checksum, release notes and draft release in one step | Planned |
+| Automated checks for Smashing's own code, requiring no game data | Planned |
+| Regular rebasing of the forks onto upstream psxrecomp and recomp-ui | Planned |
+
+---
+
+Suggestions and bug reports are welcome through the repository's
+[issue tracker](../../issues).
