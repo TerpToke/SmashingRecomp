@@ -1,0 +1,73 @@
+diff -ru a/recompiler/src/config_loader.cpp b/recompiler/src/config_loader.cpp
+--- a/recompiler/src/config_loader.cpp	2026-12-13 22:35:44.304062475 -0500
++++ b/recompiler/src/config_loader.cpp	2026-12-13 22:35:44.310091922 -0500
+@@ -1971,6 +1971,9 @@
+     };
+     auto required_disc_sha256=required_hashes("required_disc_sha256");
+     auto required_disc_fps=required_hashes("required_disc_fps");
++    std::string required_disc_hint;
++    if (game.contains("required_disc_hint"))
++        required_disc_hint = toml::find<std::string>(game, "required_disc_hint");
+ 
+     // [netplay] mount / TOC policy for online (see DiscIdentity::disc_fp).
+     bool netplay_require_cue = false;
+@@ -3169,6 +3172,7 @@
+         /*ws_bg2d_init_func*/     ws_bg2d_init_func,
+         /*ws_bg2d_packet_cap*/    ws_bg2d_packet_cap,
+     };
++    loaded.required_disc_hint = std::move(required_disc_hint);
+     loaded.ws_cull_bgez_sites = std::move(ws_cull_bgez_sites);
+     loaded.ws_cull_clip_edge_x_load_sites =
+         std::move(ws_cull_clip_edge_x_load_sites);
+diff -ru a/recompiler/src/config_loader.h b/recompiler/src/config_loader.h
+--- a/recompiler/src/config_loader.h	2026-12-13 22:35:44.303974953 -0500
++++ b/recompiler/src/config_loader.h	2026-12-13 22:35:44.310021562 -0500
+@@ -1581,6 +1581,10 @@
+     // Explicit ROM-board consumer; empty retains the retail PS1 EXE contract.
+     std::string board_id;
+     std::filesystem::path board_manifest;
++    // [game] required_disc_hint: one sentence the launcher shows first when the
++    // required original-disc check refuses an image -- which dump the title
++    // needs, so the player knows what to fetch. Empty: the generic text only.
++    std::string required_disc_hint;
+ };
+ 
+ // Effective clip_edge_width: explicit value, else screen_w_imms[0], else 320.
+diff -ru a/runtime/include/disc_content_hash.h b/runtime/include/disc_content_hash.h
+--- a/runtime/include/disc_content_hash.h	2026-12-13 22:35:44.305986389 -0500
++++ b/runtime/include/disc_content_hash.h	2026-12-13 22:35:44.311990563 -0500
+@@ -150,9 +150,22 @@
+     return false;
+ }
+ 
++// Configured once from the title's [game] required_disc_hint, beside the
++// allowlists above: a sentence naming the dump the title needs.
++inline std::string& required_disc_hint() {
++    static std::string hint;
++    return hint;
++}
++
+ inline bool required_original_disc_matches(const std::filesystem::path& path,
+                                            std::string* error = nullptr) {
+-    return required_disc_content_matches(path, required_disc_sha256(), error, required_disc_fps());
++    if (required_disc_content_matches(path, required_disc_sha256(), error, required_disc_fps()))
++        return true;
++    // The hint leads: the launcher's disc badge holds 160 characters, and the
++    // generic text ends in a 64-character hash. The full text still follows.
++    if (error && !required_disc_hint().empty())
++        *error = required_disc_hint() + " " + *error;
++    return false;
+ }
+ 
+ } // namespace PSXRecompV4
+diff -ru a/runtime/src/main.cpp b/runtime/src/main.cpp
+--- a/runtime/src/main.cpp	2026-12-13 22:35:44.307703179 -0500
++++ b/runtime/src/main.cpp	2026-12-13 22:35:44.313882876 -0500
+@@ -20446,6 +20446,7 @@
+             game_has_disc_crc = gc.has_disc_crc;
+             game_disc_crc     = gc.disc_crc;
+             PSXRecompV4::required_disc_sha256() = gc.required_disc_sha256;
++            PSXRecompV4::required_disc_hint() = gc.required_disc_hint;
+             PSXRecompV4::required_disc_fps() = gc.required_disc_fps;
+             resolved_audio_buffer_ms = gc.runtime.audio_buffer_ms;
+             g_netplay_disc_expect.require_cue = gc.netplay_require_cue;
