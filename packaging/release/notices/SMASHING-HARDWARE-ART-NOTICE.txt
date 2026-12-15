@@ -1,0 +1,13 @@
+Smashing controller and memory card pictures (assets/img/pad_analog.tga,
+assets/img/pad_digital.tga, assets/img/memcard.tga)
+
+Illustrations of a game controller and a memory card that this port's
+launcher shows on its Controls and Memory Cards pages. They were generated
+for the Smashing project by the project's author with Google's Nano Banana 3
+image model, then cut out from their backgrounds and resized for the
+launcher. They are not photographs or official product artwork.
+
+They are provided only to illustrate those pages. No licence is granted for
+any other use. PlayStation is a trademark of Sony Interactive Entertainment;
+this port is not affiliated with or endorsed by Sony or by the owners of The
+Wild Thornberrys.

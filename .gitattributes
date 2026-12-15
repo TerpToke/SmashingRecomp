@@ -1,0 +1,2 @@
+# Notice texts are hashed into asset-notices.json: keep their bytes exactly.
+packaging/release/notices/*.txt -text

@@ -1,9 +1,9 @@
-Smashing logo (assets/img/brand_game.tga)
+Smashing logo (assets/img/brand_game.tga, assets/img/logo.png)
 
-The "SMASHING!" speech-bubble mark shown beside the game title in this
-port's launcher. It was generated for the Smashing project by the project's
-author with Google's Nano Banana 3 image model, then cropped to the speech
-bubble and its lettering and resized to 163x64 for the launcher.
+The "SMASHING!" speech-bubble lettering this port's launcher shows as its
+mark: brand_game.tga beside the game title, logo.png on the Play page. It was
+generated for the Smashing project by the project's author with Google's
+Nano Banana 3 image model, then cut out and resized for the launcher.
 
 It contains no characters, logos, artwork or other assets from the original
 game or any other work: only a speech bubble and the word "SMASHING!".
