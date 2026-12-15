@@ -22,6 +22,9 @@ hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.
 launcher_art = "launcher"
+# Read PS1 memory cards in the launcher: the Play page lists your saves (and
+# decodes your progress), and the Memory Cards page gets the card editor.
+memory_card_manager = true
 # Exe and taskbar icon (icon/psxrecomp.ico); the build also stages
 # icon/psxrecomp.png beside the exe as the window icon.
 icon = "icon/psxrecomp.ico"

@@ -1,0 +1,13 @@
+Smashing expedition map (assets/img/map.jpg)
+
+The hand-drawn world map on this port's launcher Play page, on which the
+launcher marks the countries a save has finished. It was generated for the
+Smashing project by the project's author with Google's Nano Banana 3 image
+model, then resized for the launcher.
+
+It contains no characters, logos, artwork or other assets from the original
+game or any other work: only a world map with no names or markings.
+
+It is provided only to show progress in this port's launcher. No licence is
+granted for any other use. It is not affiliated with or endorsed by the
+owners of The Wild Thornberrys.
