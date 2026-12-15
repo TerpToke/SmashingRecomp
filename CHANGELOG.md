@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 - A new launcher look, the "expedition" shell: the jungle scene behind the
   page, the Smashing! brand and tabs across the top (Play, Controls, Memory
