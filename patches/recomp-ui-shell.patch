@@ -1,6 +1,6 @@
 diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
---- a/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 23:18:27.513136904 -0500
-+++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-14 23:18:27.515098133 -0500
+--- a/src/common/backends/imgui/launcher_imgui.cpp	2026-12-15 02:19:27.832114400 -0500
++++ b/src/common/backends/imgui/launcher_imgui.cpp	2026-12-15 02:19:27.847976800 -0500
 @@ -1646,6 +1646,7 @@
  }
  
@@ -274,10 +274,67 @@ diff -ruN a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/i
      launcher_sound_cues();
      draw_focus_ring(th);
      draw_launch_fx(m, th, vp->Pos, vp->Size);
+diff -ruN a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/backends/imgui/launcher_psx_settings.inc
+--- a/src/common/backends/imgui/launcher_psx_settings.inc	2026-12-15 02:19:27.938545900 -0500
++++ b/src/common/backends/imgui/launcher_psx_settings.inc	2026-12-15 02:19:27.965612200 -0500
+@@ -72,6 +72,30 @@
+ // The internal resolution when the host has no native resolution list.
+ static const PsxPresetValue kPsxPresetRuntimeResolution =
+     {kPsxSettingsPackage, nullptr, "video.internal_resolution", "1x", "4x"};
++/* A title's [shell] best_resolution replaces Best's 4x: a comma-separated list
++ * whose first choice Best sets. Returns the choice at `index`, empty past the end. */
++static std::string psx_title_best_resolution(int index) {
++    std::string list=launcher_theme_game_shell()->best_resolution;
++    for (size_t at=0; at<=list.size() && !list.empty();) {
++        const size_t comma=std::min(list.find(',',at),list.size());
++        size_t b=at,e=comma;
++        while (b<e && list[b]==' ') ++b;
++        while (e>b && list[e-1]==' ') --e;
++        if (index--==0) return list.substr(b,e-b);
++        at=comma+1;
++    }
++    return {};
++}
++/* Whether a value is Best's for this entry. The title's other listed
++ * resolutions count too, so picking one by hand does not turn Best off. */
++static bool psx_preset_is_best(const PsxPresetValue& item, const char* value) {
++    if (!strcmp(value,item.best)) return true;
++    if (strcmp(item.option,kPsxPresetRuntimeResolution.option)) return false;
++    std::string choice;
++    for (int i=1; !(choice=psx_title_best_resolution(i)).empty(); ++i)
++        if (choice==value) return true;
++    return false;
++}
+ // Presets change visual PGXP overrides only. The player's CPU propagation,
+ // precise culling and title-specific tuning remain untouched.
+ 
+@@ -101,8 +125,11 @@
+     RecompLauncherCModFeature f{}; RecompLauncherCModOption o{};
+     for (const auto& item:kPsxPreset)
+         if (psx_preset_entry(m,item,f,o)) { ++count; if (!fn(item,f,o)) return -1; }
+-    if (!launcher_model_internal_resolution_offered(m) && psx_preset_entry(m,kPsxPresetRuntimeResolution,f,o)) {
+-        ++count; if (!fn(kPsxPresetRuntimeResolution,f,o)) return -1;
++    const std::string title_best=psx_title_best_resolution(0);
++    PsxPresetValue resolution=kPsxPresetRuntimeResolution;
++    if (!title_best.empty()) resolution.best=title_best.c_str();
++    if (!launcher_model_internal_resolution_offered(m) && psx_preset_entry(m,resolution,f,o)) {
++        ++count; if (!fn(resolution,f,o)) return -1;
+     }
+     return count;
+ }
+@@ -123,7 +150,7 @@
+     psx_preset_each(m,[&](const PsxPresetValue& item,const RecompLauncherCModFeature&,
+                           const RecompLauncherCModOption& o) {
+         faithful &= !strcmp(o.value,item.faithful);
+-        best &= !strcmp(o.value,item.best);
++        best &= psx_preset_is_best(item,o.value);
+         return true;
+     });
+     if (psx_native_resolution_preset(m)) {
 diff -ruN a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
 --- a/src/common/backends/imgui/launcher_shell.inc	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/common/backends/imgui/launcher_shell.inc	2026-12-15 01:31:26.582221615 -0500
-@@ -0,0 +1,1314 @@
++++ b/src/common/backends/imgui/launcher_shell.inc	2026-12-15 02:19:28.037975800 -0500
+@@ -0,0 +1,1319 @@
 +/* launcher_shell.inc -- an opt-in launcher layout drawn around a title's own art.
 + *
 + * Included by launcher_imgui.cpp, inside its anonymous namespace, just before
@@ -769,11 +826,15 @@ diff -ruN a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/i
 +}
 +
 +
-+// Gold brackets at the four corners of a frame.
++// Gold brackets at the four corners of a frame. They stand a little outside
++// it, so a frame flush with the page's edge needs the clip widened sideways to
++// match; up and down, the page still clips them.
 +void shell_corners(ImDrawList* dl, const LauncherTheme& th, ImVec2 a, ImVec2 b) {
 +    const float l = px(22.0f), t = px(2.5f), o = px(6.0f);
 +    const ImU32 c = imcol(th.accent2, 0.9f);
 +    const ImVec2 A(a.x - o, a.y - o), B(b.x + o, b.y + o);
++    const ImVec2 cmin = dl->GetClipRectMin(), cmax = dl->GetClipRectMax();
++    dl->PushClipRect(ImVec2(cmin.x - o, cmin.y), ImVec2(cmax.x + o, cmax.y));
 +    dl->AddRectFilled(A, ImVec2(A.x + l, A.y + t), c);
 +    dl->AddRectFilled(A, ImVec2(A.x + t, A.y + l), c);
 +    dl->AddRectFilled(ImVec2(B.x - l, A.y), ImVec2(B.x, A.y + t), c);
@@ -782,6 +843,7 @@ diff -ruN a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/i
 +    dl->AddRectFilled(ImVec2(A.x, B.y - l), ImVec2(A.x + t, B.y), c);
 +    dl->AddRectFilled(ImVec2(B.x - l, B.y - t), B, c);
 +    dl->AddRectFilled(ImVec2(B.x - t, B.y - l), B, c);
++    dl->PopClipRect();
 +}
 +
 +
@@ -1593,8 +1655,8 @@ diff -ruN a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/i
 +           (g_shell_dash_tab == SHELL_TAB_PLAY || !shell_tab_offered(m, g_shell_dash_tab));
 +}
 diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
---- a/src/common/launcher_theme_overrides.c	2026-12-14 23:18:27.513466488 -0500
-+++ b/src/common/launcher_theme_overrides.c	2026-12-15 01:09:14.436079170 -0500
+--- a/src/common/launcher_theme_overrides.c	2026-12-15 02:19:28.126100000 -0500
++++ b/src/common/launcher_theme_overrides.c	2026-12-15 02:19:28.138133300 -0500
 @@ -45,6 +45,8 @@
  static int g_game_overrides_loaded;
  static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, -1.0f, 0};
@@ -1604,7 +1666,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
  
  static void trim(const char** begin, const char** end) {
      while (*begin < *end && isspace((unsigned char)**begin)) ++*begin;
-@@ -263,6 +265,182 @@
+@@ -263,6 +265,183 @@
  
  const LauncherSound* launcher_theme_game_sound(void) { return &g_game_sound; }
  
@@ -1635,6 +1697,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
 +        {"brand", out->brand, sizeof out->brand, 0},
 +        {"kicker", out->kicker, sizeof out->kicker, 0},
 +        {"headline", out->headline, sizeof out->headline, 0},
++        {"best_resolution", out->best_resolution, sizeof out->best_resolution, 0},
 +    };
 +    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
 +        if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
@@ -1787,7 +1850,7 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
  void launcher_theme_overrides_apply(const LauncherThemeOverrides* o, LauncherTheme* t) {
      for (int i = 0; i < LAUNCHER_THEME_OVERRIDE_TOKENS; ++i)
          if (o->set_mask & (1u << i))
-@@ -284,6 +462,8 @@
+@@ -284,6 +463,8 @@
      const int count = launcher_theme_overrides_parse(text, &g_game_overrides);
      launcher_ambient_parse(text, &g_game_ambient);
      launcher_sound_parse(text, &g_game_sound);
@@ -1797,9 +1860,9 @@ diff -ruN a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_ov
      g_game_overrides_loaded = 1;
      return count;
 diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
---- a/src/common/launcher_theme_overrides.h	2026-12-14 23:18:27.513478089 -0500
-+++ b/src/common/launcher_theme_overrides.h	2026-12-15 01:09:14.436281927 -0500
-@@ -76,6 +76,60 @@
+--- a/src/common/launcher_theme_overrides.h	2026-12-15 02:19:28.235727000 -0500
++++ b/src/common/launcher_theme_overrides.h	2026-12-15 02:19:28.262284000 -0500
+@@ -76,6 +76,64 @@
  int launcher_sound_parse(const char* text, LauncherSound* out);
  const LauncherSound* launcher_theme_game_sound(void);
  
@@ -1817,10 +1880,14 @@ diff -ruN a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_ov
 +//   brand        = Smashing!                 ; name in the header (default: game name)
 +//   kicker       = Animal Adventures · Recompiled   ; line under the brand
 +//   headline     = The Wild Thornberrys | Animal Adventures   ; | breaks a line
++//   best_resolution = display, 4k            ; PSX: the internal resolution the Best
++//                                            ; picture preset sets (default 4x); any
++//                                            ; others listed also count as Best
 +typedef struct {
 +    char style[16];
 +    char scene[96], logo[96], icon[96], display_font[96], kicker_font[96];
 +    char brand[48], kicker[96], headline[128];
++    char best_resolution[64];
 +} LauncherShell;
 +
 +int launcher_shell_parse(const char* text, LauncherShell* out);
