@@ -69,6 +69,16 @@
       }
     ]
   },
+  "bf7ff9b865f52817f05c34d138c69d5b00120e3645a715d66608976501657e5e": {
+    "component": "Smashing expedition map",
+    "upstream": "Smashing project: art/map_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-MAP-NOTICE.txt",
+        "sha256": "24a0b2762a7b0f6274c239bb2f800b71619ce166e057eb425addec50b4e61a22"
+      }
+    ]
+  },
   "178586e9a1920c27898b79dbe476c4d0d63fa667cbd3deaf4a28ab7615a934c9": {
     "component": "Smashing controller and memory card pictures",
     "upstream": "Smashing project: art/controller_master.png, art/memcard_master.png",
