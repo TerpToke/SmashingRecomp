@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/status-playtest-f2872b" alt="Status: playtest">
+  <img src="https://img.shields.io/badge/release-v0.2.0-f2872b" alt="Release: v0.2.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -126,8 +126,7 @@ Open an [issue](../../issues) describing what happened and where in the game.
 
 ## Roadmap
 
-Smashing is in **playtest**. Next up is a full playthrough QA pass and the
-first public release. After that:
+Smashing **0.2.0** is the first public release. Next:
 
 - **Quality:** widescreen, HD texture packs, better cutscene presentation
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck

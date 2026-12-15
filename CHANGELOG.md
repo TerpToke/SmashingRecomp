@@ -6,6 +6,10 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+The first public release.
+
 ### Added
 - A living background behind the launcher and the in-game menu: light shafts
   through the jungle canopy, pollen on a turning current of air, and fireflies
@@ -32,6 +36,10 @@ All notable changes to Smashing are recorded here. The format follows
   instead of switching.
 - Settings sections and in-game menu pages open at the top of their list.
 - Slimmer, rounded scrollbars.
+- Playable Replays (Mods → Diagnostics) is off by default, so nothing is
+  recorded and no message appears at boot unless you turn it on.
+- Updated to the latest recomp-ui: per-player controller types, linked seats
+  and device options on the controller Configure page.
 
 ## [0.1.0-playtest] - 2026-12-13
 
@@ -49,5 +57,6 @@ All notable changes to Smashing are recorded here. The format follows
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.1.0-playtest...HEAD
+[Unreleased]: ../../compare/v0.2.0...HEAD
+[0.2.0]: ../../releases/tag/v0.2.0
 [0.1.0-playtest]: ../../releases/tag/v0.1.0-playtest
