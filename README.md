@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="art/smashing_header_master.jpg" alt="Smashing!" width="100%">
+  <img src="art/readme_banner_3x1.jpg" alt="Smashing!" width="100%">
 </p>
-
-<h1 align="center">Smashing!</h1>
 
 <p align="center">
   A native PC port of <i>The Wild Thornberrys: Animal Adventures</i> (PlayStation, 2000),<br>
