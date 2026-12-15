@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="art/smashing_logo_1024.png" alt="Smashing!" width="200">
+  <img src="art/smashing_header_master.jpg" alt="Smashing!" width="100%">
 </p>
 
 <h1 align="center">Smashing!</h1>
