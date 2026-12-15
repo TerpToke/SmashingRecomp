@@ -9,7 +9,7 @@
       }
     ]
   },
-  "72e72d21d7dd2dd70f26c59d2dfa30530d3224ba9222f2746758be5ea442b253": {
+  "a299c5a1e0bff9021ac82d6c53af2b95d9e5cb35f5471378db4888e540c8d602": {
     "component": "Smashing logo (launcher mark)",
     "upstream": "Smashing project: art/wordmark_master.png, art/quiver/smashing_logo_transparent.png",
     "notices": [
@@ -49,7 +49,7 @@
       }
     ]
   },
-  "9a2d167b1b5125c4c8205b3e0779730f13e2b6a914effa7f62fc2955e27f4ab7": {
+  "75143ae290d24b5f16119913c6511c04a71b1147ef5da2af3c15a7dd92c449ec": {
     "component": "Smashing app icon (window, taskbar and launcher)",
     "upstream": "Smashing project: art/icon_master_1024.png",
     "notices": [
@@ -59,7 +59,7 @@
       }
     ]
   },
-  "c544845f0de30358edb312b66d8d3544e29c34eb27d6fc114ddef9882c099a3a": {
+  "9d026365453917c51050064a53efaa4735303813822ed7f8cc2c7c5196d12e30": {
     "component": "Smashing launcher scene",
     "upstream": "Smashing project: art/smashing_background_master.jpg",
     "notices": [
@@ -69,7 +69,7 @@
       }
     ]
   },
-  "bf7ff9b865f52817f05c34d138c69d5b00120e3645a715d66608976501657e5e": {
+  "1171a20e92f7b590eb4d8d7a2d86db27e12474c20b0f011c5f21f07329772369": {
     "component": "Smashing expedition map",
     "upstream": "Smashing project: art/map_master.png",
     "notices": [
