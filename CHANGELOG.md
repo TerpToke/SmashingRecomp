@@ -16,6 +16,10 @@ All notable changes to Smashing are recorded here. The format follows
 - A progress map on the Play page, read from the game's own save on your
   memory card: each country shows how many of its chapters you've finished,
   and completed countries are stamped.
+- The game's own "Postcards from the Wild" on the map: each finished
+  chapter's postcard is pinned to its country. They're read from your own
+  disc when the launcher starts (cue/bin or iso; not CHD yet) and are never
+  shipped with Smashing.
 - New launcher art (scene, map, logo, icon, memory card and controller
   pictures) and the Lilita One and Caveat fonts, with their notices.
 
