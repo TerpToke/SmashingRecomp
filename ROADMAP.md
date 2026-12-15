@@ -3,7 +3,7 @@
 *Last updated: 14 December 2026*
 
 This document describes the planned direction of Smashing. It is a statement of
-intent, not a schedule; priorities may change as testing reveals new work.
+intent, not a schedule; priorities may change.
 
 ## Status key
 
@@ -47,23 +47,22 @@ intent, not a schedule; priorities may change as testing reveals new work.
 | Release packaging with licence and asset notices, verified on a second PC | Done |
 | Source repository with framework changes published as forks | Done |
 
-### v0.2 — Public release
+### v0.2 — Public release (released 14 December 2026)
 
 | Item | Status | Notes |
 |---|---|---|
-| Full playthrough QA on default settings and on the *Best* preset | Next | All 15 levels; produces the known-issues list |
 | Live verification of Discord status | Next | Requires art upload to the Discord application |
-| Review of first-run defaults | Next | Informed by the QA pass |
-| Launcher and menu motion: eased hovers, sliding selections, page fades, smooth scrolling | Built | |
-| In-game menu rework: launcher font, header, rows, steppers, footer key caps | Built | |
-| Living background, themed per title and following the local time of day | Built | `theme_game.ini` `[ambient]` |
-| Synthesized sound palette for the launcher and menu | Built | `theme_game.ini` `[sound]` |
-| Transition from PLAY into the game | Built | |
-| Gliding focus ring for controller and keyboard | Built | |
+| Review of first-run defaults | Next | |
+| Launcher and menu motion: eased hovers, sliding selections, page fades, smooth scrolling | Done | |
+| In-game menu rework: launcher font, header, rows, steppers, footer key caps | Done | |
+| Living background, themed per title and following the local time of day | Done | `theme_game.ini` `[ambient]` |
+| Synthesized sound palette for the launcher and menu | Done | `theme_game.ini` `[sound]` |
+| Transition from PLAY into the game | Done | |
+| Gliding focus ring for controller and keyboard | Done | |
 | README screenshots and support link | Next | Gameplay screenshots added; launcher screenshot and support link remain |
-| Issue templates | Built | Bug report and idea forms in `docs/github-issue-templates/`; move to `.github/ISSUE_TEMPLATE/` to enable |
-| `CHANGELOG.md` and release-notes template | Next | `CHANGELOG.md` started |
-| First public GitHub release | Planned | |
+| Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
+| `CHANGELOG.md` and release notes | Done | |
+| First public GitHub release | Done | v0.2.0 |
 | QuiverLauncher catalog listing | Planned | Submission process to be confirmed |
 
 ### v1.0 — Complete port
