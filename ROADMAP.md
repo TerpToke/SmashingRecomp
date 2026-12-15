@@ -63,6 +63,7 @@ intent, not a schedule; priorities may change.
 | Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
 | `CHANGELOG.md` and release notes | Done | |
 | First public GitHub release | Done | v0.2.0 |
+| Expedition launcher with a progress map read from the game save | Built | `theme_game.ini` `[shell]` and `[map]`; ships in v0.3.0 |
 | QuiverLauncher catalog listing | Next | No public submission form; request through the Quiver Discord. Art ready in `art/quiver/` |
 
 ### v1.0 — Complete port
