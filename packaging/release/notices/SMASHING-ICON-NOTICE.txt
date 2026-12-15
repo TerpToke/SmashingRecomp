@@ -1,9 +1,11 @@
-Smashing app icon (assets/psxrecomp.png, and the icon embedded in the exe)
+Smashing app icon (assets/psxrecomp.png, assets/img/icon.png, and the icon
+embedded in the exe)
 
 The "SMASHING!" speech bubble on jungle foliage used as this port's window,
-taskbar and desktop icon. It was generated for the Smashing project by the
-project's author with Google's Nano Banana 3 image model, then cropped and
-resized into icon sizes (16 to 256 pixels).
+taskbar and desktop icon, and beside the name in its launcher. It was
+generated for the Smashing project by the project's author with Google's
+Nano Banana 3 image model, then cropped and resized into icon sizes (16 to
+256 pixels).
 
 It contains no characters, logos, artwork or other assets from the original
 game or any other work: only a speech bubble, the word "SMASHING!" and
