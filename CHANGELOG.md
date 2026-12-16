@@ -11,9 +11,9 @@ All notable changes to Smashing are recorded here. The format follows
   opens" under PLAY, and when a new version is out, press Update. The
   download is checked against the release's checksum and swapped in when you
   restart, and your saves and settings are kept. Off unless you turn it on.
-- A borderless launcher window: a slimmer header is the title bar now, with
-  minimize, maximize and close tucked into the top-right corner. Drag the
-  header to move the window.
+- A borderless launcher window: the header is now one slim title strip, with
+  the name, tabs, disc status and minimize, maximize and close all on one
+  line. Drag the strip to move the window.
 
 ### Changed
 - The Play page keeps its layout together on wide and small windows: the disc
