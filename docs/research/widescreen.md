@@ -1,8 +1,28 @@
 # Widescreen: first pass
 
-Status: wired up, compiled and manifest-checked in isolation. **Not yet built
-into the game or played.** Nobody has seen it on screen yet.
-Date: 16 December 2026.
+Status: **built and played once on Cam's PC (16 Dec 2026): does not work yet.**
+With Widescreen on, the game is still presented 4:3 (pillarboxed) and runs
+much slower; with it off, speed is normal. Builds cleanly; the generator
+reports `ws_auto_screen_x_cull = ON`.
+
+### First-run diagnosis (open)
+
+The slowdown says native-wide is configured (wider culls and the wide
+render target cost time), but `gpu_ws_present_native_43()` (psxrecomp
+`runtime/src/gpu.c`) keeps choosing the 4:3 present. It returns 4:3 when:
+
+1. `ws_game_mode()` is false: with `gte_game_mode`, that means fewer than 3
+   RTPS/RTPT projections per frame for 45 frames, i.e. levels don't project
+   through the GTE the way the detector expects; or
+2. the FMV veto holds: `di.depth24 || mdec_recently_active(...)`, e.g. the
+   game decodes MDEC during gameplay or runs a 24-bit display.
+
+The release build has no TCP debug server, so `gpu_state` (ws.game_mode,
+ws.present_native_43, ws.gte_verts, depth24) needs a debug/qa build.
+A Remote Control session with these instructions resumes on Cam's PC when
+the plan limit resets (Sat 19 Dec, 2 PM ET). Next: read those fields in a
+level, fix the classifier input (world-scene predicate from the game's own
+state, or the MDEC/depth cause), then look at the slowdown separately.
 
 ## What is in place
 
