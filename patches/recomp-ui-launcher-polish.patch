@@ -21,7 +21,7 @@ index e90acf3..fa1eef5 100644
          # OpenGL::GL is absent on GLVND hosts without legacy libGL/glx.h
          # (Steam Deck) even though the package is found — see cmake/recomp_gl.cmake.
 diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
-index da36787..06aada9 100644
+index da36787..de83cc8 100644
 --- a/src/common/backends/imgui/launcher_imgui.cpp
 +++ b/src/common/backends/imgui/launcher_imgui.cpp
 @@ -17,6 +17,7 @@
@@ -83,7 +83,7 @@ index da36787..06aada9 100644
      launcher_sound_cues();
      draw_focus_ring(th);
      draw_launch_fx(m, th, vp->Pos, vp->Size);
-@@ -18817,7 +18832,24 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+@@ -18817,7 +18832,23 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
          }
          ~CommitBinding() { s_launch_commit = nullptr; s_save_import = nullptr; }
      } commit_binding(launch_commit, save_import);
@@ -94,8 +94,7 @@ index da36787..06aada9 100644
      launcher_boot_timing_mark("rui:backend_run:begin");
 +    // [shell] frame = borderless: the expedition header stands in for the
 +    // system title bar (launcher_shell.inc draws the window buttons).
-+    if (launcher_theme_game_shell()->style[0] &&
-+        std::strcmp(launcher_theme_game_shell()->frame, "borderless") == 0)
++    if (launcher_theme_game_wants_frameless())
 +        launcher_platform_set_frameless(p, true);
 +    // [update]: the opt-in update check (launcher_update.h), once per start.
 +    {
@@ -500,11 +499,26 @@ index f244f95..2a02642 100644
          }
      } else if (has_map) {
          const float chips_h = px(56.0f), caption_h = px(30.0f), gaps = px(14.0f) + px(10.0f);
+diff --git a/src/common/launcher_ng_capi.c b/src/common/launcher_ng_capi.c
+index 2daaf11..ded5d29 100644
+--- a/src/common/launcher_ng_capi.c
++++ b/src/common/launcher_ng_capi.c
+@@ -208,6 +208,10 @@ static int run_launcher(SDL_Window* borrowed_window,
+     if (!borrowed_window && game && launcher_window_size_path(game->config_path, window_size_path,
+                                           sizeof(window_size_path)))
+         launcher_window_size_load(window_size_path, &window_width, &window_height);
++    /* The title's theme first: it decides whether the launcher's own window
++     * is created without the system frame ([shell] frame = borderless). */
++    load_game_theme_from(assets_dir);
++    launcher_platform_request_frameless(!borrowed_window && launcher_theme_game_wants_frameless());
+     LauncherPlatform plat = {0};
+     const bool opened = borrowed_window
+         ? launcher_platform_open_on_window(&plat, borrowed_window)
 diff --git a/src/common/launcher_platform.h b/src/common/launcher_platform.h
-index ade7f65..aba87af 100644
+index ade7f65..fe4fba2 100644
 --- a/src/common/launcher_platform.h
 +++ b/src/common/launcher_platform.h
-@@ -99,6 +99,26 @@ void launcher_platform_close(LauncherPlatform* p);
+@@ -99,6 +99,30 @@ void launcher_platform_close(LauncherPlatform* p);
  // window/GL context and leaves SDL initialized for the host. Default is true
  // (standalone launcher harnesses expect a full teardown).
  void launcher_platform_set_quit_sdl(bool quit_sdl);
@@ -518,6 +532,10 @@ index ade7f65..aba87af 100644
 +// On a host's borrowed window (the game's own) the frame comes back when the
 +// launcher closes, so the game itself keeps the window it always had.
 +bool launcher_platform_set_frameless(LauncherPlatform* p, bool on);
++// Ask for the NEXT launcher_platform_open window to be created frameless.
++// Changing the frame of a window that is already shown (worst: maximized)
++// leaves Windows' layout stale; a window born without one never has to change.
++void launcher_platform_request_frameless(bool on);
 +bool launcher_platform_frameless(const LauncherPlatform* p);
 +// Logical units from the window's top: the band that drags the window.
 +void launcher_platform_set_drag_band(LauncherPlatform* p, float height);
@@ -532,15 +550,17 @@ index ade7f65..aba87af 100644
  
  #ifdef __cplusplus
 diff --git a/src/common/launcher_platform_sdl2.c b/src/common/launcher_platform_sdl2.c
-index b6a1e54..adb1e4b 100644
+index b6a1e54..92eced8 100644
 --- a/src/common/launcher_platform_sdl2.c
 +++ b/src/common/launcher_platform_sdl2.c
-@@ -521,3 +521,21 @@ void launcher_platform_close(LauncherPlatform* p) {
+@@ -521,3 +521,23 @@ void launcher_platform_close(LauncherPlatform* p) {
      if (s_quit_sdl)
          SDL_Quit();
  }
 +
 +// ---- frameless window: SDL3 only; the system title bar stays on SDL2 builds.
++void launcher_platform_request_frameless(bool on) { (void)on; }   // SDL2: unsupported
++
 +bool launcher_platform_set_frameless(LauncherPlatform* p, bool on) { (void)p; return !on; }
 +bool launcher_platform_frameless(const LauncherPlatform* p) { (void)p; return false; }
 +void launcher_platform_set_drag_band(LauncherPlatform* p, float height) { (void)p; (void)height; }
@@ -558,10 +578,27 @@ index b6a1e54..adb1e4b 100644
 +    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
 +}
 diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
-index 0136e8c..6fd975d 100644
+index 0136e8c..29769ac 100644
 --- a/src/common/launcher_platform_sdl3.c
 +++ b/src/common/launcher_platform_sdl3.c
-@@ -325,8 +325,11 @@ void launcher_platform_present(LauncherPlatform* p) {
+@@ -11,6 +11,8 @@ static bool s_quit_sdl = true;
+ static bool s_hidden_window = false;
+ 
+ void launcher_platform_set_hidden_window(bool hidden) { s_hidden_window = hidden; }
++static bool s_want_frameless = false;
++void launcher_platform_request_frameless(bool on) { s_want_frameless = on; }
+ 
+ static void release_sdl(void) {
+     if (s_quit_sdl) SDL_Quit();
+@@ -224,6 +226,7 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+     /* Automated launcher checks (LNG_SCRIPT + LNG_TEST_HIDDEN, as on SDL2)
+      * must not steal the user's desktop/focus. */
+     if (s_hidden_window || (getenv("LNG_SCRIPT") && getenv("LNG_TEST_HIDDEN"))) flags |= SDL_WINDOW_HIDDEN;
++    if (s_want_frameless) flags |= SDL_WINDOW_BORDERLESS;   // see launcher_platform_request_frameless
+ 
+     int win_w = logical_w;
+     int win_h = logical_h;
+@@ -325,8 +328,11 @@ void launcher_platform_present(LauncherPlatform* p) {
      if (p && p->window) SDL_GL_SwapWindow(p->window);
  }
  
@@ -573,7 +610,7 @@ index 0136e8c..6fd975d 100644
      if (p->borrowed_window) {
          if (p->previous_gl)
              SDL_GL_MakeCurrent(p->previous_gl_window, p->previous_gl);
-@@ -345,3 +348,111 @@ void launcher_platform_close(LauncherPlatform* p) {
+@@ -345,3 +351,116 @@ void launcher_platform_close(LauncherPlatform* p) {
       * window — see docs/HOST_NETPLAY.md. */
      release_sdl();
  }
@@ -620,9 +657,9 @@ index 0136e8c..6fd975d 100644
 + * testing back when the launcher closes, so the game plays in the window the
 + * player is used to. */
 +/* Windows keeps a maximized window's geometry from when it was maximized, so
-+ * adding or dropping the frame while maximized leaves the client area shifted
-+ * (the header slid under the top of the screen). Restore, change the frame,
-+ * then maximize again so the system lays the window out afresh. */
++ * giving a host's window its frame back while maximized would leave the client
++ * area shifted. Restore, add the frame, then maximize again. Only the hand-back
++ * of a borrowed window can reach this; a launcher window never changes frame. */
 +static bool set_bordered_keeping_max(SDL_Window* w, bool bordered) {
 +    const bool maxed = (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
 +    if (maxed) { SDL_RestoreWindow(w); SDL_SyncWindow(w); }
@@ -646,10 +683,15 @@ index 0136e8c..6fd975d 100644
 +    if (s_frame.on) return true;
 +    const SDL_WindowFlags flags = SDL_GetWindowFlags(p->window);
 +    if (flags & SDL_WINDOW_FULLSCREEN) return false;   // nothing to remove
-+    s_frame.was_bordered = !(flags & SDL_WINDOW_BORDERLESS);
-+    if (!set_bordered_keeping_max(p->window, false)) return false;
++    const bool bordered = !(flags & SDL_WINDOW_BORDERLESS);
++    // A launcher window is born frameless (launcher_platform_request_frameless).
++    // A host's window that is already maximized keeps its frame: dropping it
++    // there leaves Windows' maximized layout stale.
++    if (bordered && (flags & SDL_WINDOW_MAXIMIZED)) return false;
++    if (bordered && !SDL_SetWindowBordered(p->window, false)) return false;
++    s_frame.was_bordered = bordered;
 +    if (!SDL_SetWindowHitTest(p->window, frameless_hit, p)) {
-+        set_bordered_keeping_max(p->window, s_frame.was_bordered);
++        if (bordered) SDL_SetWindowBordered(p->window, true);
 +        return false;
 +    }
 +    s_frame.on = true;
@@ -686,7 +728,7 @@ index 0136e8c..6fd975d 100644
 +    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
 +}
 diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
-index 7cd6736..caaf780 100644
+index 7cd6736..8b89f2c 100644
 --- a/src/common/launcher_theme_overrides.c
 +++ b/src/common/launcher_theme_overrides.c
 @@ -46,6 +46,7 @@ static int g_game_overrides_loaded;
@@ -705,10 +747,14 @@ index 7cd6736..caaf780 100644
      };
      for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
          if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
-@@ -324,6 +326,57 @@ int launcher_shell_parse(const char* text, LauncherShell* out) {
+@@ -324,6 +326,61 @@ int launcher_shell_parse(const char* text, LauncherShell* out) {
  
  const LauncherShell* launcher_theme_game_shell(void) { return &g_game_shell; }
  
++int launcher_theme_game_wants_frameless(void) {
++    return g_game_shell.style[0] && strcmp(g_game_shell.frame, "borderless") == 0;
++}
++
 +// ---- [update]
 +static int update_entry(const char* line, const char* end, LauncherUpdateSource* out) {
 +    const char* eq = memchr(line, '=', (size_t)(end - line));
@@ -763,7 +809,7 @@ index 7cd6736..caaf780 100644
  // ---- [map]
  static void copy_field(char* dst, size_t cap, const char* b, const char* e) {
      trim(&b, &e);
-@@ -569,6 +622,7 @@ int launcher_theme_load_game_overrides(const char* path) {
+@@ -569,6 +626,7 @@ int launcher_theme_load_game_overrides(const char* path) {
      launcher_ambient_parse(text, &g_game_ambient);
      launcher_sound_parse(text, &g_game_sound);
      launcher_shell_parse(text, &g_game_shell);
@@ -772,10 +818,10 @@ index 7cd6736..caaf780 100644
      free(text);
      g_game_overrides_loaded = 1;
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index bd63a6a..ff7be98 100644
+index bd63a6a..3418244 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
-@@ -93,16 +93,35 @@ const LauncherSound* launcher_theme_game_sound(void);
+@@ -93,15 +93,37 @@ const LauncherSound* launcher_theme_game_sound(void);
  //   best_resolution = display, 4k            ; PSX: the internal resolution the Best
  //                                            ; picture preset sets (default 4x); any
  //                                            ; others listed also count as Best
@@ -791,7 +837,10 @@ index bd63a6a..ff7be98 100644
  
  int launcher_shell_parse(const char* text, LauncherShell* out);
  const LauncherShell* launcher_theme_game_shell(void);
- 
++/* [shell] style set and frame = borderless: the launcher draws its own title
++ * strip, so its window is created without the system frame. */
++int launcher_theme_game_wants_frameless(void);
++
 +// [update]: where the launcher's opt-in "Check for updates" looks (see
 +// launcher_update.h). Off unless both keys are set; the player still turns the
 +// check on themselves.
@@ -807,10 +856,9 @@ index bd63a6a..ff7be98 100644
 +
 +int launcher_update_source_parse(const char* text, LauncherUpdateSource* out);
 +const LauncherUpdateSource* launcher_theme_game_update(void);
-+
+ 
  // [map]: a progress map on the shell's Play page, read from the game's own
  // save. Each stop is a place on the map image with the save bits that mark
- // its parts done. Positions are 0 to 1 across and down the image; a flag is
 diff --git a/src/common/launcher_update.c b/src/common/launcher_update.c
 new file mode 100644
 index 0000000..d14ae9a
@@ -1598,7 +1646,7 @@ index 0000000..24dcfe0
 +}
 +#endif
 diff --git a/src/proto_main.c b/src/proto_main.c
-index 3a0ac1b..b83f952 100644
+index 3a0ac1b..f54050e 100644
 --- a/src/proto_main.c
 +++ b/src/proto_main.c
 @@ -14,6 +14,7 @@
@@ -1609,7 +1657,7 @@ index 3a0ac1b..b83f952 100644
  
  #include <stdio.h>
  #include <string.h>
-@@ -974,7 +975,17 @@ int main(int argc, char** argv) {
+@@ -974,12 +975,23 @@ int main(int argc, char** argv) {
              launcher_model_rom_verified(&model), model.rom_size);
      if (model.rom_detail[0]) fprintf(stderr, "[proto] rom: %s\n", model.rom_detail);
  
@@ -1628,6 +1676,36 @@ index 3a0ac1b..b83f952 100644
  
      char title[128];
      snprintf(title, sizeof(title), "Recomp UI — Launcher [%s]", launcher_backend_name());
+ 
+     LauncherPlatform plat;
++    launcher_platform_request_frameless(launcher_theme_game_wants_frameless());
+     if (!launcher_platform_open(&plat, title, 1100, 880)) {
+         fprintf(stderr, "[proto] platform init failed; a real host would boot as if skipped.\n");
+         return 2;
+diff --git a/tests/launcher_netplay_handoff_test.c b/tests/launcher_netplay_handoff_test.c
+index b704100..c47067d 100644
+--- a/tests/launcher_netplay_handoff_test.c
++++ b/tests/launcher_netplay_handoff_test.c
+@@ -23,6 +23,7 @@ static int window_opened = 0;
+ static bool hidden_window;
+ static const char* assets_directory;
+ void launcher_platform_set_hidden_window(bool value) { hidden_window=value; }
++void launcher_platform_request_frameless(bool value) { (void)value; }
+ void launcher_backend_set_assets_directory(const char* directory) { assets_directory=directory; }
+ bool launcher_platform_open_on_window(LauncherPlatform* p, SDL_Window* window) {
+     (void)p;(void)window;abort();return false;
+diff --git a/tests/launcher_settings_test.c b/tests/launcher_settings_test.c
+index 1f40ded..3933dbc 100644
+--- a/tests/launcher_settings_test.c
++++ b/tests/launcher_settings_test.c
+@@ -37,6 +37,7 @@ bool launcher_platform_open_on_window(LauncherPlatform* p, SDL_Window* window) {
+ void launcher_platform_set_icon(LauncherPlatform* p, const char* icon) { (void)p; (void)icon; }
+ void launcher_platform_set_quit_sdl(bool value) { (void)value; }
+ void launcher_platform_set_hidden_window(bool value) { (void)value; }
++void launcher_platform_request_frameless(bool value) { (void)value; }
+ void launcher_backend_set_assets_directory(const char* directory) { (void)directory; }
+ void launcher_boot_timing_mark(const char* phase) { (void)phase; }
+ int launcher_file_picker_selftest(void) { return 0; }
 diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
 index 7389f09..30fd202 100644
 --- a/tests/launcher_theme_overrides_test.c
