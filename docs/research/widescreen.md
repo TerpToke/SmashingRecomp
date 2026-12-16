@@ -1,106 +1,66 @@
-# Widescreen: first pass
+# Widescreen (shelved)
 
-Status: **built and played once on Cam's PC (16 Dec 2026): does not work yet.**
-With Widescreen on, the game is still presented 4:3 (pillarboxed) and runs
-much slower; with it off, speed is normal. Builds cleanly; the generator
-reports `ws_auto_screen_x_cull = ON`.
+Status: shelved, December 2026. This note records what was tried and what
+was measured, so a later attempt starts from evidence instead of from scratch.
 
-### First-run diagnosis (open)
+## What was tried
 
-The slowdown says native-wide is configured (wider culls and the wide
-render target cost time), but `gpu_ws_present_native_43()` (psxrecomp
-`runtime/src/gpu.c`) keeps choosing the 4:3 present. It returns 4:3 when:
+A preloaded mod package (`slus-01128.enhancement.widescreen`) and a small title
+plugin called `psx_mod_set_fixed_display_aspect(16, 9)` on activation. In
+`game.toml` it set `[widescreen] gte_game_mode = true` and
+`[widescreen.cull] auto_screen_x = true`. The framework's native-wide mode
+then rendered a wider surface and presented it at 16:9.
 
-1. `ws_game_mode()` is false: with `gte_game_mode`, that means fewer than 3
-   RTPS/RTPT projections per frame for 45 frames, i.e. levels don't project
-   through the GTE the way the detector expects; or
-2. the FMV veto holds: `di.depth24 || mdec_recently_active(...)`, e.g. the
-   game decodes MDEC during gameplay or runs a 24-bit display.
+The code was removed again in the same pull request. It is in that PR's history
+(SmashingRecomp PR 4) if it is ever needed.
 
-The release build has no TCP debug server, so `gpu_state` (ws.game_mode,
-ws.present_native_43, ws.gte_verts, depth24) needs a debug/qa build.
-A Remote Control session with these instructions resumes on Cam's PC when
-the plan limit resets (Sat 19 Dec, 2 PM ET). Next: read those fields in a
-level, fix the classifier input (world-scene predicate from the game's own
-state, or the MDEC/depth cause), then look at the slowdown separately.
+## What we measured
 
-## What is in place
+The build was played on Windows with the OpenGL renderer at 9x / 3840x2160, and
+the TCP debug server was read in two scenes: the Game Select room and the
+VINE mini-game.
 
-Widescreen is a mod feature, the way psxrecomp titles now ship it
-(psxrecomp `docs/WIDESCREEN.md`, "offer ... inert on PSX"): the runtime no
-longer offers an aspect setting, and a title's own trusted plugin selects
-the view.
+- The display is 512x240 in 15-bit colour. Native-wide used a 682-pixel-wide
+  surface (85-pixel reveal on each side), and `present_ring` showed every
+  frame taking the `wide` path. The widescreen machinery itself worked.
+- In both scenes the backdrop is two textured rectangles covering exactly
+  x = 0..512 (`gpu_state.ws.backdrop`: `rects 2`, `canon_pct 100`,
+  `left_pct 0`, `right_pct 0`, `veto 1`). The scenery is painted art with no
+  pixels past the 4:3 edges.
+- The 3D layer on top (Eliza, the animals, the vines and trees in VINE: about
+  700 projected vertices a frame) never crossed the canonical edge
+  (`ovh_prims 0`). The extra width stayed black.
+- A HUD element at the right edge spilled a few pixels into the right margin.
+- With widescreen on, speed dropped to about 0.75x to 0.83x at 9x / 4K.
+  Speed was normal with it off. The cause was not investigated.
 
-| Piece | File | What it does |
-|---|---|---|
-| Mod package | `mods/preloaded/packages/slus-01128.enhancement.widescreen/1.0.0/manifest.toml` | **Widescreen** under Mods → Visual. Experimental (amber `EXP` tag), off by default. One option, *Aspect ratio*: 16:9 (default) or 21:9. |
-| Plugin | `src/smashing_widescreen.cpp` | At session start, reads the option and calls `psx_mod_set_fixed_display_aspect(16, 9)` or `(21, 9)`. Nothing else. |
-| `[widescreen] gte_game_mode = true` | `game.toml` (+ player copy) | Native-wide only while the GTE is projecting 3D; screens with no 3D for ~0.75 s (menus, map, load screens) fall back to a 4:3 pillarbox. |
-| `[widescreen.cull] auto_screen_x = true` | `game.toml` (+ player copy) | The recompiler finds the standard GTE screen-extent reject (`sltiu x,0x140` paired with `sltiu y,0xE0`) and widens it by the live margin, so polygons in the new side strips are drawn instead of rejected. Identity at 4:3. |
+## What the game's code does
 
-`[video] aspect_ratio` stays `"4:3"`, so with the feature off the game is
-presented exactly as before. No shared psxrecomp or recomp-ui code changed.
+These facts come from reading the retail executable (SLUS_011.28). They are
+recorded here so nobody has to redo the work.
 
-**`auto_screen_x` changes generated code: regenerate before building**
-(it is part of the codegen and overlay-cache identity, so the level overlays
-recompile too).
+- Projected vertices are stored in the scratchpad as `512 - SX` and `240 - SY`
+  (for example at 0x80011418 and 0x80017fe8). The main executable has only four
+  RTPT sites (0x800113d4, 0x800116e4, 0x80019e8c, 0x8001a45c).
+- The triangle and quad renderers (around 0x80017ea8 and 0x80018954) reject a
+  polygon only when one vertex is far off screen (x outside -200..713,
+  y outside -100..341). The game has no tight screen-edge cull of the kind
+  `auto_screen_x` widens: there are no `sltiu` 320/224 or 512/240 pairs. So
+  `[widescreen.cull]` has nothing to work on.
 
-## Assumptions that the first run has to check
+## Why it is shelved
 
-These are guesses, not findings. Nobody has looked at the game's renderer
-for widescreen yet:
+Widescreen in a recomp shows more of a world that already exists. Here the
+backdrops are painted at 512 pixels, and the 3D layer is built to fit them.
+The remaining options are stretching the painted art, which distorts it, or
+drawing new art. Neither fits the project's aim of staying faithful by default.
 
-1. **Gameplay is GTE 3D.** `gte_game_mode` assumes levels project through
-   RTPS/RTPT. If a level is mostly pre-projected 2D, it will flicker between
-   wide and 4:3, or stay 4:3.
-2. **The game's polygon culls match the `auto_screen_x` pattern.** If they
-   don't, the world renders wide but the new side strips stay empty or
-   objects pop in about 53 px (16:9) in from each edge.
-3. **Movies are detected as FMV.** The disc's movies are `BIN/*.BIK`. The
-   framework keeps MDEC video at 4:3 by watching the MDEC. If these are not
-   MDEC streams, a movie could be stretched or shown wide.
-4. **The HUD stays where it is.** Native-wide does not move or squash 2D
-   HUD; it stays in its 4:3 position in the middle of the wide frame. That
-   is fine to start with; pinning corner HUD to the real corners is a later
-   step (`nw_hud_corners` or HUD packet ranges).
+## If someone picks this up again
 
-## Test plan (Cam's PC)
-
-1. Pull this branch, then regenerate and build as usual
-   (`setup_thornberrys.ps1`). Look for
-   `ws_auto_screen_x_cull = ON (render-funnel FOV widening)` in the
-   generator output. If it's missing, the config didn't reach the recompiler.
-2. Launch with Widescreen **off** first. Everything should look exactly like
-   0.3.0. If it doesn't, stop: that's a regression.
-3. Turn on Mods → Visual → Widescreen (16:9) and start the game. The stdout
-   line `psxrecomp: mod selected fixed display aspect 16:9` confirms the plugin
-   ran.
-4. Check, in order, and note what each looks like:
-   - BIOS logo and the opening movie: 4:3 pillarbox expected.
-   - Title screen and menus: 4:3 pillarbox expected.
-   - First level: wide picture, nothing stretched (Eliza and the animals keep
-     their shape), side strips filled.
-   - Pan the camera slowly: watch the left and right edges for scenery or
-     animals appearing late or vanishing early (cull pop-in).
-   - HUD, photo viewfinder, pause menu and the in-game map: where they sit and
-     whether they look right.
-   - A level transition and a loading screen: no flicker between wide and 4:3.
-5. Repeat one level at 21:9.
-
-Screenshots of anything odd, with the level name, are the most useful report.
-
-## Likely follow-ups, depending on what the run shows
-
-- **Edges empty or pop-in:** find the game's own cull sites in Ghidra (main
-  EXE and the level overlays) and list them under `[widescreen.cull]`
-  (`slti_sites`, `bltz_sites`, `[[widescreen.cull.sxy]]`, `keep` and so on).
-  Pre-projection object culls (world-space distance tests against a 4:3
-  window) need `[[widescreen.cull.keep]]` or `cull.scale`/`angle` sites.
-- **Wide/4:3 flicker:** register a world-scene predicate from the plugin
-  (`psx_mod_set_world_scene_predicate`) keyed off the game's own state byte
-  instead of GTE activity.
-- **Sky or backdrop gaps at the edges:** the backdrop options in psxrecomp
-  `docs/WIDESCREEN.md` (`nw_backdrop`, `nw_phase_backdrop`, background tags).
-- **HUD:** pin corner HUD to the wide corners.
-- **Live switching** from the F10 menu (an option-changed callback) once the
-  aspect switch is proven safe mid-session.
+- Check other levels first. If a scene draws its world in 3D instead of over a
+  painted backdrop (`backdrop.rects 0` and `ovh_prims` above 0 in
+  `gpu_state`), that scene could reveal. Read it with a quick or debug build
+  and `PSX_DEBUG_SERVER=1`. Release builds compile the TCP server out.
+- The framework's GL backdrop stretch (`ws_backdrop_stretch`) is the route if
+  a stretched background with correctly shaped 3D characters is ever wanted.
+- Measure the 9x / 4K slowdown before shipping anything wide.

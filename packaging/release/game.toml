@@ -54,20 +54,6 @@ overlay_cache = true
 renderer = "opengl"
 aspect_ratio = "4:3"
 
-# Widescreen (the Widescreen mod in the launcher, off by default). Everything
-# here is inert at 4:3: the mod picks 16:9 or 21:9 at session start and the
-# framework's native-wide path does the rest. See docs/research/widescreen.md.
-[widescreen]
-# Native-wide only while the GTE is projecting 3D; menus, the map, loading
-# screens and other 2D frames fall back to a 4:3 pillarbox. FMV is always 4:3.
-gte_game_mode = true
-
-[widescreen.cull]
-# Recompiler finds the GTE screen-extent rejects (sltiu x,0x140 paired with
-# sltiu y,0xE0) and widens them by the live margin, so the revealed edges
-# draw. Changing this needs a regen.
-auto_screen_x = true
-
 [controller]
 default_mode = "digital"
 
