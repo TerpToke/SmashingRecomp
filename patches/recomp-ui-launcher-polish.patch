@@ -501,10 +501,10 @@ index f244f95..2a02642 100644
      } else if (has_map) {
          const float chips_h = px(56.0f), caption_h = px(30.0f), gaps = px(14.0f) + px(10.0f);
 diff --git a/src/common/launcher_platform.h b/src/common/launcher_platform.h
-index ade7f65..8d1eab6 100644
+index ade7f65..aba87af 100644
 --- a/src/common/launcher_platform.h
 +++ b/src/common/launcher_platform.h
-@@ -99,6 +99,24 @@ void launcher_platform_close(LauncherPlatform* p);
+@@ -99,6 +99,26 @@ void launcher_platform_close(LauncherPlatform* p);
  // window/GL context and leaves SDL initialized for the host. Default is true
  // (standalone launcher harnesses expect a full teardown).
  void launcher_platform_set_quit_sdl(bool quit_sdl);
@@ -515,6 +515,8 @@ index ade7f65..8d1eab6 100644
 +// like a title bar), which rectangles inside that band are its own buttons,
 +// and asks for minimize / maximize / close through the calls below. The window
 +// edges keep resizing. Returns false where unsupported (the system bar stays).
++// On a host's borrowed window (the game's own) the frame comes back when the
++// launcher closes, so the game itself keeps the window it always had.
 +bool launcher_platform_set_frameless(LauncherPlatform* p, bool on);
 +bool launcher_platform_frameless(const LauncherPlatform* p);
 +// Logical units from the window's top: the band that drags the window.
@@ -556,10 +558,22 @@ index b6a1e54..adb1e4b 100644
 +    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
 +}
 diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
-index 0136e8c..84bce45 100644
+index 0136e8c..85daffa 100644
 --- a/src/common/launcher_platform_sdl3.c
 +++ b/src/common/launcher_platform_sdl3.c
-@@ -345,3 +345,82 @@ void launcher_platform_close(LauncherPlatform* p) {
+@@ -325,8 +325,11 @@ void launcher_platform_present(LauncherPlatform* p) {
+     if (p && p->window) SDL_GL_SwapWindow(p->window);
+ }
+ 
++static void frameless_release(LauncherPlatform* p);
++
+ void launcher_platform_close(LauncherPlatform* p) {
+     if (!p) return;
++    frameless_release(p);
+     if (p->borrowed_window) {
+         if (p->previous_gl)
+             SDL_GL_MakeCurrent(p->previous_gl_window, p->previous_gl);
+@@ -345,3 +348,99 @@ void launcher_platform_close(LauncherPlatform* p) {
       * window — see docs/HOST_NETPLAY.md. */
      release_sdl();
  }
@@ -570,6 +584,7 @@ index 0136e8c..84bce45 100644
 +#define LNG_NO_DRAG_MAX 32
 +static struct {
 +    bool on;
++    bool was_bordered;                // a borrowed (host) window's frame, put back on close
 +    float band;                       // logical units
 +    int count;
 +    float r[LNG_NO_DRAG_MAX][4];      // x0 y0 x1 y1, logical units
@@ -601,15 +616,31 @@ index 0136e8c..84bce45 100644
 +    return SDL_HITTEST_DRAGGABLE;
 +}
 +
++/* A borrowed window is the game's own: it gets its frame and normal hit
++ * testing back when the launcher closes, so the game plays in the window the
++ * player is used to. */
++static void frameless_release(LauncherPlatform* p) {
++    if (!s_frame.on || !p || !p->window) return;
++    SDL_SetWindowHitTest(p->window, NULL, NULL);
++    if (s_frame.was_bordered) SDL_SetWindowBordered(p->window, true);
++    s_frame.on = false;
++    s_frame.count = 0;
++    s_frame.band = 0.0f;
++}
++
 +bool launcher_platform_set_frameless(LauncherPlatform* p, bool on) {
-+    if (!p || !p->window || p->borrowed_window) return false;
-+    if (!SDL_SetWindowBordered(p->window, !on)) return false;
-+    if (on && !SDL_SetWindowHitTest(p->window, frameless_hit, p)) {
-+        SDL_SetWindowBordered(p->window, true);
++    if (!p || !p->window) return false;
++    if (!on) { frameless_release(p); return true; }
++    if (s_frame.on) return true;
++    const SDL_WindowFlags flags = SDL_GetWindowFlags(p->window);
++    if (flags & SDL_WINDOW_FULLSCREEN) return false;   // nothing to remove
++    s_frame.was_bordered = !(flags & SDL_WINDOW_BORDERLESS);
++    if (!SDL_SetWindowBordered(p->window, false)) return false;
++    if (!SDL_SetWindowHitTest(p->window, frameless_hit, p)) {
++        SDL_SetWindowBordered(p->window, s_frame.was_bordered);
 +        return false;
 +    }
-+    if (!on) SDL_SetWindowHitTest(p->window, NULL, NULL);
-+    s_frame.on = on;
++    s_frame.on = true;
 +    s_frame.band = 0.0f;
 +    s_frame.count = 0;
 +    return true;
