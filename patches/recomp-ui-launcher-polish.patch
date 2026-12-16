@@ -558,7 +558,7 @@ index b6a1e54..adb1e4b 100644
 +    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
 +}
 diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
-index 0136e8c..85daffa 100644
+index 0136e8c..6fd975d 100644
 --- a/src/common/launcher_platform_sdl3.c
 +++ b/src/common/launcher_platform_sdl3.c
 @@ -325,8 +325,11 @@ void launcher_platform_present(LauncherPlatform* p) {
@@ -573,7 +573,7 @@ index 0136e8c..85daffa 100644
      if (p->borrowed_window) {
          if (p->previous_gl)
              SDL_GL_MakeCurrent(p->previous_gl_window, p->previous_gl);
-@@ -345,3 +348,99 @@ void launcher_platform_close(LauncherPlatform* p) {
+@@ -345,3 +348,111 @@ void launcher_platform_close(LauncherPlatform* p) {
       * window — see docs/HOST_NETPLAY.md. */
      release_sdl();
  }
@@ -619,10 +619,22 @@ index 0136e8c..85daffa 100644
 +/* A borrowed window is the game's own: it gets its frame and normal hit
 + * testing back when the launcher closes, so the game plays in the window the
 + * player is used to. */
++/* Windows keeps a maximized window's geometry from when it was maximized, so
++ * adding or dropping the frame while maximized leaves the client area shifted
++ * (the header slid under the top of the screen). Restore, change the frame,
++ * then maximize again so the system lays the window out afresh. */
++static bool set_bordered_keeping_max(SDL_Window* w, bool bordered) {
++    const bool maxed = (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
++    if (maxed) { SDL_RestoreWindow(w); SDL_SyncWindow(w); }
++    const bool ok = SDL_SetWindowBordered(w, bordered);
++    if (maxed) { SDL_MaximizeWindow(w); SDL_SyncWindow(w); }
++    return ok;
++}
++
 +static void frameless_release(LauncherPlatform* p) {
 +    if (!s_frame.on || !p || !p->window) return;
 +    SDL_SetWindowHitTest(p->window, NULL, NULL);
-+    if (s_frame.was_bordered) SDL_SetWindowBordered(p->window, true);
++    if (s_frame.was_bordered) set_bordered_keeping_max(p->window, true);
 +    s_frame.on = false;
 +    s_frame.count = 0;
 +    s_frame.band = 0.0f;
@@ -635,9 +647,9 @@ index 0136e8c..85daffa 100644
 +    const SDL_WindowFlags flags = SDL_GetWindowFlags(p->window);
 +    if (flags & SDL_WINDOW_FULLSCREEN) return false;   // nothing to remove
 +    s_frame.was_bordered = !(flags & SDL_WINDOW_BORDERLESS);
-+    if (!SDL_SetWindowBordered(p->window, false)) return false;
++    if (!set_bordered_keeping_max(p->window, false)) return false;
 +    if (!SDL_SetWindowHitTest(p->window, frameless_hit, p)) {
-+        SDL_SetWindowBordered(p->window, s_frame.was_bordered);
++        set_bordered_keeping_max(p->window, s_frame.was_bordered);
 +        return false;
 +    }
 +    s_frame.on = true;
