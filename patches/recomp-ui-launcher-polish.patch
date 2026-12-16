@@ -108,7 +108,7 @@ index da36787..de83cc8 100644
      ImGui::CreateContext();
      s_mod_binding_capture = {};
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f244f95..2a02642 100644
+index f244f95..91e72a0 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -70,16 +70,17 @@ static void shell_add_fonts(float density) {
@@ -313,7 +313,7 @@ index f244f95..2a02642 100644
  // ---- page titles ------------------------------------------------------------
  // The handwritten kicker over a big title, for every tab but Play.
  void shell_page_title(const LauncherTheme& th, const char* kicker, const char* title) {
-@@ -1349,6 +1434,88 @@ void shell_draw_cover_frame(ImDrawList* dl, const LauncherTheme& th, ImVec2 fa,
+@@ -1349,6 +1434,89 @@ void shell_draw_cover_frame(ImDrawList* dl, const LauncherTheme& th, ImVec2 fa,
      shell_corners(dl, th, fa, fb);
  }
  
@@ -345,6 +345,8 @@ index f244f95..2a02642 100644
 +        ImGui::TextUnformatted(t);
 +        ImGui::PopStyleColor();
 +    };
++    // Turned off: say nothing more, unless a download is under way or ready.
++    if (!on && st.state != LAUNCHER_UPDATE_DOWNLOADING && st.state != LAUNCHER_UPDATE_READY) return;
 +    switch (st.state) {
 +    case LAUNCHER_UPDATE_IDLE:
 +        if (on) muted(ui_text("Looking for updates..."));
@@ -389,10 +391,9 @@ index f244f95..2a02642 100644
 +        ImGui::TextUnformatted(st.error[0] ? st.error : ui_text("The update didn't work."));
 +        ImGui::PopStyleColor();
 +        ImGui::SameLine(0, px(12.0f));
-+        if (ImGui::SmallButton(ui_text("Try again"))) {
-+            if (st.latest[0]) launcher_update_download();
-+            else launcher_update_check();
-+        }
++        // Back to the start: a fresh check, then Update again. (Retrying the
++        // download directly did nothing when the check itself had failed.)
++        if (ImGui::SmallButton(ui_text("Try again"))) launcher_update_check();
 +        break;
 +    }
 +    // Keep polling while a worker thread may change the line.
@@ -402,7 +403,7 @@ index f244f95..2a02642 100644
  void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      shell_load_art();
      shell_cards_poll(m);
-@@ -1360,8 +1527,15 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1360,8 +1528,15 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      const SystemProfile* prof = (const SystemProfile*)m->profile;
      const ShellSave& save = g_shell_cards.save;
      ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -420,7 +421,7 @@ index f244f95..2a02642 100644
      const float gap = px(44.0f);
      const float left_w = std::min(px(470.0f), avail.x * 0.36f);
      const float right_x = o.x + left_w + gap, right_w = o.x + avail.x - right_x;
-@@ -1385,10 +1559,23 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1385,10 +1560,23 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      else snprintf(kicker, sizeof kicker, "%s", ui_text("Ready when you are"));
      const std::string progress = has_map && save.found ? shell_progress_line(map) : std::string();
      const char* head = s->headline[0] ? s->headline : (m->game_name ? m->game_name : "");
@@ -446,7 +447,7 @@ index f244f95..2a02642 100644
          };
          if (show_logo) {
              const float lw = std::min(left_w, px(360.0f)), lh = px(150.0f);
-@@ -1403,7 +1590,7 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1403,7 +1591,7 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
              while (line < end && *line == ' ') ++line;
              const char* trim = end;
              while (trim > line && trim[-1] == ' ') --trim;
@@ -455,7 +456,7 @@ index f244f95..2a02642 100644
              line = bar ? bar + 1 : nullptr;
          }
          y += px(10.0f);
-@@ -1417,12 +1604,12 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1417,12 +1605,12 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
              rui_play_cta(m, ImVec2(std::min(px(340.0f), left_w), play_h), true);
          }
          y += play_h + px(18.0f);
@@ -470,7 +471,7 @@ index f244f95..2a02642 100644
      // PLAY was pressed: the launch is queued, and nothing after it may call
      // into the model, the mods or the card service this frame (draw_ui's rule
      // for the footer PLAY, which used to draw after everything else).
-@@ -1445,16 +1632,26 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1445,16 +1633,26 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
          }
      }
  
@@ -515,10 +516,10 @@ index 2daaf11..ded5d29 100644
      const bool opened = borrowed_window
          ? launcher_platform_open_on_window(&plat, borrowed_window)
 diff --git a/src/common/launcher_platform.h b/src/common/launcher_platform.h
-index ade7f65..fe4fba2 100644
+index ade7f65..35ce56d 100644
 --- a/src/common/launcher_platform.h
 +++ b/src/common/launcher_platform.h
-@@ -99,6 +99,30 @@ void launcher_platform_close(LauncherPlatform* p);
+@@ -99,6 +99,31 @@ void launcher_platform_close(LauncherPlatform* p);
  // window/GL context and leaves SDL initialized for the host. Default is true
  // (standalone launcher harnesses expect a full teardown).
  void launcher_platform_set_quit_sdl(bool quit_sdl);
@@ -535,6 +536,7 @@ index ade7f65..fe4fba2 100644
 +// Ask for the NEXT launcher_platform_open window to be created frameless.
 +// Changing the frame of a window that is already shown (worst: maximized)
 +// leaves Windows' layout stale; a window born without one never has to change.
++// The request is used up by that one window.
 +void launcher_platform_request_frameless(bool on);
 +bool launcher_platform_frameless(const LauncherPlatform* p);
 +// Logical units from the window's top: the band that drags the window.
@@ -578,7 +580,7 @@ index b6a1e54..92eced8 100644
 +    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
 +}
 diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
-index 0136e8c..29769ac 100644
+index 0136e8c..13edf6f 100644
 --- a/src/common/launcher_platform_sdl3.c
 +++ b/src/common/launcher_platform_sdl3.c
 @@ -11,6 +11,8 @@ static bool s_quit_sdl = true;
@@ -590,15 +592,18 @@ index 0136e8c..29769ac 100644
  
  static void release_sdl(void) {
      if (s_quit_sdl) SDL_Quit();
-@@ -224,6 +226,7 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+@@ -224,6 +226,10 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
      /* Automated launcher checks (LNG_SCRIPT + LNG_TEST_HIDDEN, as on SDL2)
       * must not steal the user's desktop/focus. */
      if (s_hidden_window || (getenv("LNG_SCRIPT") && getenv("LNG_TEST_HIDDEN"))) flags |= SDL_WINDOW_HIDDEN;
++    // One window per request: a later window (the loading window, say) must
++    // not inherit a frameless request it can't draw a title strip for.
 +    if (s_want_frameless) flags |= SDL_WINDOW_BORDERLESS;   // see launcher_platform_request_frameless
++    s_want_frameless = false;
  
      int win_w = logical_w;
      int win_h = logical_h;
-@@ -325,8 +328,11 @@ void launcher_platform_present(LauncherPlatform* p) {
+@@ -325,8 +331,11 @@ void launcher_platform_present(LauncherPlatform* p) {
      if (p && p->window) SDL_GL_SwapWindow(p->window);
  }
  
@@ -610,7 +615,7 @@ index 0136e8c..29769ac 100644
      if (p->borrowed_window) {
          if (p->previous_gl)
              SDL_GL_MakeCurrent(p->previous_gl_window, p->previous_gl);
-@@ -345,3 +351,116 @@ void launcher_platform_close(LauncherPlatform* p) {
+@@ -345,3 +354,116 @@ void launcher_platform_close(LauncherPlatform* p) {
       * window — see docs/HOST_NETPLAY.md. */
      release_sdl();
  }
@@ -861,10 +866,10 @@ index bd63a6a..3418244 100644
  // save. Each stop is a place on the map image with the save bits that mark
 diff --git a/src/common/launcher_update.c b/src/common/launcher_update.c
 new file mode 100644
-index 0000000..d14ae9a
+index 0000000..a661383
 --- /dev/null
 +++ b/src/common/launcher_update.c
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,697 @@
 +// launcher_update.c - see launcher_update.h.
 +#include "launcher_update.h"
 +
@@ -1069,6 +1074,13 @@ index 0000000..d14ae9a
 +            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
 +            wchar_t sub[MAX_PATH];
 +            path_join(sub, MAX_PATH, dir, fd.cFileName);
++            // A link (junction or symlink) is removed itself, never followed:
++            // its target is outside the staging folder.
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
++                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(sub);
++                else DeleteFileW(sub);
++                continue;
++            }
 +            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) delete_tree(sub);
 +            else { SetFileAttributesW(sub, FILE_ATTRIBUTE_NORMAL); DeleteFileW(sub); }
 +        } while (FindNextFileW(h, &fd));
@@ -1488,6 +1500,7 @@ index 0000000..d14ae9a
 +    do {
 +        if (a->failed) break;
 +        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
++        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;   // a release never ships links
 +        wchar_t r[MAX_PATH];
 +        if (rel[0]) path_join(r, MAX_PATH, rel, fd.cFileName); else wcscpy(r, fd.cFileName);
 +        wchar_t src[MAX_PATH], dst[MAX_PATH];
