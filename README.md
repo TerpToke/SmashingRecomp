@@ -77,6 +77,12 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 4. Select your disc. The launcher checks it before anything starts.
 5. Press **Play**.
 
+To stay current, turn on **Check for updates when the launcher opens** under
+PLAY. When a new version is out, press **Update**: the download is checked
+against its `.sha256` and swapped in when you restart, and your saves and
+settings stay where they are. If you installed through DecompBuddy, you can
+leave this off and update from DecompBuddy.
+
 ## Features
 
 **Picture**
@@ -96,6 +102,7 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 - Optional Discord status showing that you are playing Smashing (off until you
   turn it on in the in-game menu: **F10 → Smashing → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
+- Optional updates from the launcher, checked against each release's checksum
 
 **Feel**
 - A living background behind the launcher and the in-game menu: light through
