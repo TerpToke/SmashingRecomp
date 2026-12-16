@@ -21,7 +21,7 @@ index e90acf3..fa1eef5 100644
          # OpenGL::GL is absent on GLVND hosts without legacy libGL/glx.h
          # (Steam Deck) even though the package is found — see cmake/recomp_gl.cmake.
 diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
-index da36787..a67380c 100644
+index da36787..06aada9 100644
 --- a/src/common/backends/imgui/launcher_imgui.cpp
 +++ b/src/common/backends/imgui/launcher_imgui.cpp
 @@ -17,6 +17,7 @@
@@ -32,7 +32,20 @@ index da36787..a67380c 100644
  #include "launcher_gl.h"
  #include "launcher_input.h"
  #include "launcher_netplay_delay.h"
-@@ -17968,6 +17969,8 @@ static void draw_provider_job_progress(const LauncherTheme& th, const char* titl
+@@ -16570,9 +16571,10 @@ void rui_play_cta(LauncherModel* m, ImVec2 size, bool shaped) {
+ // running cursor) so it is pixel-identical on every view and the CTA's glow
+ // always has clearance below the divider — Settings has less body content, and
+ // a cursor-relative footer let the glow ride up into the rule.
+-void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
++// `width` > 0 narrows the band (the shell's centred page column).
++void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h, float width = 0.0f) {
+     const ImVec2 origin = ImGui::GetCursorScreenPos();
+-    const float  fullw  = ImGui::GetContentRegionAvail().x;
++    const float  fullw  = width > 0.0f ? width : ImGui::GetContentRegionAvail().x;
+     const float  play_w = px(210), play_h = px(46);
+ 
+     // divider at the very top of the band
+@@ -17968,6 +17970,8 @@ static void draw_provider_job_progress(const LauncherTheme& th, const char* titl
      ImGui::PopStyleColor();
  }
  
@@ -41,7 +54,36 @@ index da36787..a67380c 100644
  #include "launcher_shell.inc"   // the opt-in [shell] layout
  
  void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logical_h) {
-@@ -18817,7 +18820,24 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+@@ -18239,7 +18243,15 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     const float footer_h = shell_play ? 0.0f : px(92.0f);   // divider + clearance + CTA + its glow
+     float body_h = ImGui::GetContentRegionAvail().y - footer_h;
+     if (body_h < px(80.0f)) body_h = px(80.0f);
+-    begin_container("body", ImVec2(0, body_h));
++    // The shell keeps every page in the same centred column as Play, so the
++    // tabs line up with each other on a wide window instead of hugging the
++    // left edge. (Play centres itself, inside the full-width body.)
++    const float page_full_w = ImGui::GetContentRegionAvail().x;
++    const float page_w = shell_on() ? shell_page_width(page_full_w) : page_full_w;
++    const float page_inset = (page_full_w - page_w) * 0.5f;
++    const float page_x = ImGui::GetCursorPosX();
++    if (!shell_play && page_inset > 0.0f) ImGui::SetCursorPosX(page_x + page_inset);
++    begin_container("body", ImVec2(shell_play || page_inset <= 0.0f ? 0.0f : page_w, body_h));
+     // A new view eases in, a short fade and rise, rather than cutting.
+     const float view_in = ui_motion::ease_out(
+         ui_motion::intro(ImGui::GetID("##view-intro"),
+@@ -18265,7 +18277,10 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     reveal_disc_note_in_body();
+     end_container();
+ 
+-    if (!shell_play) draw_footer(m, th, footer_h);
++    if (!shell_play) {
++        if (page_inset > 0.0f) ImGui::SetCursorPosX(page_x + page_inset);
++        draw_footer(m, th, footer_h, page_inset > 0.0f ? page_w : 0.0f);
++    }
+     launcher_sound_cues();
+     draw_focus_ring(th);
+     draw_launch_fx(m, th, vp->Pos, vp->Size);
+@@ -18817,7 +18832,24 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
          }
          ~CommitBinding() { s_launch_commit = nullptr; s_save_import = nullptr; }
      } commit_binding(launch_commit, save_import);
@@ -67,7 +109,7 @@ index da36787..a67380c 100644
      ImGui::CreateContext();
      s_mod_binding_capture = {};
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f244f95..049d03d 100644
+index f244f95..2a02642 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -70,16 +70,17 @@ static void shell_add_fonts(float density) {
@@ -256,7 +298,7 @@ index f244f95..049d03d 100644
      ImGui::SetCursorScreenPos(o);
      ImGui::Dummy(ImVec2(w, h));
      // A hairline under it, brightest where the brand sits.
-@@ -352,7 +432,7 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+@@ -352,9 +432,14 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
      dl->AddRectFilledMultiColor(u, ImVec2(u.x + w, u.y + px(1.0f)),
                                  imcol(th.accent2, 0.55f), imcol(th.border, 0.4f),
                                  imcol(th.border, 0.4f), imcol(th.accent2, 0.55f));
@@ -264,8 +306,15 @@ index f244f95..049d03d 100644
 +    ImGui::Dummy(ImVec2(0, px(frameless ? 14.0f : 18.0f)));
  }
  
++// ---- page column ------------------------------------------------------------
++// Every tab sits in one centred column, at most this wide, so the pages line
++// up with each other on a wide window.
++float shell_page_width(float avail) { return std::min(avail, px(1560.0f)); }
++
  // ---- page titles ------------------------------------------------------------
-@@ -1349,6 +1429,88 @@ void shell_draw_cover_frame(ImDrawList* dl, const LauncherTheme& th, ImVec2 fa,
+ // The handwritten kicker over a big title, for every tab but Play.
+ void shell_page_title(const LauncherTheme& th, const char* kicker, const char* title) {
+@@ -1349,6 +1434,88 @@ void shell_draw_cover_frame(ImDrawList* dl, const LauncherTheme& th, ImVec2 fa,
      shell_corners(dl, th, fa, fb);
  }
  
@@ -354,7 +403,7 @@ index f244f95..049d03d 100644
  void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      shell_load_art();
      shell_cards_poll(m);
-@@ -1360,8 +1522,15 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1360,8 +1527,15 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      const SystemProfile* prof = (const SystemProfile*)m->profile;
      const ShellSave& save = g_shell_cards.save;
      ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -364,7 +413,7 @@ index f244f95..049d03d 100644
 +    // than pinning PLAY to the left edge and the map or disc to the right.
 +    ImVec2 o = ImGui::GetCursorScreenPos();
 +    ImVec2 avail = ImGui::GetContentRegionAvail();
-+    const float page_max = px(1560.0f);
++    const float page_max = shell_page_width(avail.x);
 +    if (avail.x > page_max) {
 +        o.x += (avail.x - page_max) * 0.5f;
 +        avail.x = page_max;
@@ -372,7 +421,7 @@ index f244f95..049d03d 100644
      const float gap = px(44.0f);
      const float left_w = std::min(px(470.0f), avail.x * 0.36f);
      const float right_x = o.x + left_w + gap, right_w = o.x + avail.x - right_x;
-@@ -1385,10 +1554,23 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1385,10 +1559,23 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
      else snprintf(kicker, sizeof kicker, "%s", ui_text("Ready when you are"));
      const std::string progress = has_map && save.found ? shell_progress_line(map) : std::string();
      const char* head = s->headline[0] ? s->headline : (m->game_name ? m->game_name : "");
@@ -398,7 +447,7 @@ index f244f95..049d03d 100644
          };
          if (show_logo) {
              const float lw = std::min(left_w, px(360.0f)), lh = px(150.0f);
-@@ -1403,7 +1585,7 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1403,7 +1590,7 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
              while (line < end && *line == ' ') ++line;
              const char* trim = end;
              while (trim > line && trim[-1] == ' ') --trim;
@@ -407,7 +456,7 @@ index f244f95..049d03d 100644
              line = bar ? bar + 1 : nullptr;
          }
          y += px(10.0f);
-@@ -1417,12 +1599,12 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1417,12 +1604,12 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
              rui_play_cta(m, ImVec2(std::min(px(340.0f), left_w), play_h), true);
          }
          y += play_h + px(18.0f);
@@ -422,7 +471,7 @@ index f244f95..049d03d 100644
      // PLAY was pressed: the launch is queued, and nothing after it may call
      // into the model, the mods or the card service this frame (draw_ui's rule
      // for the footer PLAY, which used to draw after everything else).
-@@ -1445,16 +1627,26 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+@@ -1445,16 +1632,26 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
          }
      }
  
