@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 14 December 2026*
+*Last updated: 16 December 2026*
 
 This document describes the planned direction of Smashing. It is a statement of
 intent, not a schedule; priorities may change.
@@ -14,6 +14,7 @@ intent, not a schedule; priorities may change.
 | **Next** | In progress or scheduled for the coming milestone |
 | **Planned** | Supported by the current framework; not yet scheduled |
 | **Research** | Feasibility not yet established |
+| **Shelved** | Tried and set aside; the linked note says why |
 
 ## Principles
 
@@ -59,12 +60,42 @@ intent, not a schedule; priorities may change.
 | Synthesized sound palette for the launcher and menu | Done | `theme_game.ini` `[sound]` |
 | Transition from PLAY into the game | Done | |
 | Gliding focus ring for controller and keyboard | Done | |
-| README screenshots and support link | Next | Gameplay screenshots added; launcher screenshot and support link remain |
+| README screenshots and support link | Next | Gameplay screenshots added; a launcher screenshot and the support link remain |
 | Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
 | `CHANGELOG.md` and release notes | Done | |
 | First public GitHub release | Done | v0.2.0 |
-| Expedition launcher with a progress map read from the game save | Built | `theme_game.ini` `[shell]` and `[map]`; ships in v0.3.0 |
 | QuiverLauncher catalog listing | Next | No public submission form; request through the Quiver Discord. Art ready in `art/quiver/` |
+
+### v0.3 — The expedition launcher
+
+**0.3.0** (released 15 December 2026) gave the launcher a home of its own: the
+jungle behind the page, and a map that remembers where you've been.
+
+| Item | Status | Notes |
+|---|---|---|
+| Expedition launcher: jungle scene, brand and tabs across the top, big PLAY button, memory-card saves on the Play page | Done | `theme_game.ini` `[shell]` |
+| Progress map read from the game's own save, chapter by chapter | Done | `theme_game.ini` `[map]`; see [docs/research/save-format.md](docs/research/save-format.md) |
+| The game's "Postcards from the Wild" pinned to the map, read from your own disc at start-up | Done | cue/bin and iso; never shipped with Smashing |
+| Postcards from a `.chd` disc | Planned | Until then, finished countries get a stamp instead |
+| Best preset matches the display's resolution | Done | `theme_game.ini` `best_resolution` |
+| Discord status off on a new install | Done | |
+
+**0.3.1** (16 December 2026) tidies the window and makes 0.3.1 the last
+version you need to download by hand.
+
+| Item | Status | Notes |
+|---|---|---|
+| Opt-in updates from the launcher: checked against the release's `.sha256`, swapped in on restart, saves and settings kept | Built | Off unless turned on; `theme_game.ini` `[update]`. DecompBuddy players can leave it off and update there |
+| Borderless window with one slim title strip (name, tabs, disc status, window buttons) | Built | `theme_game.ini` `[shell]` `frame = borderless` |
+| Every tab in the Play page's centred column; Play page holds its layout at any size | Built | |
+| Ask hybrid-graphics PCs for the dedicated NVIDIA or AMD GPU | Built | Windows' own Graphics setting still wins |
+
+### Next
+
+| Item | Status | Notes |
+|---|---|---|
+| Accept a lone `.bin` as the disc, and say clearly when a `.cue`'s `.bin` is missing | Next | DecompBuddy's setup asks for one game file and moves it into its own folder by default |
+| Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 
 ### v1.0 — Complete port
 
@@ -86,7 +117,7 @@ intent, not a schedule; priorities may change.
 | Item | Status | Notes |
 |---|---|---|
 | Per-level review of PGXP and filtering settings | Planned | |
-| 16:9 widescreen | Planned | Per-level work on culling and HUD placement |
+| 16:9 widescreen | Shelved | Backgrounds are painted at 512 pixels wide and the 3D scenery stops at the same edges, so there is nothing to show in the extra space. See [docs/research/widescreen.md](docs/research/widescreen.md) |
 | HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
 | Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
 | HD cutscene replacement | Research | |
@@ -127,9 +158,9 @@ intent, not a schedule; priorities may change.
 
 | Item | Status | Notes |
 |---|---|---|
-| Dashboard redesign to match the settings layout | Planned | |
+| Dashboard redesign to match the settings layout | Done | The expedition shell, v0.3.0 |
 | "What's new" panel | Planned | |
-| Update check against GitHub Releases | Planned | Opt-in; notifies only, never downloads |
+| Updates from GitHub Releases | Built | Opt-in; downloads only after you press Update, and verifies the checksum first. Ships in v0.3.1 |
 | Screenshot capture and gallery | Planned | |
 | Compact controller-first quick menu | Planned | |
 
