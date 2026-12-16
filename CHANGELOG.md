@@ -16,6 +16,10 @@ All notable changes to Smashing are recorded here. The format follows
 - A borderless launcher window: the header is now one slim title strip, with
   the name, tabs, disc status and minimize, maximize and close all on one
   line. Drag the strip to move the window.
+- On a PC with both integrated and dedicated graphics, Smashing now asks
+  the NVIDIA or AMD driver for the dedicated GPU. Before, it could run on the
+  integrated chip without you knowing. Windows' own Graphics setting still
+  wins if you set one.
 
 ### Changed
 - Controls, Memory Cards and Settings sit in the same centred column as the
