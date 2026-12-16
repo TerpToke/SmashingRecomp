@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.2.0-f2872b" alt="Release: v0.2.0">
+  <img src="https://img.shields.io/badge/release-v0.3.0-f2872b" alt="Release: v0.3.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -27,6 +27,13 @@
   <img src="docs/screenshots/gameplay.png" alt="Gameplay: the tomb" width="49%">
   <img src="docs/screenshots/gameplay2.png" alt="Gameplay: the long grass" width="49%">
 </p>
+
+<!-- Launcher screenshot: uncomment once docs/screenshots/launcher.png exists
+     (1920x1080 window capture of the Play page, no disc path visible).
+<p align="center">
+  <img src="docs/screenshots/launcher.png" alt="The Smashing launcher" width="100%">
+</p>
+-->
 
 ## Overview
 
@@ -86,7 +93,8 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 
 **Extras**
 - Performance overlay (Compact or Full, with a frame-time graph)
-- Optional Discord status showing that you are playing Smashing
+- Optional Discord status showing that you are playing Smashing (off until you
+  turn it on in the in-game menu: **F10 → Smashing → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
 
 **Feel**
@@ -124,7 +132,7 @@ Open an [issue](../../issues) describing what happened and where in the game.
 
 ## Roadmap
 
-Smashing **0.2.0** is the first public release. Next:
+Smashing **0.3.0** is out, with a new launcher and a progress map read from your save. Next:
 
 - **Quality:** widescreen, HD texture packs, better cutscene presentation
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
@@ -162,8 +170,10 @@ any recomp-ui title can theme. Each change is also kept as a patch in
 
 ## Support
 
-Smashing is free, and every version will remain free to download and play. If
-you would like to support its development: **[SUPPORT LINK](SUPPORT_URL)**.
+Smashing is free, and every version will remain free to download and play.
+<!-- Add the support link here, then delete this comment:
+If you would like to support its development: **[Support Smashing](https://...)**.
+-->
 Support does not unlock any features or content.
 
 ## Credits

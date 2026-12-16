@@ -1,0 +1,13 @@
+Smashing launcher scene (assets/img/scene.jpg)
+
+The painted jungle behind this port's launcher: tree trunks, vines, ferns,
+light through the canopy and fireflies. It was generated for the Smashing
+project by the project's author with Google's Nano Banana 3 image model,
+then cropped and resized for the launcher.
+
+It contains no characters, logos, artwork or other assets from the original
+game or any other work: only an empty jungle.
+
+It is provided only to decorate this port's launcher. No licence is granted
+for any other use. It is not affiliated with or endorsed by the owners of
+The Wild Thornberrys.

@@ -52,7 +52,7 @@ intent, not a schedule; priorities may change.
 | Item | Status | Notes |
 |---|---|---|
 | Live verification of Discord status | Next | Requires art upload to the Discord application |
-| Review of first-run defaults | Next | |
+| Review of first-run defaults | Built | Discord status now opt-in; other defaults confirmed (4× resolution, overlay off, Playable Replays off) |
 | Launcher and menu motion: eased hovers, sliding selections, page fades, smooth scrolling | Done | |
 | In-game menu rework: launcher font, header, rows, steppers, footer key caps | Done | |
 | Living background, themed per title and following the local time of day | Done | `theme_game.ini` `[ambient]` |
@@ -63,7 +63,8 @@ intent, not a schedule; priorities may change.
 | Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
 | `CHANGELOG.md` and release notes | Done | |
 | First public GitHub release | Done | v0.2.0 |
-| QuiverLauncher catalog listing | Planned | Submission process to be confirmed |
+| Expedition launcher with a progress map read from the game save | Built | `theme_game.ini` `[shell]` and `[map]`; ships in v0.3.0 |
+| QuiverLauncher catalog listing | Next | No public submission form; request through the Quiver Discord. Art ready in `art/quiver/` |
 
 ### v1.0 — Complete port
 

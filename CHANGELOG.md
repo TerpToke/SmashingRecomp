@@ -6,6 +6,37 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- A new launcher look, the "expedition" shell: the jungle scene behind the
+  page, the Smashing! brand and tabs across the top (Play, Controls, Memory
+  Cards, Mods, Settings), and a Play page with a big PLAY button and the saves
+  on your memory cards.
+- A progress map on the Play page, read from the game's own save on your
+  memory card: each country shows how many of its chapters you've finished,
+  and completed countries are stamped.
+- The game's own "Postcards from the Wild" on the map: each finished
+  chapter's postcard is pinned to its country. They're read from your own
+  disc when the launcher starts (cue/bin or iso; not CHD yet) and are never
+  shipped with Smashing.
+- New launcher art (scene, map, logo, icon, memory card and controller
+  pictures) and the Lilita One and Caveat fonts, with their notices.
+
+### Changed
+- Discord status is off on a new install. Turn it on in the in-game menu
+  (F10 → Smashing → Discord status). An existing `smashing.ini` keeps the
+  value it already holds.
+
+### Fixed
+- The Best picture preset now sets the internal resolution to match your
+  display, and its button stays lit if you pick 4K yourself. Before, Best set
+  4x and choosing a higher resolution made it show as Custom.
+- The map's corner brackets are no longer cut off on the right.
+- A country clicked on the map no longer stays highlighted after you move to
+  another one.
+- The README's support section no longer shows a placeholder link.
+
 ## [0.2.0] - 2026-12-14
 
 The first public release.

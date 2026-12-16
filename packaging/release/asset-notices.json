@@ -1,17 +1,27 @@
 {
-  "0567daf334a1babcdd5340a900bef526f76e3a276515574a03a709d43731bdb4": {
-    "component": "Smashing logo (launcher brand mark)",
-    "upstream": "Smashing project: art/smashing_bubble_master.png",
+  "73de51895ff03a02832efcb6d0bb7f7a5d9028f079f3d1a002987e23abaf5f31": {
+    "component": "Smashing logo (launcher mark)",
+    "upstream": "Smashing project: art/wordmark_master.png, art/quiver/smashing_logo_transparent.png",
     "notices": [
       {
         "file": "notices/SMASHING-LOGO-NOTICE.txt",
-        "sha256": "24fe7d863e35945bb92336e23a6a05782a3c87ec970d55267af3eadab932ef1e"
+        "sha256": "8a47d40555af3c83b75879b2ac7a7f30a0b2d5302e868e567b2b49f82ee5ab97"
       }
     ]
   },
-  "326f239a86ad346a311d85155bf2e668731ec386f258e0edaaafb541605d4a8a": {
+  "a299c5a1e0bff9021ac82d6c53af2b95d9e5cb35f5471378db4888e540c8d602": {
+    "component": "Smashing logo (launcher mark)",
+    "upstream": "Smashing project: art/wordmark_master.png, art/quiver/smashing_logo_transparent.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-LOGO-NOTICE.txt",
+        "sha256": "8a47d40555af3c83b75879b2ac7a7f30a0b2d5302e868e567b2b49f82ee5ab97"
+      }
+    ]
+  },
+  "9af9e965f742a59a7815e2674dc4dede44b53378abe2c5a8f1d45aa78e047764": {
     "component": "Smashing cover art (launcher box art)",
-    "upstream": "Smashing project: art/smashing_cover_master.jpg",
+    "upstream": "Smashing project: art/icon_master_1024.png",
     "notices": [
       {
         "file": "notices/SMASHING-COVER-NOTICE.txt",
@@ -19,13 +29,103 @@
       }
     ]
   },
-  "011af43069e8cdf54dc7462d9ef0fb0d53b6fe71c571017226e2b4da571fec69": {
-    "component": "Smashing app icon (window and taskbar)",
-    "upstream": "Smashing project: art/smashing_cover_master.jpg",
+  "a9aa8e626f9b9f74b756ae036539ced6ce8f741ed3b4eb9b452827c672f9189d": {
+    "component": "Smashing app icon (window, taskbar and launcher)",
+    "upstream": "Smashing project: art/icon_master_1024.png",
     "notices": [
       {
         "file": "notices/SMASHING-ICON-NOTICE.txt",
-        "sha256": "5c6a224aa60dd2068a05c338649186fd4383128f2700ddf66968df3cbf0bc53c"
+        "sha256": "60e66e685bc3f6968748004227c8bcc647b3f56bd655e93b548549fe91736f29"
+      }
+    ]
+  },
+  "cea66b0a350bc20daa0e5559e18f4a7dce63846cd5e04cca9afb7ebe8637c03a": {
+    "component": "Smashing app icon (window, taskbar and launcher)",
+    "upstream": "Smashing project: art/icon_master_1024.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-ICON-NOTICE.txt",
+        "sha256": "60e66e685bc3f6968748004227c8bcc647b3f56bd655e93b548549fe91736f29"
+      }
+    ]
+  },
+  "75143ae290d24b5f16119913c6511c04a71b1147ef5da2af3c15a7dd92c449ec": {
+    "component": "Smashing app icon (window, taskbar and launcher)",
+    "upstream": "Smashing project: art/icon_master_1024.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-ICON-NOTICE.txt",
+        "sha256": "60e66e685bc3f6968748004227c8bcc647b3f56bd655e93b548549fe91736f29"
+      }
+    ]
+  },
+  "9d026365453917c51050064a53efaa4735303813822ed7f8cc2c7c5196d12e30": {
+    "component": "Smashing launcher scene",
+    "upstream": "Smashing project: art/smashing_background_master.jpg",
+    "notices": [
+      {
+        "file": "notices/SMASHING-SCENE-NOTICE.txt",
+        "sha256": "490f30dc17de3375a69f6da64e5e88282648ddfa8f4cc32e66fbae1b08a87261"
+      }
+    ]
+  },
+  "1171a20e92f7b590eb4d8d7a2d86db27e12474c20b0f011c5f21f07329772369": {
+    "component": "Smashing expedition map",
+    "upstream": "Smashing project: art/map_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-MAP-NOTICE.txt",
+        "sha256": "24a0b2762a7b0f6274c239bb2f800b71619ce166e057eb425addec50b4e61a22"
+      }
+    ]
+  },
+  "178586e9a1920c27898b79dbe476c4d0d63fa667cbd3deaf4a28ab7615a934c9": {
+    "component": "Smashing controller and memory card pictures",
+    "upstream": "Smashing project: art/controller_master.png, art/memcard_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-HARDWARE-ART-NOTICE.txt",
+        "sha256": "6a76967af2625637123e98ab71983f2fee95e0e5ee63b10945aa5790a6afee65"
+      }
+    ]
+  },
+  "1edab66fcb863dea9f7176a933dcfbe9688df0bdc71bd30893ce948e486455c8": {
+    "component": "Smashing controller and memory card pictures",
+    "upstream": "Smashing project: art/controller_master.png, art/memcard_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-HARDWARE-ART-NOTICE.txt",
+        "sha256": "6a76967af2625637123e98ab71983f2fee95e0e5ee63b10945aa5790a6afee65"
+      }
+    ]
+  },
+  "4444c23631884f411aa7f2fee35061b1756a9927940c62d2a5572acf470b3ffa": {
+    "component": "Lilita One (font)",
+    "upstream": "https://fonts.google.com/specimen/Lilita+One",
+    "notices": [
+      {
+        "file": "notices/LILITA-ONE-OFL.txt",
+        "sha256": "4db144ef435b8a987d4ca6774675d206c84b586867a6fffe2aa697e21c1e18d9"
+      }
+    ]
+  },
+  "1f44700f4362468de6f8b4d87fed36ad101d14696272dd1b5eceaa5d64b5baa8": {
+    "component": "Caveat (font)",
+    "upstream": "https://fonts.google.com/specimen/Caveat",
+    "notices": [
+      {
+        "file": "notices/CAVEAT-OFL.txt",
+        "sha256": "106a1fea143a76b93974b82d15ab2cfca509913a667b56eb55c6ff162802b1a8"
+      }
+    ]
+  },
+  "2849e2b28ab6c60e7fe090c759285a5a823acda2abee69c762b419117568752a": {
+    "component": "Caveat (font)",
+    "upstream": "https://fonts.google.com/specimen/Caveat",
+    "notices": [
+      {
+        "file": "notices/CAVEAT-OFL.txt",
+        "sha256": "106a1fea143a76b93974b82d15ab2cfca509913a667b56eb55c6ff162802b1a8"
       }
     ]
   }

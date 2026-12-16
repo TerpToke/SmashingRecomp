@@ -19,7 +19,9 @@
 
 namespace {
 
-std::atomic<int> g_discord{1};
+// Off until the player turns it on (F10 > Smashing): it shows their activity
+// to their Discord friends, so it is opt-in like every outward-facing feature.
+std::atomic<int> g_discord{0};
 std::atomic<int> g_overlay{0};
 std::once_flag g_loaded;
 std::mutex g_save_lock;

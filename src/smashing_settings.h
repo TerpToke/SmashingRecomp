@@ -16,7 +16,7 @@
 #define SMASHING_PRESENCE_LARGE_IMAGE "smashing_logo"
 #define SMASHING_PRESENCE_LARGE_TEXT  "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
 
-int  smashing_discord_enabled(void);        // the player's choice (default on)
+int  smashing_discord_enabled(void);        // the player's choice (default off)
 void smashing_set_discord_enabled(int on);  // saves smashing.ini
 const char *smashing_discord_app_id(void);  // "" when presence is unavailable
 
