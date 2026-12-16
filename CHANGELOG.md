@@ -6,6 +6,20 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Updates from the launcher: turn on "Check for updates when the launcher
+  opens" under PLAY, and when a new version is out, press Update. The
+  download is checked against the release's checksum and swapped in when you
+  restart, and your saves and settings are kept. Off unless you turn it on.
+- A borderless launcher window: the header is the title bar now, with its own
+  minimize, maximize and close buttons. Drag the header to move the window.
+
+### Changed
+- The Play page keeps its layout together on wide and small windows: the disc
+  panel is a card beside PLAY instead of a strip across the top, the title
+  shrinks to fit instead of running under it, and on very wide screens the
+  page stays centred.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
