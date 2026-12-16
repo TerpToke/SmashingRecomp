@@ -16,6 +16,9 @@ All notable changes to Smashing are recorded here. The format follows
   line. Drag the strip to move the window.
 
 ### Changed
+- Controls, Memory Cards and Settings sit in the same centred column as the
+  Play page, so the tabs line up on a wide window instead of hugging the left
+  edge.
 - The Play page keeps its layout together on wide and small windows: the disc
   panel is a card beside PLAY instead of a strip across the top, the title
   shrinks to fit instead of running under it, and on very wide screens the
