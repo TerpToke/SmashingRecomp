@@ -30,6 +30,10 @@ All notable changes to Smashing are recorded here. The format follows
   shrinks to fit instead of running under it, and on very wide screens the
   page stays centred.
 
+### Fixed
+- The postcards on the map now show when your disc is a CHD too. Before, a
+  CHD got stamps instead of the game's own postcards.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
