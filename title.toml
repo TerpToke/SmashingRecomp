@@ -18,6 +18,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_menu.cpp      full in-game menu (F10 / Ctrl+L / Select+L3) + the Smashing page
 #   smashing_settings.cpp  Smashing's own settings (smashing.ini next to the exe)
 #   smashing_presence.cpp  Discord Rich Presence over Discord's local pipe
+#   smashing_widescreen.cpp the Widescreen mod (picks 16:9 or 21:9 at session start)
 hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.

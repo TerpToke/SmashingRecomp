@@ -85,7 +85,7 @@ intent, not a schedule; priorities may change.
 | Item | Status | Notes |
 |---|---|---|
 | Per-level review of PGXP and filtering settings | Planned | |
-| 16:9 widescreen | Planned | Per-level work on culling and HUD placement |
+| 16:9 and 21:9 widescreen | In progress | Experimental mod, off by default; first pass not yet played. Per-level work on culling and HUD placement still to come. See [docs/research/widescreen.md](docs/research/widescreen.md) |
 | HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
 | Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
 | HD cutscene replacement | Research | |
