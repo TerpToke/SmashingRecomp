@@ -14,6 +14,7 @@ intent, not a schedule; priorities may change.
 | **Next** | In progress or scheduled for the coming milestone |
 | **Planned** | Supported by the current framework; not yet scheduled |
 | **Research** | Feasibility not yet established |
+| **Shelved** | Tried and set aside; the linked note says why |
 
 ## Principles
 
@@ -86,7 +87,7 @@ intent, not a schedule; priorities may change.
 | Item | Status | Notes |
 |---|---|---|
 | Per-level review of PGXP and filtering settings | Planned | |
-| 16:9 widescreen | Planned | Per-level work on culling and HUD placement |
+| 16:9 widescreen | Shelved | Backgrounds are painted at 512 pixels wide and the 3D scenery stops at the same edges, so there is nothing to show in the extra space. See [docs/research/widescreen.md](docs/research/widescreen.md) |
 | HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
 | Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
 | HD cutscene replacement | Research | |
