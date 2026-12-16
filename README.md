@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.3.0-f2872b" alt="Release: v0.3.0">
+  <img src="https://img.shields.io/badge/release-v0.3.1-f2872b" alt="Release: v0.3.1">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -28,8 +28,10 @@
   <img src="docs/screenshots/gameplay2.png" alt="Gameplay: the long grass" width="49%">
 </p>
 
-<!-- Launcher screenshot: uncomment once docs/screenshots/launcher.png exists
-     (1920x1080 window capture of the Play page, no disc path visible).
+<!-- Launcher screenshot: uncomment once docs/screenshots/launcher.png exists.
+     A 1920x1080 capture of the 0.3.1 Play page: slim title strip, PLAY, the
+     memory-card saves and the map with a few postcards pinned. Keep any
+     disc path out of frame.
 <p align="center">
   <img src="docs/screenshots/launcher.png" alt="The Smashing launcher" width="100%">
 </p>
@@ -74,10 +76,35 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
    `Get-FileHash -Algorithm SHA256 <zip>` and compare the result with the
    `.sha256` file published alongside the release.
 3. Run `SmashingRecomp.exe`.
-4. Select your disc. The launcher checks it before anything starts.
+4. Select your disc (the `.cue`, or the `.chd`). The launcher checks it before
+   anything starts.
 5. Press **Play**.
 
+**Installing through DecompBuddy?** By default, DecompBuddy moves the disc file
+you pick into its own install folder. Smashing needs a `.cue`'s `.bin` beside
+it, so if only the `.cue` moves, the disc can't be read. Use a `.chd` (one
+file), turn the move off in DecompBuddy, or pick a copy of your dump rather
+than the original.
+
+To stay current, turn on **Check for updates when the launcher opens** under
+PLAY. When a new version is out, press **Update**: the download is checked
+against its `.sha256` and swapped in when you restart, and your saves and
+settings stay where they are. If you installed through DecompBuddy, you can
+leave this off and update from DecompBuddy.
+
 ## Features
+
+**The launcher**
+- The jungle behind the page, with PLAY front and centre and the saves on
+  your memory cards beside it
+- A map of your expedition, read from the game's own save: each country shows
+  how many of its chapters you've finished, and every finished chapter's
+  "Postcard from the Wild" is pinned where it belongs. The postcards come from
+  your own disc when the launcher starts (cue/bin or iso; a `.chd` gets stamps
+  for now)
+- A borderless window: one slim strip holds the name, the tabs, the disc
+  status and the window buttons, and every page sits in the same centred
+  column at any size
 
 **Picture**
 - Internal resolution from native up to 32×, starting at 4× on a new install
@@ -96,6 +123,7 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 - Optional Discord status showing that you are playing Smashing (off until you
   turn it on in the in-game menu: **F10 → Smashing → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
+- Optional updates from the launcher, checked against each release's checksum
 
 **Feel**
 - A living background behind the launcher and the in-game menu: light through
@@ -132,9 +160,15 @@ Open an [issue](../../issues) describing what happened and where in the game.
 
 ## Roadmap
 
-Smashing **0.3.0** is out, with a new launcher and a progress map read from your save. Next:
+Smashing **0.3.0** brought the expedition launcher and a map of your progress
+read from your save, with the game's own postcards pinned to it. **0.3.1**
+tidies the window and adds opt-in updates, so it's the last version you need
+to download by hand. Next:
 
-- **Quality:** widescreen, HD texture packs, better cutscene presentation
+- **Discs:** accept a lone `.bin`, a clear message when a `.cue`'s `.bin` is
+  missing, and postcards from `.chd` discs
+- **Quality:** HD texture packs, better cutscene presentation (widescreen was
+  tried and shelved: the game's backgrounds are painted 512 pixels wide)
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
 - **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
