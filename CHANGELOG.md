@@ -6,6 +6,30 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-16
+
+### Added
+- Updates from the launcher: turn on "Check for updates when the launcher
+  opens" under PLAY, and when a new version is out, press Update. The
+  download is checked against the release's checksum and swapped in when you
+  restart, and your saves and settings are kept. Off unless you turn it on.
+- A borderless launcher window: the header is now one slim title strip, with
+  the name, tabs, disc status and minimize, maximize and close all on one
+  line. Drag the strip to move the window.
+- On a PC with both integrated and dedicated graphics, Smashing now asks
+  the NVIDIA or AMD driver for the dedicated GPU. Before, it could run on the
+  integrated chip without you knowing. Windows' own Graphics setting still
+  wins if you set one.
+
+### Changed
+- Controls, Memory Cards and Settings sit in the same centred column as the
+  Play page, so the tabs line up on a wide window instead of hugging the left
+  edge.
+- The Play page keeps its layout together on wide and small windows: the disc
+  panel is a card beside PLAY instead of a strip across the top, the title
+  shrinks to fit instead of running under it, and on very wide screens the
+  page stays centred.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
@@ -14,8 +38,9 @@ All notable changes to Smashing are recorded here. The format follows
   Cards, Mods, Settings), and a Play page with a big PLAY button and the saves
   on your memory cards.
 - A progress map on the Play page, read from the game's own save on your
-  memory card: each country shows how many of its chapters you've finished,
-  and completed countries are stamped.
+  memory card: each country shows how many of its chapters you've finished.
+  When the postcards can't be read from your disc (a CHD, for now), finished
+  countries get a stamp instead.
 - The game's own "Postcards from the Wild" on the map: each finished
   chapter's postcard is pinned to its country. They're read from your own
   disc when the launcher starts (cue/bin or iso; not CHD yet) and are never
@@ -88,6 +113,8 @@ The first public release.
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.2.0...HEAD
+[Unreleased]: ../../compare/v0.3.1...HEAD
+[0.3.1]: ../../releases/tag/v0.3.1
+[0.3.0]: ../../releases/tag/v0.3.0
 [0.2.0]: ../../releases/tag/v0.2.0
 [0.1.0-playtest]: ../../releases/tag/v0.1.0-playtest

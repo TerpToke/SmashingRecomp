@@ -1,0 +1,1757 @@
+diff --git a/recomp_ui.cmake b/recomp_ui.cmake
+index e90acf3..fa1eef5 100644
+--- a/recomp_ui.cmake
++++ b/recomp_ui.cmake
+@@ -228,6 +228,7 @@ function(recomp_target_launcher_ui TGT)
+         ${RUI_SRC}/common/launcher_boot_timing.c  # PSX_LAUNCHER_BOOT_TIMING / LNG_BOOT_TIMING
+         ${RUI_SRC}/common/launcher_ng_capi.c   # implements recomp_launcher_run_window()
+         ${RUI_SRC}/common/launcher_theme_overrides.c # per-game colors (THEME)
++        ${RUI_SRC}/common/launcher_update.c   # opt-in self-update from GitHub releases ([update])
+         ${RUI_SRC}/common/launcher_assets_dir.c # assets_dir contract: base dir vs assets folder
+         ${RUI_SRC}/common/launcher_launch_options.c
+         ${RUI_SRC}/common/launcher_mod_text_path.c
+@@ -330,7 +331,8 @@ function(recomp_target_launcher_ui TGT)
+             ${RUI_GLES2_LIBRARY} ${RUI_EGL_LIBRARY} ${RUI_LOG_LIBRARY})
+     elseif(WIN32)
+         # ws2_32: launcher_udp_port.c exclusive UDP bind probes for host lobby.
+-        target_link_libraries(${TGT} PRIVATE opengl32 ws2_32)
++        # winhttp + bcrypt: launcher_update.c (HTTPS fetch, SHA-256 check).
++        target_link_libraries(${TGT} PRIVATE opengl32 ws2_32 winhttp bcrypt)
+     else()
+         # OpenGL::GL is absent on GLVND hosts without legacy libGL/glx.h
+         # (Steam Deck) even though the package is found — see cmake/recomp_gl.cmake.
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index da36787..de83cc8 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -17,6 +17,7 @@
+ #include "launcher_backend.h"
+ #include "launcher_boot_timing.h"
+ #include "launcher_theme_overrides.h"
++#include "launcher_update.h"
+ #include "launcher_gl.h"
+ #include "launcher_input.h"
+ #include "launcher_netplay_delay.h"
+@@ -16570,9 +16571,10 @@ void rui_play_cta(LauncherModel* m, ImVec2 size, bool shaped) {
+ // running cursor) so it is pixel-identical on every view and the CTA's glow
+ // always has clearance below the divider — Settings has less body content, and
+ // a cursor-relative footer let the glow ride up into the rule.
+-void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
++// `width` > 0 narrows the band (the shell's centred page column).
++void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h, float width = 0.0f) {
+     const ImVec2 origin = ImGui::GetCursorScreenPos();
+-    const float  fullw  = ImGui::GetContentRegionAvail().x;
++    const float  fullw  = width > 0.0f ? width : ImGui::GetContentRegionAvail().x;
+     const float  play_w = px(210), play_h = px(46);
+ 
+     // divider at the very top of the band
+@@ -17968,6 +17970,8 @@ static void draw_provider_job_progress(const LauncherTheme& th, const char* titl
+     ImGui::PopStyleColor();
+ }
+ 
++static LauncherPlatform* s_shell_platform = nullptr;   // set while launcher_backend_run runs
++LauncherPlatform* shell_platform() { return s_shell_platform; }
+ #include "launcher_shell.inc"   // the opt-in [shell] layout
+ 
+ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logical_h) {
+@@ -18239,7 +18243,15 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     const float footer_h = shell_play ? 0.0f : px(92.0f);   // divider + clearance + CTA + its glow
+     float body_h = ImGui::GetContentRegionAvail().y - footer_h;
+     if (body_h < px(80.0f)) body_h = px(80.0f);
+-    begin_container("body", ImVec2(0, body_h));
++    // The shell keeps every page in the same centred column as Play, so the
++    // tabs line up with each other on a wide window instead of hugging the
++    // left edge. (Play centres itself, inside the full-width body.)
++    const float page_full_w = ImGui::GetContentRegionAvail().x;
++    const float page_w = shell_on() ? shell_page_width(page_full_w) : page_full_w;
++    const float page_inset = (page_full_w - page_w) * 0.5f;
++    const float page_x = ImGui::GetCursorPosX();
++    if (!shell_play && page_inset > 0.0f) ImGui::SetCursorPosX(page_x + page_inset);
++    begin_container("body", ImVec2(shell_play || page_inset <= 0.0f ? 0.0f : page_w, body_h));
+     // A new view eases in, a short fade and rise, rather than cutting.
+     const float view_in = ui_motion::ease_out(
+         ui_motion::intro(ImGui::GetID("##view-intro"),
+@@ -18265,7 +18277,10 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     reveal_disc_note_in_body();
+     end_container();
+ 
+-    if (!shell_play) draw_footer(m, th, footer_h);
++    if (!shell_play) {
++        if (page_inset > 0.0f) ImGui::SetCursorPosX(page_x + page_inset);
++        draw_footer(m, th, footer_h, page_inset > 0.0f ? page_w : 0.0f);
++    }
+     launcher_sound_cues();
+     draw_focus_ring(th);
+     draw_launch_fx(m, th, vp->Pos, vp->Size);
+@@ -18817,7 +18832,23 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+         }
+         ~CommitBinding() { s_launch_commit = nullptr; s_save_import = nullptr; }
+     } commit_binding(launch_commit, save_import);
++    struct PlatformBinding {
++        explicit PlatformBinding(LauncherPlatform* p) { s_shell_platform = p; }
++        ~PlatformBinding() { s_shell_platform = nullptr; }
++    } platform_binding(p);
+     launcher_boot_timing_mark("rui:backend_run:begin");
++    // [shell] frame = borderless: the expedition header stands in for the
++    // system title bar (launcher_shell.inc draws the window buttons).
++    if (launcher_theme_game_wants_frameless())
++        launcher_platform_set_frameless(p, true);
++    // [update]: the opt-in update check (launcher_update.h), once per start.
++    {
++        const LauncherUpdateSource* src = launcher_theme_game_update();
++        if (src->repo[0] && src->asset[0] && launcher_update_supported()) {
++            launcher_update_configure(src->repo, src->asset, recomp_launcher_get_game_version());
++            if (launcher_update_configured() && launcher_update_enabled()) launcher_update_check();
++        }
++    }
+     IMGUI_CHECKVERSION();
+     ImGui::CreateContext();
+     s_mod_binding_capture = {};
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index f244f95..91e72a0 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -70,16 +70,17 @@ static void shell_add_fonts(float density) {
+ 
+ // Draws `text` at `p` in `font` (the current font when null); returns its size.
+ ImVec2 shell_text(ImDrawList* dl, ImFont* font, ImVec2 p, ImU32 c, const char* text,
+-                  const char* end = nullptr) {
++                  const char* end = nullptr, float scale = 1.0f) {
+     ImFont* f = font ? font : ImGui::GetFont();
+-    const float size = font ? font->FontSize : ImGui::GetFontSize();
++    const float size = (font ? font->FontSize : ImGui::GetFontSize()) * scale;
+     dl->AddText(f, size, p, c, text, end);
+     return f->CalcTextSizeA(size, FLT_MAX, 0.0f, text, end);
+ }
+ 
+-ImVec2 shell_text_size(ImFont* font, const char* text, const char* end = nullptr) {
++ImVec2 shell_text_size(ImFont* font, const char* text, const char* end = nullptr,
++                       float scale = 1.0f) {
+     ImFont* f = font ? font : ImGui::GetFont();
+-    const float size = font ? font->FontSize : ImGui::GetFontSize();
++    const float size = (font ? font->FontSize : ImGui::GetFontSize()) * scale;
+     return f->CalcTextSizeA(size, FLT_MAX, 0.0f, text, end);
+ }
+ 
+@@ -253,33 +254,104 @@ void shell_firefly(ImDrawList* dl, ImVec2 c, const LauncherTheme& th, float puls
+ 
+ // ---- header -----------------------------------------------------------------
+ // Brand on the left, the tabs after it, and the disc and version on the right.
++LauncherPlatform* shell_platform();   // launcher_imgui.cpp: the running window
++
++// Minimize, maximize/restore and close, flush in the window's top-right
++// corner like a caption bar's, as tall as the strip. Returns the x where
++// they begin.
++float shell_window_buttons(LauncherPlatform* plat, const LauncherTheme& th, float strip_h) {
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const ImGuiViewport* vp = ImGui::GetMainViewport();
++    const float bw = px(46.0f), bh = strip_h, gap = 0.0f;
++    const float x0 = vp->Pos.x + vp->Size.x - bw * 3.0f;
++    const float y0 = vp->Pos.y;
++    const bool maxed = launcher_platform_maximized(plat);
++    for (int i = 0; i < 3; ++i) {
++        const ImVec2 a(x0 + i * (bw + gap), y0), b(a.x + bw, a.y + bh);
++        ImGui::SetCursorScreenPos(a);
++        ImGui::PushID(i);
++        const bool clicked = ImGui::InvisibleButton("##shell_win", ImVec2(bw, bh));
++        const bool hov = ImGui::IsItemHovered();
++        ImGui::PopID();
++        launcher_platform_add_no_drag(plat, a.x, a.y, b.x, b.y);
++        if (hov) {
++            const LngColor fill = i == 2 ? lng_rgba(0.77f, 0.17f, 0.15f, 1.0f) : th.panel;   // close: the usual red
++            dl->AddRectFilled(a, b, imcol(fill, i == 2 ? 0.95f : 0.8f));
++        }
++        const ImU32 ink = imcol(hov ? th.text : th.text_muted);
++        const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
++        const float r = px(4.5f), t = px(1.2f);
++        if (i == 0) {
++            dl->AddLine(ImVec2(c.x - r, c.y + px(1.0f)), ImVec2(c.x + r, c.y + px(1.0f)), ink, t);
++        } else if (i == 1) {
++            if (maxed) {   // restore: a square with another peeking out behind it
++                const float q = r * 0.8f, d = px(2.5f);
++                dl->AddLine(ImVec2(c.x - q + d, c.y - q - d), ImVec2(c.x + q + d, c.y - q - d), ink, t);
++                dl->AddLine(ImVec2(c.x + q + d, c.y - q - d), ImVec2(c.x + q + d, c.y + q - d), ink, t);
++                dl->AddRect(ImVec2(c.x - q - d, c.y - q + d), ImVec2(c.x + q - d, c.y + q + d), ink, px(1.5f), 0, t);
++            } else {
++                dl->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ink, px(1.5f), 0, t);
++            }
++        } else {
++            dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ink, t);
++            dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), ink, t);
++        }
++        if (clicked) {
++            if (i == 0) launcher_platform_minimize(plat);
++            else if (i == 1) launcher_platform_toggle_maximize(plat);
++            else plat->should_quit = true;
++        }
++    }
++    return x0;
++}
++
+ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     shell_load_art();
+     const LauncherShell* s = launcher_theme_game_shell();
+     ImDrawList* dl = ImGui::GetWindowDrawList();
+-    const ImVec2 o = ImGui::GetCursorScreenPos();
++    // Frameless window ([shell] frame = borderless): the header is the title
++    // bar. It rides up to the window's top edge as one slim strip: brand,
++    // tabs, pill and the window buttons all on one line, and the rest drags.
++    LauncherPlatform* plat = shell_platform();
++    const bool frameless = plat && launcher_platform_frameless(plat);
++    const ImGuiViewport* vp = ImGui::GetMainViewport();
++    ImVec2 o = ImGui::GetCursorScreenPos();
++    if (frameless) {
++        o.y = std::min(o.y, vp->Pos.y);
++        ImGui::PushClipRect(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), false);
++    }
+     const float w = ImGui::GetContentRegionAvail().x;
+-    const float h = px(64.0f);
++    const float h = px(frameless ? 46.0f : 64.0f);
+     const float mid = o.y + h * 0.5f;
+ 
+-    // Brand: icon, name, and the handwritten line under it.
++    // Brand: icon, name, and the handwritten line under it (beside it in
++    // the slim strip).
+     float x = o.x;
+     if (g_shell_art.icon.id) {
+-        const float side = px(44.0f);
++        const float side = px(frameless ? 30.0f : 44.0f);
+         dl->AddImageRounded(tid(g_shell_art.icon), ImVec2(x, mid - side * 0.5f),
+                             ImVec2(x + side, mid + side * 0.5f), ImVec2(0, 0), ImVec2(1, 1),
+-                            IM_COL32_WHITE, px(10.0f));
+-        x += side + px(12.0f);
++                            IM_COL32_WHITE, px(frameless ? 7.0f : 10.0f));
++        x += side + px(frameless ? 10.0f : 12.0f);
+     }
+     const char* brand = s->brand[0] ? s->brand : (m->game_name ? m->game_name : "");
+-    const ImVec2 bsz = shell_text_size(g_shell_brand, brand);
++    const float bscale = frameless ? 0.78f : 1.0f;
++    const ImVec2 bsz = shell_text_size(g_shell_brand, brand, nullptr, bscale);
+     const ImVec2 ksz = s->kicker[0] ? shell_text_size(g_shell_kicker_sm, s->kicker) : ImVec2(0, 0);
+-    const float block = bsz.y + (s->kicker[0] ? ksz.y - px(4.0f) : 0.0f);
+-    float y = mid - block * 0.5f;
+-    shell_text(dl, g_shell_brand, ImVec2(x, y), imcol(th.accent), brand);
+-    if (s->kicker[0])
+-        shell_text(dl, g_shell_kicker_sm, ImVec2(x, y + bsz.y - px(4.0f)), imcol(th.text_muted), s->kicker);
+-    x += std::max(bsz.x, ksz.x) + px(40.0f);
++    if (frameless) {
++        shell_text(dl, g_shell_brand, ImVec2(x, mid - bsz.y * 0.5f), imcol(th.accent), brand, nullptr, bscale);
++        if (s->kicker[0])
++            shell_text(dl, g_shell_kicker_sm, ImVec2(x + bsz.x + px(10.0f), mid - ksz.y * 0.5f + px(2.0f)),
++                       imcol(th.text_muted), s->kicker);
++        x += bsz.x + (s->kicker[0] ? px(10.0f) + ksz.x : 0.0f) + px(36.0f);
++    } else {
++        const float block = bsz.y + (s->kicker[0] ? ksz.y - px(4.0f) : 0.0f);
++        const float y = mid - block * 0.5f;
++        shell_text(dl, g_shell_brand, ImVec2(x, y), imcol(th.accent), brand);
++        if (s->kicker[0])
++            shell_text(dl, g_shell_kicker_sm, ImVec2(x, y + bsz.y - px(4.0f)), imcol(th.text_muted), s->kicker);
++        x += std::max(bsz.x, ksz.x) + px(40.0f);
++    }
+ 
+     // Status pill, measured first so the tabs know where to stop.
+     const int verdict = m->profile && m->profile->verify.mode == 1 ? m->verify.verdict : -1;
+@@ -294,13 +366,19 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     else if (disc) snprintf(pill, sizeof pill, "%s", ui_text(disc));
+     else if (ver && ver[0]) snprintf(pill, sizeof pill, "v%s", ver);
+     else pill[0] = '\0';
+-    float pill_x = o.x + w;
++    float right_edge = o.x + w;
++    if (frameless) {
++        launcher_platform_clear_no_drag(plat);
++        launcher_platform_set_drag_band(plat, o.y + h);
++        right_edge = std::min(right_edge, shell_window_buttons(plat, th, h) - px(16.0f));
++    }
++    float pill_x = right_edge;
+     if (pill[0]) {
+         const ImVec2 psz = ImGui::CalcTextSize(pill);
+-        const float ph = px(32.0f), pad = px(14.0f), dot_w = disc ? px(14.0f) : 0.0f;
++        const float ph = px(frameless ? 28.0f : 32.0f), pad = px(14.0f), dot_w = disc ? px(14.0f) : 0.0f;
+         const float pw = psz.x + pad * 2.0f + dot_w;
+-        pill_x = o.x + w - pw;
+-        const ImVec2 a(pill_x, mid - ph * 0.5f), b(o.x + w, mid + ph * 0.5f);
++        pill_x = right_edge - pw;
++        const ImVec2 a(pill_x, mid - ph * 0.5f), b(right_edge, mid + ph * 0.5f);
+         dl->AddRectFilled(a, b, imcol(th.panel, 0.75f), ph * 0.5f);
+         dl->AddRect(a, b, imcol(th.border), ph * 0.5f, 0, px(1.0f));
+         if (disc) dl->AddCircleFilled(ImVec2(a.x + pad + px(3.0f), mid), px(3.5f), imcol(dot), 12);
+@@ -326,6 +404,7 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+         const bool off = (locked && tab != active) || (tab == SHELL_TAB_MODS && !launcher_model_can_open_mods(m));
+         ImGui::BeginDisabled(off);
+         const bool clicked = ImGui::InvisibleButton("##shell_tab", ImVec2(tw, h), ImGuiButtonFlags_EnableNav);
++        if (frameless) launcher_platform_add_no_drag(plat, x, o.y, x + tw, o.y + h);
+         const bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused();
+         ImGui::EndDisabled();
+         ImGui::PopID();
+@@ -340,11 +419,12 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+             c.b += (th.text.b - c.b) * lift;
+         }
+         shell_text(dl, tf, ImVec2(x + pad, mid - tsz.y * 0.5f), imcol(c), label);
+-        if (on) shell_firefly(dl, ImVec2(x + tw * 0.5f, mid + tsz.y * 0.5f + px(9.0f)), th, pulse);
++        if (on) shell_firefly(dl, ImVec2(x + tw * 0.5f, mid + tsz.y * 0.5f + px(frameless ? 6.0f : 9.0f)), th, pulse);
+         if (on && !ui_motion::reduced()) ui_motion::mark_busy();
+         x += tw;
+     }
+ 
++    if (frameless) ImGui::PopClipRect();
+     ImGui::SetCursorScreenPos(o);
+     ImGui::Dummy(ImVec2(w, h));
+     // A hairline under it, brightest where the brand sits.
+@@ -352,9 +432,14 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     dl->AddRectFilledMultiColor(u, ImVec2(u.x + w, u.y + px(1.0f)),
+                                 imcol(th.accent2, 0.55f), imcol(th.border, 0.4f),
+                                 imcol(th.border, 0.4f), imcol(th.accent2, 0.55f));
+-    ImGui::Dummy(ImVec2(0, px(18.0f)));
++    ImGui::Dummy(ImVec2(0, px(frameless ? 14.0f : 18.0f)));
+ }
+ 
++// ---- page column ------------------------------------------------------------
++// Every tab sits in one centred column, at most this wide, so the pages line
++// up with each other on a wide window.
++float shell_page_width(float avail) { return std::min(avail, px(1560.0f)); }
++
+ // ---- page titles ------------------------------------------------------------
+ // The handwritten kicker over a big title, for every tab but Play.
+ void shell_page_title(const LauncherTheme& th, const char* kicker, const char* title) {
+@@ -1349,6 +1434,89 @@ void shell_draw_cover_frame(ImDrawList* dl, const LauncherTheme& th, ImVec2 fa,
+     shell_corners(dl, th, fa, fb);
+ }
+ 
++// ---- updates ([update], launcher_update.h) ----------------------------------
++// Under the PLAY row: the player's "check for updates" switch, then one line
++// saying what the last check found, with the button that moves it on.
++bool shell_update_offered() { return launcher_update_supported() && launcher_update_configured(); }
++
++float shell_update_height() {
++    return shell_update_offered() ? ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() + px(18.0f) : 0.0f;
++}
++
++void shell_draw_update(LauncherModel* m, const LauncherTheme& th, ImVec2 at) {
++    if (!shell_update_offered()) return;
++    ImGui::SetCursorScreenPos(at);
++    bool on = launcher_update_enabled() != 0;
++    if (shell_checkbox(th, ui_text("Check for updates when the launcher opens"), &on)) {
++        launcher_update_set_enabled(on ? 1 : 0);
++        if (on) launcher_update_check();
++    }
++    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
++        ImGui::SetTooltip("%s", ui_text("Asks GitHub for a newer release. Nothing is downloaded until you choose to update."));
++    LauncherUpdateStatus st;
++    launcher_update_get_status(&st);
++    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ImGui::GetFrameHeight() + px(8.0f)));
++    char line[256];
++    auto muted = [&](const char* t) {
++        ImGui::PushStyleColor(ImGuiCol_Text, col(th.text_muted));
++        ImGui::TextUnformatted(t);
++        ImGui::PopStyleColor();
++    };
++    // Turned off: say nothing more, unless a download is under way or ready.
++    if (!on && st.state != LAUNCHER_UPDATE_DOWNLOADING && st.state != LAUNCHER_UPDATE_READY) return;
++    switch (st.state) {
++    case LAUNCHER_UPDATE_IDLE:
++        if (on) muted(ui_text("Looking for updates..."));
++        break;
++    case LAUNCHER_UPDATE_CHECKING:
++        muted(ui_text("Looking for updates..."));
++        break;
++    case LAUNCHER_UPDATE_CURRENT:
++        muted(ui_text("You have the newest version."));
++        break;
++    case LAUNCHER_UPDATE_AVAILABLE:
++        snprintf(line, sizeof line, "%s %s %s", ui_text("Version"), st.latest, ui_text("is out."));
++        ImGui::PushStyleColor(ImGuiCol_Text, col(th.accent));
++        ImGui::TextUnformatted(line);
++        ImGui::PopStyleColor();
++        ImGui::SameLine(0, px(12.0f));
++        if (ImGui::SmallButton(ui_text("Update"))) launcher_update_download();
++        if (st.notes_url[0]) {
++            ImGui::SameLine(0, px(12.0f));
++            ImGui::TextLinkOpenURL(ui_text("What's new"), st.notes_url);
++        }
++        break;
++    case LAUNCHER_UPDATE_DOWNLOADING:
++        if (st.progress >= 0.0f)
++            snprintf(line, sizeof line, "%s %s...  %d%%", ui_text("Downloading version"), st.latest, (int)(st.progress * 100.0f + 0.5f));
++        else
++            snprintf(line, sizeof line, "%s %s...", ui_text("Downloading version"), st.latest);
++        muted(line);
++        if (!ui_motion::reduced()) ui_motion::mark_busy();
++        break;
++    case LAUNCHER_UPDATE_READY:
++        snprintf(line, sizeof line, "%s %s %s", ui_text("Version"), st.latest, ui_text("is ready."));
++        ImGui::PushStyleColor(ImGuiCol_Text, col(th.good));
++        ImGui::TextUnformatted(line);
++        ImGui::PopStyleColor();
++        ImGui::SameLine(0, px(12.0f));
++        if (ImGui::SmallButton(ui_text("Restart to update")) && launcher_update_apply_and_restart())
++            m->action = LNG_ACTION_QUIT;   // the new copy is starting; this one closes
++        break;
++    case LAUNCHER_UPDATE_FAILED:
++        ImGui::PushStyleColor(ImGuiCol_Text, col(th.warn));
++        ImGui::TextUnformatted(st.error[0] ? st.error : ui_text("The update didn't work."));
++        ImGui::PopStyleColor();
++        ImGui::SameLine(0, px(12.0f));
++        // Back to the start: a fresh check, then Update again. (Retrying the
++        // download directly did nothing when the check itself had failed.)
++        if (ImGui::SmallButton(ui_text("Try again"))) launcher_update_check();
++        break;
++    }
++    // Keep polling while a worker thread may change the line.
++    if (st.state == LAUNCHER_UPDATE_CHECKING || st.state == LAUNCHER_UPDATE_DOWNLOADING) ui_motion::mark_busy();
++}
++
+ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+     shell_load_art();
+     shell_cards_poll(m);
+@@ -1360,8 +1528,15 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+     const SystemProfile* prof = (const SystemProfile*)m->profile;
+     const ShellSave& save = g_shell_cards.save;
+     ImDrawList* dl = ImGui::GetWindowDrawList();
+-    const ImVec2 o = ImGui::GetCursorScreenPos();
+-    const ImVec2 avail = ImGui::GetContentRegionAvail();
++    // On a very wide window the page keeps a readable width, centred, rather
++    // than pinning PLAY to the left edge and the map or disc to the right.
++    ImVec2 o = ImGui::GetCursorScreenPos();
++    ImVec2 avail = ImGui::GetContentRegionAvail();
++    const float page_max = shell_page_width(avail.x);
++    if (avail.x > page_max) {
++        o.x += (avail.x - page_max) * 0.5f;
++        avail.x = page_max;
++    }
+     const float gap = px(44.0f);
+     const float left_w = std::min(px(470.0f), avail.x * 0.36f);
+     const float right_x = o.x + left_w + gap, right_w = o.x + avail.x - right_x;
+@@ -1385,10 +1560,23 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+     else snprintf(kicker, sizeof kicker, "%s", ui_text("Ready when you are"));
+     const std::string progress = has_map && save.found ? shell_progress_line(map) : std::string();
+     const char* head = s->headline[0] ? s->headline : (m->game_name ? m->game_name : "");
++    // The headline shrinks to fit its column, so a narrow window never runs it
++    // under the disc panel or the map beside it.
++    float head_scale = 1.0f;
++    for (const char* line = head; line && *line;) {
++        const char* bar = std::strchr(line, '|');
++        const char* end = bar ? bar : line + std::strlen(line);
++        while (line < end && *line == ' ') ++line;
++        const char* trim = end;
++        while (trim > line && trim[-1] == ' ') --trim;
++        const float w = shell_text_size(g_shell_display, line, trim).x;
++        if (w > left_w) head_scale = std::min(head_scale, left_w / w);
++        line = bar ? bar + 1 : nullptr;
++    }
+     const float play_h = px(84.0f);
+     auto column = [&](float y, bool draw) -> float {   // laid out twice: to measure, then to draw centred
+-        auto put = [&](ImFont* f, float at, ImU32 c, const char* t, const char* e = nullptr) {
+-            return draw ? shell_text(dl, f, ImVec2(o.x, at), c, t, e) : shell_text_size(f, t, e);
++        auto put = [&](ImFont* f, float at, ImU32 c, const char* t, const char* e = nullptr, float k = 1.0f) {
++            return draw ? shell_text(dl, f, ImVec2(o.x, at), c, t, e, k) : shell_text_size(f, t, e, k);
+         };
+         if (show_logo) {
+             const float lw = std::min(left_w, px(360.0f)), lh = px(150.0f);
+@@ -1403,7 +1591,7 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+             while (line < end && *line == ' ') ++line;
+             const char* trim = end;
+             while (trim > line && trim[-1] == ' ') --trim;
+-            y += put(g_shell_display, y, imcol(th.text), line, trim).y - px(6.0f);
++            y += put(g_shell_display, y, imcol(th.text), line, trim, head_scale).y - px(6.0f) * head_scale;
+             line = bar ? bar + 1 : nullptr;
+         }
+         y += px(10.0f);
+@@ -1417,12 +1605,12 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+             rui_play_cta(m, ImVec2(std::min(px(340.0f), left_w), play_h), true);
+         }
+         y += play_h + px(18.0f);
+-        return y + ImGui::GetFrameHeight();
++        return y + ImGui::GetFrameHeight() + shell_update_height();
+     };
+     const float room = bottom_y - o.y - px(24.0f);
+     const float tall = column(0.0f, false);
+     float y = o.y + std::max(0.0f, (room - tall) * 0.5f);   // centred, level with the map beside it
+-    y = column(y, true) - ImGui::GetFrameHeight();
++    y = column(y, true) - ImGui::GetFrameHeight() - shell_update_height();
+     // PLAY was pressed: the launch is queued, and nothing after it may call
+     // into the model, the mods or the card service this frame (draw_ui's rule
+     // for the footer PLAY, which used to draw after everything else).
+@@ -1445,16 +1633,26 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+         }
+     }
+ 
++    shell_draw_update(m, th, ImVec2(o.x + px(4.0f), y + ImGui::GetFrameHeight() + px(10.0f)));
++
+     // Right: the disc while it still needs choosing; else the map (or, for a
+     // title without one, the cover), the line under it, and the chips.
+     const float right_top = o.y + px(8.0f), right_bottom = bottom_y - px(24.0f);
+     if (disc_panel) {
+         if (const LauncherPanel* game_p = find_composed(prof->panels_dashboard, "game", m)) {
+-            ImGui::SetCursorScreenPos(ImVec2(right_x, o.y));
++            // A card no wider than its rows need, centred in the right column and
++            // level with the left one (its height is last frame's: it sizes to fit).
++            static float s_disc_h = 0.0f;
++            const float pw = std::min(right_w, px(720.0f));
++            const float px0 = right_x + (right_w - pw) * 0.5f;
++            const float mid = o.y + room * 0.5f;
++            const float py0 = std::max(right_top, std::min(mid - s_disc_h * 0.5f, right_bottom - s_disc_h));
++            ImGui::SetCursorScreenPos(ImVec2(px0, py0));
+             g_game_fill_h = false;
+-            begin_container("shell_disc", ImVec2(right_w, std::max(px(200.0f), right_bottom - o.y)));
++            begin_container("shell_disc", ImVec2(pw, 0.0f), ImGuiChildFlags_AutoResizeY);
+             game_p->draw(m, &th);
+             end_container();
++            s_disc_h = ImGui::GetItemRectSize().y;
+         }
+     } else if (has_map) {
+         const float chips_h = px(56.0f), caption_h = px(30.0f), gaps = px(14.0f) + px(10.0f);
+diff --git a/src/common/launcher_ng_capi.c b/src/common/launcher_ng_capi.c
+index 2daaf11..ded5d29 100644
+--- a/src/common/launcher_ng_capi.c
++++ b/src/common/launcher_ng_capi.c
+@@ -208,6 +208,10 @@ static int run_launcher(SDL_Window* borrowed_window,
+     if (!borrowed_window && game && launcher_window_size_path(game->config_path, window_size_path,
+                                           sizeof(window_size_path)))
+         launcher_window_size_load(window_size_path, &window_width, &window_height);
++    /* The title's theme first: it decides whether the launcher's own window
++     * is created without the system frame ([shell] frame = borderless). */
++    load_game_theme_from(assets_dir);
++    launcher_platform_request_frameless(!borrowed_window && launcher_theme_game_wants_frameless());
+     LauncherPlatform plat = {0};
+     const bool opened = borrowed_window
+         ? launcher_platform_open_on_window(&plat, borrowed_window)
+diff --git a/src/common/launcher_platform.h b/src/common/launcher_platform.h
+index ade7f65..35ce56d 100644
+--- a/src/common/launcher_platform.h
++++ b/src/common/launcher_platform.h
+@@ -99,6 +99,31 @@ void launcher_platform_close(LauncherPlatform* p);
+ // window/GL context and leaves SDL initialized for the host. Default is true
+ // (standalone launcher harnesses expect a full teardown).
+ void launcher_platform_set_quit_sdl(bool quit_sdl);
++
++// Frameless window (SDL3 only): no system title bar, so a launcher can draw its
++// own header flush to the window's edge. The header then tells the platform
++// which band of the window drags it (and double-clicks to maximize, and snaps,
++// like a title bar), which rectangles inside that band are its own buttons,
++// and asks for minimize / maximize / close through the calls below. The window
++// edges keep resizing. Returns false where unsupported (the system bar stays).
++// On a host's borrowed window (the game's own) the frame comes back when the
++// launcher closes, so the game itself keeps the window it always had.
++bool launcher_platform_set_frameless(LauncherPlatform* p, bool on);
++// Ask for the NEXT launcher_platform_open window to be created frameless.
++// Changing the frame of a window that is already shown (worst: maximized)
++// leaves Windows' layout stale; a window born without one never has to change.
++// The request is used up by that one window.
++void launcher_platform_request_frameless(bool on);
++bool launcher_platform_frameless(const LauncherPlatform* p);
++// Logical units from the window's top: the band that drags the window.
++void launcher_platform_set_drag_band(LauncherPlatform* p, float height);
++// Rectangles (logical units) inside the band that are buttons, not the bar.
++// Cleared and re-added every frame by whoever draws the header.
++void launcher_platform_clear_no_drag(LauncherPlatform* p);
++void launcher_platform_add_no_drag(LauncherPlatform* p, float x0, float y0, float x1, float y1);
++void launcher_platform_minimize(LauncherPlatform* p);
++void launcher_platform_toggle_maximize(LauncherPlatform* p);
++bool launcher_platform_maximized(const LauncherPlatform* p);
+ void launcher_platform_set_hidden_window(bool hidden);
+ 
+ #ifdef __cplusplus
+diff --git a/src/common/launcher_platform_sdl2.c b/src/common/launcher_platform_sdl2.c
+index b6a1e54..92eced8 100644
+--- a/src/common/launcher_platform_sdl2.c
++++ b/src/common/launcher_platform_sdl2.c
+@@ -521,3 +521,23 @@ void launcher_platform_close(LauncherPlatform* p) {
+     if (s_quit_sdl)
+         SDL_Quit();
+ }
++
++// ---- frameless window: SDL3 only; the system title bar stays on SDL2 builds.
++void launcher_platform_request_frameless(bool on) { (void)on; }   // SDL2: unsupported
++
++bool launcher_platform_set_frameless(LauncherPlatform* p, bool on) { (void)p; return !on; }
++bool launcher_platform_frameless(const LauncherPlatform* p) { (void)p; return false; }
++void launcher_platform_set_drag_band(LauncherPlatform* p, float height) { (void)p; (void)height; }
++void launcher_platform_clear_no_drag(LauncherPlatform* p) { (void)p; }
++void launcher_platform_add_no_drag(LauncherPlatform* p, float x0, float y0, float x1, float y1) {
++    (void)p; (void)x0; (void)y0; (void)x1; (void)y1;
++}
++void launcher_platform_minimize(LauncherPlatform* p) { if (p && p->window) SDL_MinimizeWindow(p->window); }
++void launcher_platform_toggle_maximize(LauncherPlatform* p) {
++    if (!p || !p->window) return;
++    if (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(p->window);
++    else SDL_MaximizeWindow(p->window);
++}
++bool launcher_platform_maximized(const LauncherPlatform* p) {
++    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
++}
+diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
+index 0136e8c..13edf6f 100644
+--- a/src/common/launcher_platform_sdl3.c
++++ b/src/common/launcher_platform_sdl3.c
+@@ -11,6 +11,8 @@ static bool s_quit_sdl = true;
+ static bool s_hidden_window = false;
+ 
+ void launcher_platform_set_hidden_window(bool hidden) { s_hidden_window = hidden; }
++static bool s_want_frameless = false;
++void launcher_platform_request_frameless(bool on) { s_want_frameless = on; }
+ 
+ static void release_sdl(void) {
+     if (s_quit_sdl) SDL_Quit();
+@@ -224,6 +226,10 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+     /* Automated launcher checks (LNG_SCRIPT + LNG_TEST_HIDDEN, as on SDL2)
+      * must not steal the user's desktop/focus. */
+     if (s_hidden_window || (getenv("LNG_SCRIPT") && getenv("LNG_TEST_HIDDEN"))) flags |= SDL_WINDOW_HIDDEN;
++    // One window per request: a later window (the loading window, say) must
++    // not inherit a frameless request it can't draw a title strip for.
++    if (s_want_frameless) flags |= SDL_WINDOW_BORDERLESS;   // see launcher_platform_request_frameless
++    s_want_frameless = false;
+ 
+     int win_w = logical_w;
+     int win_h = logical_h;
+@@ -325,8 +331,11 @@ void launcher_platform_present(LauncherPlatform* p) {
+     if (p && p->window) SDL_GL_SwapWindow(p->window);
+ }
+ 
++static void frameless_release(LauncherPlatform* p);
++
+ void launcher_platform_close(LauncherPlatform* p) {
+     if (!p) return;
++    frameless_release(p);
+     if (p->borrowed_window) {
+         if (p->previous_gl)
+             SDL_GL_MakeCurrent(p->previous_gl_window, p->previous_gl);
+@@ -345,3 +354,116 @@ void launcher_platform_close(LauncherPlatform* p) {
+      * window — see docs/HOST_NETPLAY.md. */
+     release_sdl();
+ }
++
++// ---- frameless window -------------------------------------------------------
++// One launcher window per process, so the drag state lives here rather than in
++// LauncherPlatform (whose layout hosts may already depend on).
++#define LNG_NO_DRAG_MAX 32
++static struct {
++    bool on;
++    bool was_bordered;                // a borrowed (host) window's frame, put back on close
++    float band;                       // logical units
++    int count;
++    float r[LNG_NO_DRAG_MAX][4];      // x0 y0 x1 y1, logical units
++} s_frame;
++
++static SDL_HitTestResult SDLCALL frameless_hit(SDL_Window* win, const SDL_Point* pt, void* data) {
++    const LauncherPlatform* p = (const LauncherPlatform*)data;
++    int w = 0, h = 0;
++    SDL_GetWindowSize(win, &w, &h);
++    const bool maxed = (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) != 0;
++    const float k = (p && p->input_scale > 0.0f) ? p->input_scale : 1.0f;
++    if (!maxed) {
++        const int e = (int)(6.0f * k + 0.5f);   // resize border, window coordinates
++        const bool l = pt->x < e, r = pt->x >= w - e, t = pt->y < e, b = pt->y >= h - e;
++        if (t && l) return SDL_HITTEST_RESIZE_TOPLEFT;
++        if (t && r) return SDL_HITTEST_RESIZE_TOPRIGHT;
++        if (b && l) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
++        if (b && r) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
++        if (t) return SDL_HITTEST_RESIZE_TOP;
++        if (b) return SDL_HITTEST_RESIZE_BOTTOM;
++        if (l) return SDL_HITTEST_RESIZE_LEFT;
++        if (r) return SDL_HITTEST_RESIZE_RIGHT;
++    }
++    const float x = (float)pt->x / k, y = (float)pt->y / k;
++    if (y >= s_frame.band) return SDL_HITTEST_NORMAL;
++    for (int i = 0; i < s_frame.count; ++i)
++        if (x >= s_frame.r[i][0] && x < s_frame.r[i][2] && y >= s_frame.r[i][1] && y < s_frame.r[i][3])
++            return SDL_HITTEST_NORMAL;
++    return SDL_HITTEST_DRAGGABLE;
++}
++
++/* A borrowed window is the game's own: it gets its frame and normal hit
++ * testing back when the launcher closes, so the game plays in the window the
++ * player is used to. */
++/* Windows keeps a maximized window's geometry from when it was maximized, so
++ * giving a host's window its frame back while maximized would leave the client
++ * area shifted. Restore, add the frame, then maximize again. Only the hand-back
++ * of a borrowed window can reach this; a launcher window never changes frame. */
++static bool set_bordered_keeping_max(SDL_Window* w, bool bordered) {
++    const bool maxed = (SDL_GetWindowFlags(w) & SDL_WINDOW_MAXIMIZED) != 0;
++    if (maxed) { SDL_RestoreWindow(w); SDL_SyncWindow(w); }
++    const bool ok = SDL_SetWindowBordered(w, bordered);
++    if (maxed) { SDL_MaximizeWindow(w); SDL_SyncWindow(w); }
++    return ok;
++}
++
++static void frameless_release(LauncherPlatform* p) {
++    if (!s_frame.on || !p || !p->window) return;
++    SDL_SetWindowHitTest(p->window, NULL, NULL);
++    if (s_frame.was_bordered) set_bordered_keeping_max(p->window, true);
++    s_frame.on = false;
++    s_frame.count = 0;
++    s_frame.band = 0.0f;
++}
++
++bool launcher_platform_set_frameless(LauncherPlatform* p, bool on) {
++    if (!p || !p->window) return false;
++    if (!on) { frameless_release(p); return true; }
++    if (s_frame.on) return true;
++    const SDL_WindowFlags flags = SDL_GetWindowFlags(p->window);
++    if (flags & SDL_WINDOW_FULLSCREEN) return false;   // nothing to remove
++    const bool bordered = !(flags & SDL_WINDOW_BORDERLESS);
++    // A launcher window is born frameless (launcher_platform_request_frameless).
++    // A host's window that is already maximized keeps its frame: dropping it
++    // there leaves Windows' maximized layout stale.
++    if (bordered && (flags & SDL_WINDOW_MAXIMIZED)) return false;
++    if (bordered && !SDL_SetWindowBordered(p->window, false)) return false;
++    s_frame.was_bordered = bordered;
++    if (!SDL_SetWindowHitTest(p->window, frameless_hit, p)) {
++        if (bordered) SDL_SetWindowBordered(p->window, true);
++        return false;
++    }
++    s_frame.on = true;
++    s_frame.band = 0.0f;
++    s_frame.count = 0;
++    return true;
++}
++
++bool launcher_platform_frameless(const LauncherPlatform* p) { return p && s_frame.on; }
++
++void launcher_platform_set_drag_band(LauncherPlatform* p, float height) {
++    (void)p;
++    s_frame.band = height > 0.0f ? height : 0.0f;
++}
++
++void launcher_platform_clear_no_drag(LauncherPlatform* p) { (void)p; s_frame.count = 0; }
++
++void launcher_platform_add_no_drag(LauncherPlatform* p, float x0, float y0, float x1, float y1) {
++    (void)p;
++    if (s_frame.count >= LNG_NO_DRAG_MAX) return;
++    float* r = s_frame.r[s_frame.count++];
++    r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1;
++}
++
++void launcher_platform_minimize(LauncherPlatform* p) { if (p && p->window) SDL_MinimizeWindow(p->window); }
++
++void launcher_platform_toggle_maximize(LauncherPlatform* p) {
++    if (!p || !p->window) return;
++    if (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(p->window);
++    else SDL_MaximizeWindow(p->window);
++}
++
++bool launcher_platform_maximized(const LauncherPlatform* p) {
++    return p && p->window && (SDL_GetWindowFlags(p->window) & SDL_WINDOW_MAXIMIZED) != 0;
++}
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 7cd6736..8b89f2c 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -46,6 +46,7 @@ static int g_game_overrides_loaded;
+ static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, -1.0f, 0};
+ static LauncherSound g_game_sound = {"soft", 0.5f};
+ static LauncherShell g_game_shell;
++static LauncherUpdateSource g_game_update;
+ static LauncherMap g_game_map;
+ 
+ static void trim(const char** begin, const char** end) {
+@@ -293,6 +294,7 @@ static int shell_entry(const char* line, const char* end, LauncherShell* out) {
+         {"kicker", out->kicker, sizeof out->kicker, 0},
+         {"headline", out->headline, sizeof out->headline, 0},
+         {"best_resolution", out->best_resolution, sizeof out->best_resolution, 0},
++        {"frame", out->frame, sizeof out->frame, 0},
+     };
+     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+         if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
+@@ -324,6 +326,61 @@ int launcher_shell_parse(const char* text, LauncherShell* out) {
+ 
+ const LauncherShell* launcher_theme_game_shell(void) { return &g_game_shell; }
+ 
++int launcher_theme_game_wants_frameless(void) {
++    return g_game_shell.style[0] && strcmp(g_game_shell.frame, "borderless") == 0;
++}
++
++// ---- [update]
++static int update_entry(const char* line, const char* end, LauncherUpdateSource* out) {
++    const char* eq = memchr(line, '=', (size_t)(end - line));
++    if (!eq) return 0;
++    const char *kb = line, *ke = eq, *vb = eq + 1, *ve = end;
++    trim(&kb, &ke);
++    trim(&vb, &ve);
++    strip_inline_comment(vb, &ve);
++    const size_t klen = (size_t)(ke - kb), vlen = (size_t)(ve - vb);
++    char* dst = NULL;
++    size_t cap = 0;
++    if (klen == 4 && strncmp(kb, "repo", 4) == 0) { dst = out->repo; cap = sizeof out->repo; }
++    else if (klen == 5 && strncmp(kb, "asset", 5) == 0) { dst = out->asset; cap = sizeof out->asset; }
++    // owner/name only: one slash, no spaces, nothing that could leave the API path.
++    if (dst == out->repo) {
++        int slashes = 0;
++        for (size_t i = 0; i < vlen; ++i) {
++            const char c = vb[i];
++            if (c == '/') ++slashes;
++            else if (!(isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.')) { dst = NULL; break; }
++        }
++        if (slashes != 1) dst = NULL;
++    }
++    if (!dst || vlen == 0 || vlen >= cap) {
++        fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
++        return 0;
++    }
++    memcpy(dst, vb, vlen);
++    dst[vlen] = '\0';
++    return 1;
++}
++
++int launcher_update_source_parse(const char* text, LauncherUpdateSource* out) {
++    memset(out, 0, sizeof *out);
++    int count = 0, in_section = 0;
++    for (const char* p = text; p && *p;) {
++        const char* nl = strchr(p, '\n');
++        const char* end = nl ? nl : p + strlen(p);
++        const char *b = p, *e = end;
++        trim(&b, &e);
++        if (b < e && *b == '[')
++            in_section = (size_t)(e - b) == 8 && strncmp(b, "[update]", 8) == 0;
++        else if (b < e && *b != ';' && in_section)
++            count += update_entry(b, e, out);
++        p = nl ? nl + 1 : end;
++    }
++    return count;
++}
++
++const LauncherUpdateSource* launcher_theme_game_update(void) { return &g_game_update; }
++
+ // ---- [map]
+ static void copy_field(char* dst, size_t cap, const char* b, const char* e) {
+     trim(&b, &e);
+@@ -569,6 +626,7 @@ int launcher_theme_load_game_overrides(const char* path) {
+     launcher_ambient_parse(text, &g_game_ambient);
+     launcher_sound_parse(text, &g_game_sound);
+     launcher_shell_parse(text, &g_game_shell);
++    launcher_update_source_parse(text, &g_game_update);
+     launcher_map_parse(text, &g_game_map);
+     free(text);
+     g_game_overrides_loaded = 1;
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index bd63a6a..3418244 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -93,15 +93,37 @@ const LauncherSound* launcher_theme_game_sound(void);
+ //   best_resolution = display, 4k            ; PSX: the internal resolution the Best
+ //                                            ; picture preset sets (default 4x); any
+ //                                            ; others listed also count as Best
++//   frame        = borderless                ; no system title bar: the header drags
++//                                            ; the window and carries its buttons
+ typedef struct {
+     char style[16];
+     char scene[96], logo[96], icon[96], display_font[96], kicker_font[96];
+     char brand[48], kicker[96], headline[128];
+     char best_resolution[64];
++    char frame[16];
+ } LauncherShell;
+ 
+ int launcher_shell_parse(const char* text, LauncherShell* out);
+ const LauncherShell* launcher_theme_game_shell(void);
++/* [shell] style set and frame = borderless: the launcher draws its own title
++ * strip, so its window is created without the system frame. */
++int launcher_theme_game_wants_frameless(void);
++
++// [update]: where the launcher's opt-in "Check for updates" looks (see
++// launcher_update.h). Off unless both keys are set; the player still turns the
++// check on themselves.
++//
++//   [update]
++//   repo  = TerpToke/SmashingRecomp     ; GitHub owner/name with the releases
++//   asset = -windows-x64.zip            ; the release file's name ends with this;
++//                                       ; its checksum is that name + ".sha256"
++typedef struct {
++    char repo[128];
++    char asset[64];
++} LauncherUpdateSource;
++
++int launcher_update_source_parse(const char* text, LauncherUpdateSource* out);
++const LauncherUpdateSource* launcher_theme_game_update(void);
+ 
+ // [map]: a progress map on the shell's Play page, read from the game's own
+ // save. Each stop is a place on the map image with the save bits that mark
+diff --git a/src/common/launcher_update.c b/src/common/launcher_update.c
+new file mode 100644
+index 0000000..a661383
+--- /dev/null
++++ b/src/common/launcher_update.c
+@@ -0,0 +1,697 @@
++// launcher_update.c - see launcher_update.h.
++#include "launcher_update.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <ctype.h>
++
++// ---- portable parts (also built into the tests) ---------------------------
++
++static const char* skip_v(const char* s) {
++    if (s && (*s == 'v' || *s == 'V')) ++s;
++    return s ? s : "";
++}
++
++int launcher_update_version_newer(const char* a, const char* b) {
++    a = skip_v(a);
++    b = skip_v(b);
++    for (int part = 0; part < 4; ++part) {
++        long x = 0, y = 0;
++        while (isdigit((unsigned char)*a)) x = x * 10 + (*a++ - '0');
++        while (isdigit((unsigned char)*b)) y = y * 10 + (*b++ - '0');
++        if (x != y) return x > y;
++        if (*a == '.') ++a; else while (*a && *a != '.') ++a;   // "1-beta" counts as 1
++        if (*b == '.') ++b; else while (*b && *b != '.') ++b;
++        if (!*a && !*b) break;
++    }
++    return 0;
++}
++
++/* The string value after "key": at `from`, unescaped into dst. Returns a
++ * pointer past the value, or NULL. */
++static const char* json_string_after(const char* from, const char* key,
++                                     char* dst, unsigned cap) {
++    char pat[48];
++    snprintf(pat, sizeof pat, "\"%s\"", key);
++    const char* k = strstr(from, pat);
++    if (!k) return NULL;
++    const char* p = k + strlen(pat);
++    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
++    if (*p != ':') return NULL;
++    ++p;
++    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
++    if (*p != '"') return NULL;
++    ++p;
++    unsigned n = 0;
++    while (*p && *p != '"') {
++        char c = *p++;
++        if (c == '\\' && *p) {
++            c = *p++;
++            if (c == 'n') c = '\n';
++            else if (c == 't') c = '\t';
++            else if (c == 'u') {          // \uXXXX: keep ASCII, drop the rest
++                unsigned v = 0;
++                for (int i = 0; i < 4 && isxdigit((unsigned char)*p); ++i, ++p)
++                    v = v * 16 + (unsigned)(isdigit((unsigned char)*p) ? *p - '0' : (tolower((unsigned char)*p) - 'a' + 10));
++                if (v >= 0x80) continue;
++                c = (char)v;
++            }
++        }
++        if (n + 1 < cap) dst[n++] = c;
++    }
++    if (cap) dst[n] = '\0';
++    return *p == '"' ? p + 1 : NULL;
++}
++
++static int ends_with(const char* s, const char* suffix) {
++    size_t n = strlen(s), m = strlen(suffix);
++    return m <= n && strcmp(s + n - m, suffix) == 0;
++}
++
++int launcher_update_parse_release(const char* json, const char* asset_suffix,
++                                  char* tag, unsigned tag_cap,
++                                  char* zip_url, unsigned zip_cap,
++                                  char* sha_url, unsigned sha_cap) {
++    if (tag_cap) tag[0] = '\0';
++    if (zip_cap) zip_url[0] = '\0';
++    if (sha_cap) sha_url[0] = '\0';
++    if (!json || !asset_suffix || !asset_suffix[0]) return 0;
++    json_string_after(json, "tag_name", tag, tag_cap);
++    char sha_suffix[96];
++    snprintf(sha_suffix, sizeof sha_suffix, "%s.sha256", asset_suffix);
++    char url[512];
++    for (const char* p = json; (p = json_string_after(p, "browser_download_url", url, sizeof url));) {
++        if (ends_with(url, asset_suffix) && !zip_url[0]) snprintf(zip_url, zip_cap, "%s", url);
++        else if (ends_with(url, sha_suffix) && !sha_url[0]) snprintf(sha_url, sha_cap, "%s", url);
++    }
++    return tag[0] && zip_url[0];
++}
++
++#if !defined(_WIN32)
++
++int launcher_update_supported(void) { return 0; }
++void launcher_update_configure(const char* repo, const char* asset_suffix,
++                               const char* current_version) {
++    (void)repo; (void)asset_suffix; (void)current_version;
++}
++int launcher_update_configured(void) { return 0; }
++int launcher_update_enabled(void) { return 0; }
++void launcher_update_set_enabled(int on) { (void)on; }
++void launcher_update_check(void) {}
++void launcher_update_download(void) {}
++int launcher_update_apply_and_restart(void) { return 0; }
++void launcher_update_get_status(LauncherUpdateStatus* out) {
++    if (out) memset(out, 0, sizeof *out);
++}
++
++#else  // _WIN32 ---------------------------------------------------------------
++
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#include <winhttp.h>
++#include <bcrypt.h>
++
++#define UPD_STAGING   L"update-staging"
++#define UPD_MANIFEST  L"update-staging\\set-aside.txt"
++#define UPD_SETTINGS  L"update.ini"
++
++static CRITICAL_SECTION g_lock;
++static int g_lock_ready;
++static LauncherUpdateStatus g_status;
++static char g_repo[128], g_suffix[64], g_current[32];
++static char g_zip_url[512], g_sha_url[512];
++static wchar_t g_exe_path[MAX_PATH], g_exe_dir[MAX_PATH], g_exe_name[MAX_PATH];
++static wchar_t g_payload[MAX_PATH];   // unpacked release root, once READY
++static volatile LONG g_busy;
++
++int launcher_update_supported(void) { return 1; }
++
++static void set_state(LauncherUpdateState st, const char* error) {
++    EnterCriticalSection(&g_lock);
++    g_status.state = st;
++    if (error) snprintf(g_status.error, sizeof g_status.error, "%s", error);
++    else g_status.error[0] = '\0';
++    LeaveCriticalSection(&g_lock);
++}
++
++static void set_progress(float f) {
++    EnterCriticalSection(&g_lock);
++    g_status.progress = f;
++    LeaveCriticalSection(&g_lock);
++}
++
++void launcher_update_get_status(LauncherUpdateStatus* out) {
++    if (!out) return;
++    if (!g_lock_ready) { memset(out, 0, sizeof *out); return; }
++    EnterCriticalSection(&g_lock);
++    *out = g_status;
++    LeaveCriticalSection(&g_lock);
++}
++
++static void path_join(wchar_t* dst, size_t cap, const wchar_t* a, const wchar_t* b) {
++    _snwprintf(dst, cap, L"%ls\\%ls", a, b);
++    dst[cap - 1] = 0;
++}
++
++// ---- settings: update.ini, "check = 1"
++
++static void settings_path(wchar_t* out, size_t cap) { path_join(out, cap, g_exe_dir, UPD_SETTINGS); }
++
++int launcher_update_enabled(void) {
++    if (!g_exe_dir[0]) return 0;
++    wchar_t p[MAX_PATH];
++    settings_path(p, MAX_PATH);
++    FILE* f = _wfopen(p, L"rb");
++    if (!f) return 0;
++    char line[128];
++    int on = 0;
++    while (fgets(line, sizeof line, f)) {
++        const char* s = line;
++        while (*s == ' ' || *s == '\t') ++s;
++        if (strncmp(s, "check", 5) != 0) continue;
++        s += 5;
++        while (*s == ' ' || *s == '\t' || *s == '=') ++s;
++        on = *s == '1';
++    }
++    fclose(f);
++    return on;
++}
++
++void launcher_update_set_enabled(int on) {
++    if (!g_exe_dir[0]) return;
++    wchar_t p[MAX_PATH];
++    settings_path(p, MAX_PATH);
++    FILE* f = _wfopen(p, L"wb");
++    if (!f) return;
++    fprintf(f, "; Smashing launcher: look for a newer release on start (1 = yes)\r\ncheck = %d\r\n", on ? 1 : 0);
++    fclose(f);
++}
++
++// ---- finishing a previous update: delete what it set aside
++
++static void delete_tree(const wchar_t* dir) {
++    wchar_t pat[MAX_PATH];
++    path_join(pat, MAX_PATH, dir, L"*");
++    WIN32_FIND_DATAW fd;
++    HANDLE h = FindFirstFileW(pat, &fd);
++    if (h != INVALID_HANDLE_VALUE) {
++        do {
++            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
++            wchar_t sub[MAX_PATH];
++            path_join(sub, MAX_PATH, dir, fd.cFileName);
++            // A link (junction or symlink) is removed itself, never followed:
++            // its target is outside the staging folder.
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
++                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) RemoveDirectoryW(sub);
++                else DeleteFileW(sub);
++                continue;
++            }
++            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) delete_tree(sub);
++            else { SetFileAttributesW(sub, FILE_ATTRIBUTE_NORMAL); DeleteFileW(sub); }
++        } while (FindNextFileW(h, &fd));
++        FindClose(h);
++    }
++    RemoveDirectoryW(dir);
++}
++
++static void finish_previous_update(void) {
++    wchar_t manifest[MAX_PATH], staging[MAX_PATH];
++    path_join(manifest, MAX_PATH, g_exe_dir, UPD_MANIFEST);
++    path_join(staging, MAX_PATH, g_exe_dir, UPD_STAGING);
++    FILE* f = _wfopen(manifest, L"rb");
++    int left = 0;
++    if (f) {
++        wchar_t line[MAX_PATH + 2];
++        while (fgetws(line, MAX_PATH + 2, f)) {
++            size_t n = wcslen(line);
++            while (n && (line[n - 1] == L'\n' || line[n - 1] == L'\r')) line[--n] = 0;
++            if (!n) continue;
++            // Only ever a ".old" file this updater made inside the program folder.
++            if (n < 4 || wcscmp(line + n - 4, L".old") != 0 || wcsstr(line, L"..")) continue;
++            wchar_t full[MAX_PATH];
++            path_join(full, MAX_PATH, g_exe_dir, line);
++            SetFileAttributesW(full, FILE_ATTRIBUTE_NORMAL);
++            if (!DeleteFileW(full) && GetLastError() != ERROR_FILE_NOT_FOUND) left = 1;
++        }
++        fclose(f);
++    }
++    // The old program may still be closing: keep the list for next start.
++    if (!left) delete_tree(staging);
++}
++
++void launcher_update_configure(const char* repo, const char* asset_suffix,
++                               const char* current_version) {
++    if (!g_lock_ready) { InitializeCriticalSection(&g_lock); g_lock_ready = 1; }
++    snprintf(g_repo, sizeof g_repo, "%s", repo ? repo : "");
++    snprintf(g_suffix, sizeof g_suffix, "%s", asset_suffix ? asset_suffix : "");
++    snprintf(g_current, sizeof g_current, "%s", skip_v(current_version));
++    DWORD n = GetModuleFileNameW(NULL, g_exe_path, MAX_PATH);
++    if (n == 0 || n >= MAX_PATH) { g_exe_path[0] = 0; return; }
++    wcscpy(g_exe_dir, g_exe_path);
++    wchar_t* slash = wcsrchr(g_exe_dir, L'\\');
++    if (!slash) { g_exe_dir[0] = 0; return; }
++    wcscpy(g_exe_name, slash + 1);
++    *slash = 0;
++    finish_previous_update();
++}
++
++int launcher_update_configured(void) {
++    return g_repo[0] && g_suffix[0] && g_current[0] && g_exe_dir[0];
++}
++
++// ---- HTTPS via WinHTTP
++
++typedef struct {
++    char* data;       // in-memory body (when `file` is NULL)
++    size_t len, cap;
++    FILE* file;       // or stream to this file
++    int report;       // report download progress
++} Sink;
++
++static int sink_put(Sink* s, const char* buf, DWORD n) {
++    if (s->file) return fwrite(buf, 1, n, s->file) == n;
++    if (s->len + n + 1 > s->cap) {
++        size_t cap = s->cap ? s->cap * 2 : 65536;
++        while (cap < s->len + n + 1) cap *= 2;
++        if (cap > (16u << 20)) return 0;     // a release JSON is never this big
++        char* d = (char*)realloc(s->data, cap);
++        if (!d) return 0;
++        s->data = d;
++        s->cap = cap;
++    }
++    memcpy(s->data + s->len, buf, n);
++    s->len += n;
++    s->data[s->len] = 0;
++    return 1;
++}
++
++/* GET url (https only), following redirects. 1 on HTTP 200. */
++static int http_get(const char* url, Sink* sink, char* err, size_t err_cap) {
++    wchar_t wurl[1024];
++    if (!MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 1024)) {
++        snprintf(err, err_cap, "The download address is too long.");
++        return 0;
++    }
++    URL_COMPONENTS uc;
++    memset(&uc, 0, sizeof uc);
++    uc.dwStructSize = sizeof uc;
++    wchar_t host[256], path[1024];
++    uc.lpszHostName = host; uc.dwHostNameLength = 256;
++    uc.lpszUrlPath = path; uc.dwUrlPathLength = 1024;
++    wchar_t extra[512];
++    uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 512;
++    if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
++        snprintf(err, err_cap, "The download address isn't a secure https link.");
++        return 0;
++    }
++    wchar_t object[1536];
++    _snwprintf(object, 1536, L"%ls%ls", path, extra);
++    object[1535] = 0;
++
++    int ok = 0;
++    HINTERNET ses = WinHttpOpen(L"recomp-ui-launcher-updater/1",
++                                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
++                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
++    if (!ses) ses = WinHttpOpen(L"recomp-ui-launcher-updater/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
++                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
++    HINTERNET con = ses ? WinHttpConnect(ses, host, uc.nPort, 0) : NULL;
++    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", object, NULL, WINHTTP_NO_REFERER,
++                                             WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
++    if (!req) {
++        snprintf(err, err_cap, "Couldn't reach GitHub (is the internet connected?).");
++        goto done;
++    }
++    WinHttpSetTimeouts(req, 15000, 15000, 30000, 60000);
++    {
++        const wchar_t* hdr = L"Accept: application/vnd.github+json, application/octet-stream\r\n";
++        if (!WinHttpSendRequest(req, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
++            !WinHttpReceiveResponse(req, NULL)) {
++            snprintf(err, err_cap, "Couldn't reach GitHub (is the internet connected?).");
++            goto done;
++        }
++    }
++    {
++        DWORD code = 0, sz = sizeof code;
++        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
++                            WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
++        if (code != 200) {
++            if (code == 404) snprintf(err, err_cap, "GitHub has no release to update to yet.");
++            else if (code == 403 || code == 429) snprintf(err, err_cap, "GitHub asked us to slow down. Try again in an hour.");
++            else snprintf(err, err_cap, "GitHub answered with error %lu.", (unsigned long)code);
++            goto done;
++        }
++    }
++    {
++        DWORD total = 0, sz = sizeof total;
++        if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
++                                 WINHTTP_HEADER_NAME_BY_INDEX, &total, &sz, WINHTTP_NO_HEADER_INDEX))
++            total = 0;
++        if (sink->report) set_progress(total ? 0.0f : -1.0f);
++        unsigned long long got = 0;
++        char buf[65536];
++        for (;;) {
++            DWORD n = 0;
++            if (!WinHttpReadData(req, buf, sizeof buf, &n)) {
++                snprintf(err, err_cap, "The download was interrupted.");
++                goto done;
++            }
++            if (n == 0) break;
++            if (!sink_put(sink, buf, n)) {
++                snprintf(err, err_cap, "Couldn't save the download (is the disk full?).");
++                goto done;
++            }
++            got += n;
++            if (sink->report && total) set_progress((float)((double)got / (double)total));
++        }
++    }
++    ok = 1;
++done:
++    if (req) WinHttpCloseHandle(req);
++    if (con) WinHttpCloseHandle(con);
++    if (ses) WinHttpCloseHandle(ses);
++    return ok;
++}
++
++// ---- check
++
++static DWORD WINAPI check_thread(LPVOID arg) {
++    (void)arg;
++    char url[256], err[192] = "";
++    snprintf(url, sizeof url, "https://api.github.com/repos/%s/releases/latest", g_repo);
++    Sink s;
++    memset(&s, 0, sizeof s);
++    if (!http_get(url, &s, err, sizeof err)) {
++        free(s.data);
++        set_state(LAUNCHER_UPDATE_FAILED, err);
++        InterlockedExchange(&g_busy, 0);
++        return 0;
++    }
++    char tag[64];
++    int found = launcher_update_parse_release(s.data, g_suffix, tag, sizeof tag,
++                                              g_zip_url, sizeof g_zip_url,
++                                              g_sha_url, sizeof g_sha_url);
++    free(s.data);
++    if (!tag[0]) {
++        set_state(LAUNCHER_UPDATE_FAILED, "GitHub's answer didn't name a release.");
++    } else if (!launcher_update_version_newer(tag, g_current)) {
++        set_state(LAUNCHER_UPDATE_CURRENT, NULL);
++    } else {
++        EnterCriticalSection(&g_lock);
++        snprintf(g_status.latest, sizeof g_status.latest, "%s", skip_v(tag));
++        snprintf(g_status.notes_url, sizeof g_status.notes_url,
++                 "https://github.com/%s/releases/tag/%s", g_repo, tag);
++        LeaveCriticalSection(&g_lock);
++        if (!found) set_state(LAUNCHER_UPDATE_FAILED, "The new release has no Windows download yet.");
++        else if (!g_sha_url[0]) set_state(LAUNCHER_UPDATE_FAILED, "The new release has no checksum file, so it can't be checked safely.");
++        else set_state(LAUNCHER_UPDATE_AVAILABLE, NULL);
++    }
++    InterlockedExchange(&g_busy, 0);
++    return 0;
++}
++
++void launcher_update_check(void) {
++    if (!launcher_update_configured()) return;
++    LauncherUpdateStatus st;
++    launcher_update_get_status(&st);
++    if (st.state == LAUNCHER_UPDATE_DOWNLOADING || st.state == LAUNCHER_UPDATE_READY) return;
++    if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
++    set_state(LAUNCHER_UPDATE_CHECKING, NULL);
++    HANDLE t = CreateThread(NULL, 0, check_thread, NULL, 0, NULL);
++    if (t) CloseHandle(t);
++    else { set_state(LAUNCHER_UPDATE_FAILED, "Couldn't start the update check."); InterlockedExchange(&g_busy, 0); }
++}
++
++// ---- download, verify, unpack
++
++static int sha256_file(const wchar_t* path, char hex[65]) {
++    BCRYPT_ALG_HANDLE alg = NULL;
++    BCRYPT_HASH_HANDLE h = NULL;
++    int ok = 0;
++    FILE* f = _wfopen(path, L"rb");
++    if (!f) return 0;
++    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) != 0) goto done;
++    if (BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0) != 0) goto done;
++    {
++        unsigned char buf[65536];
++        size_t n;
++        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
++            if (BCryptHashData(h, buf, (ULONG)n, 0) != 0) goto done;
++        unsigned char d[32];
++        if (BCryptFinishHash(h, d, sizeof d, 0) != 0) goto done;
++        for (int i = 0; i < 32; ++i) snprintf(hex + i * 2, 3, "%02x", d[i]);
++        ok = 1;
++    }
++done:
++    if (h) BCryptDestroyHash(h);
++    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
++    fclose(f);
++    return ok;
++}
++
++/* The first 64 hex digits in a .sha256 file ("<hash>  <name>" or just the hash). */
++static int expected_hash(const char* text, char out[65]) {
++    int n = 0;
++    for (const char* p = text; p && *p && n < 64; ++p) {
++        if (isxdigit((unsigned char)*p)) out[n++] = (char)tolower((unsigned char)*p);
++        else if (n) n = 0;      // a shorter hex run (e.g. in a name) doesn't count
++    }
++    out[n] = 0;
++    return n == 64;
++}
++
++static int file_exists(const wchar_t* p) {
++    DWORD a = GetFileAttributesW(p);
++    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
++}
++
++/* Unpack with Windows' own tar.exe (Windows 10 1803 and later read zip). */
++static int unzip(const wchar_t* zip, const wchar_t* dest, char* err, size_t err_cap) {
++    wchar_t tar[MAX_PATH];
++    UINT n = GetSystemDirectoryW(tar, MAX_PATH);
++    if (!n || n >= MAX_PATH - 10) { snprintf(err, err_cap, "Couldn't find Windows' unzip tool."); return 0; }
++    wcscat(tar, L"\\tar.exe");
++    if (!file_exists(tar)) {
++        snprintf(err, err_cap, "This version of Windows can't unpack the update. Download it from GitHub instead.");
++        return 0;
++    }
++    wchar_t cmd[3 * MAX_PATH];
++    _snwprintf(cmd, 3 * MAX_PATH, L"\"%ls\" -xf \"%ls\" -C \"%ls\"", tar, zip, dest);
++    cmd[3 * MAX_PATH - 1] = 0;
++    STARTUPINFOW si;
++    PROCESS_INFORMATION pi;
++    memset(&si, 0, sizeof si);
++    si.cb = sizeof si;
++    if (!CreateProcessW(tar, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
++        snprintf(err, err_cap, "Couldn't unpack the update.");
++        return 0;
++    }
++    WaitForSingleObject(pi.hProcess, 5 * 60 * 1000);
++    DWORD code = 1;
++    GetExitCodeProcess(pi.hProcess, &code);
++    CloseHandle(pi.hProcess);
++    CloseHandle(pi.hThread);
++    if (code != 0) { snprintf(err, err_cap, "The update didn't unpack cleanly."); return 0; }
++    return 1;
++}
++
++/* The unpacked release's root: `dir` itself, or its only subfolder, whichever
++ * holds this program's .exe. */
++static int find_payload(const wchar_t* dir, wchar_t* out) {
++    wchar_t p[MAX_PATH];
++    path_join(p, MAX_PATH, dir, g_exe_name);
++    if (file_exists(p)) { wcscpy(out, dir); return 1; }
++    wchar_t pat[MAX_PATH];
++    path_join(pat, MAX_PATH, dir, L"*");
++    WIN32_FIND_DATAW fd;
++    HANDLE h = FindFirstFileW(pat, &fd);
++    int found = 0;
++    if (h == INVALID_HANDLE_VALUE) return 0;
++    do {
++        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
++        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
++        wchar_t sub[MAX_PATH];
++        path_join(sub, MAX_PATH, dir, fd.cFileName);
++        path_join(p, MAX_PATH, sub, g_exe_name);
++        if (file_exists(p)) { wcscpy(out, sub); found = 1; break; }
++    } while (FindNextFileW(h, &fd));
++    FindClose(h);
++    return found;
++}
++
++static DWORD WINAPI download_thread(LPVOID arg) {
++    (void)arg;
++    char err[192] = "";
++    wchar_t staging[MAX_PATH], zip[MAX_PATH], unpacked[MAX_PATH];
++    path_join(staging, MAX_PATH, g_exe_dir, UPD_STAGING);
++    delete_tree(staging);
++    if (!CreateDirectoryW(staging, NULL)) {
++        set_state(LAUNCHER_UPDATE_FAILED, "Couldn't make a folder for the update beside the program.");
++        goto out;
++    }
++    path_join(zip, MAX_PATH, staging, L"release.zip");
++    path_join(unpacked, MAX_PATH, staging, L"files");
++
++    {   // the checksum first: it is tiny, and without it nothing is trusted
++        Sink s;
++        memset(&s, 0, sizeof s);
++        char want[65];
++        if (!http_get(g_sha_url, &s, err, sizeof err)) { free(s.data); set_state(LAUNCHER_UPDATE_FAILED, err); goto out; }
++        int good = expected_hash(s.data, want);
++        free(s.data);
++        if (!good) { set_state(LAUNCHER_UPDATE_FAILED, "The release's checksum file is unreadable."); goto out; }
++
++        Sink z;
++        memset(&z, 0, sizeof z);
++        z.report = 1;
++        z.file = _wfopen(zip, L"wb");
++        if (!z.file) { set_state(LAUNCHER_UPDATE_FAILED, "Couldn't save the download beside the program."); goto out; }
++        int got = http_get(g_zip_url, &z, err, sizeof err);
++        fclose(z.file);
++        if (!got) { set_state(LAUNCHER_UPDATE_FAILED, err); goto out; }
++
++        char have[65];
++        if (!sha256_file(zip, have) || strcmp(have, want) != 0) {
++            set_state(LAUNCHER_UPDATE_FAILED, "The download didn't match its checksum, so it wasn't used. Try again.");
++            goto out;
++        }
++    }
++    if (!CreateDirectoryW(unpacked, NULL) || !unzip(zip, unpacked, err, sizeof err)) {
++        set_state(LAUNCHER_UPDATE_FAILED, err[0] ? err : "Couldn't unpack the update.");
++        goto out;
++    }
++    DeleteFileW(zip);
++    if (!find_payload(unpacked, g_payload)) {
++        set_state(LAUNCHER_UPDATE_FAILED, "The download doesn't contain this program, so it wasn't used.");
++        goto out;
++    }
++    set_state(LAUNCHER_UPDATE_READY, NULL);
++out:
++    InterlockedExchange(&g_busy, 0);
++    return 0;
++}
++
++void launcher_update_download(void) {
++    if (!launcher_update_configured() || !g_zip_url[0] || !g_sha_url[0]) return;
++    if (InterlockedCompareExchange(&g_busy, 1, 0) != 0) return;
++    set_progress(0.0f);
++    set_state(LAUNCHER_UPDATE_DOWNLOADING, NULL);
++    HANDLE t = CreateThread(NULL, 0, download_thread, NULL, 0, NULL);
++    if (t) CloseHandle(t);
++    else { set_state(LAUNCHER_UPDATE_FAILED, "Couldn't start the download."); InterlockedExchange(&g_busy, 0); }
++}
++
++// ---- apply
++
++/* Files a player owns: a release may ship a default, but it never replaces one
++ * already there. Compared against the path relative to the program folder. */
++static int player_owned(const wchar_t* rel) {
++    static const wchar_t* const names[] = {
++        L"settings.toml", L"keybinds.ini", L"input.ini", L"config.ini",
++        L"smashing.ini", L"update.ini", L"disc.cfg", L"moderation.ini",
++        L"overlay_captures.json",
++    };
++    if (!_wcsnicmp(rel, L"saves\\", 6)) return 1;
++    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i)
++        if (!_wcsicmp(rel, names[i])) return 1;
++    size_t n = wcslen(rel);
++    return n > 4 && !_wcsicmp(rel + n - 4, L".mcd");
++}
++
++typedef struct {
++    FILE* manifest;
++    wchar_t done[512][MAX_PATH];   // relative paths swapped so far, to undo
++    int done_count;
++    int failed;
++} Apply;
++
++static void undo(Apply* a) {
++    for (int i = a->done_count - 1; i >= 0; --i) {
++        wchar_t dst[MAX_PATH], old[MAX_PATH];
++        path_join(dst, MAX_PATH, g_exe_dir, a->done[i]);
++        _snwprintf(old, MAX_PATH, L"%ls.old", dst);
++        old[MAX_PATH - 1] = 0;
++        if (file_exists(old)) MoveFileExW(old, dst, MOVEFILE_REPLACE_EXISTING);
++        else DeleteFileW(dst);   // it was new in this release
++    }
++}
++
++static void apply_dir(Apply* a, const wchar_t* src_root, const wchar_t* rel) {
++    wchar_t src_dir[MAX_PATH], pat[MAX_PATH];
++    if (rel[0]) path_join(src_dir, MAX_PATH, src_root, rel); else wcscpy(src_dir, src_root);
++    path_join(pat, MAX_PATH, src_dir, L"*");
++    WIN32_FIND_DATAW fd;
++    HANDLE h = FindFirstFileW(pat, &fd);
++    if (h == INVALID_HANDLE_VALUE) return;
++    do {
++        if (a->failed) break;
++        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
++        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;   // a release never ships links
++        wchar_t r[MAX_PATH];
++        if (rel[0]) path_join(r, MAX_PATH, rel, fd.cFileName); else wcscpy(r, fd.cFileName);
++        wchar_t src[MAX_PATH], dst[MAX_PATH];
++        path_join(src, MAX_PATH, src_root, r);
++        path_join(dst, MAX_PATH, g_exe_dir, r);
++        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
++            CreateDirectoryW(dst, NULL);
++            apply_dir(a, src_root, r);
++            continue;
++        }
++        if (player_owned(r) && file_exists(dst)) continue;
++        if (a->done_count >= 512) { a->failed = 1; break; }
++        if (file_exists(dst)) {
++            wchar_t old[MAX_PATH];
++            _snwprintf(old, MAX_PATH, L"%ls.old", dst);
++            old[MAX_PATH - 1] = 0;
++            // A running .exe or loaded .dll can be renamed, though not replaced.
++            if (!MoveFileExW(dst, old, MOVEFILE_REPLACE_EXISTING)) { a->failed = 1; break; }
++            fwprintf(a->manifest, L"%ls.old\n", r);
++        }
++        wcscpy(a->done[a->done_count++], r);
++        if (!MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) { a->failed = 1; break; }
++    } while (FindNextFileW(h, &fd));
++    FindClose(h);
++}
++
++int launcher_update_apply_and_restart(void) {
++    LauncherUpdateStatus st;
++    launcher_update_get_status(&st);
++    if (st.state != LAUNCHER_UPDATE_READY || !g_payload[0]) return 0;
++    wchar_t manifest[MAX_PATH];
++    path_join(manifest, MAX_PATH, g_exe_dir, UPD_MANIFEST);
++    static Apply a;   // big; one update per run
++    memset(&a, 0, sizeof a);
++    a.manifest = _wfopen(manifest, L"wb");
++    if (!a.manifest) { set_state(LAUNCHER_UPDATE_FAILED, "Couldn't write the update's notes beside the program."); return 0; }
++    apply_dir(&a, g_payload, L"");
++    fflush(a.manifest);
++    if (a.failed) {
++        undo(&a);
++        fclose(a.manifest);
++        DeleteFileW(manifest);
++        set_state(LAUNCHER_UPDATE_FAILED,
++                  "A file was in use, so nothing was changed. Close other copies of the game and try again.");
++        return 0;
++    }
++    fclose(a.manifest);
++
++    // Start the new program with the same arguments; it deletes the .old files.
++    STARTUPINFOW si;
++    PROCESS_INFORMATION pi;
++    memset(&si, 0, sizeof si);
++    si.cb = sizeof si;
++    wchar_t* cmd = _wcsdup(GetCommandLineW());
++    BOOL started = cmd && CreateProcessW(g_exe_path, cmd, NULL, NULL, FALSE, 0, NULL, g_exe_dir, &si, &pi);
++    free(cmd);
++    if (!started) {
++        set_state(LAUNCHER_UPDATE_FAILED, "The update is installed, but the game didn't restart. Start it again yourself.");
++        return 0;
++    }
++    CloseHandle(pi.hProcess);
++    CloseHandle(pi.hThread);
++    return 1;
++}
++
++#endif  // _WIN32
+diff --git a/src/common/launcher_update.h b/src/common/launcher_update.h
+new file mode 100644
+index 0000000..24dcfe0
+--- /dev/null
++++ b/src/common/launcher_update.h
+@@ -0,0 +1,85 @@
++// launcher_update.h - opt-in self-update from a title's GitHub releases.
++//
++// A title turns this on with an [update] section in theme_game.ini (see
++// launcher_theme_overrides.h). The player then gets a "Check for updates"
++// switch in the launcher; it is off until they turn it on, because it talks to
++// the internet. When on, the launcher asks GitHub for the latest release once
++// per start. A newer version can be downloaded, checked against the release's
++// .sha256 file, unpacked beside the program and swapped in on restart. Saves
++// and the player's own settings files are never replaced.
++//
++// Every network and file step runs on a worker thread; the UI polls
++// launcher_update_get_status() each frame.
++//
++// Windows only for now. Elsewhere launcher_update_supported() is 0 and the
++// launcher shows nothing.
++
++#pragma once
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef enum {
++    LAUNCHER_UPDATE_IDLE = 0,     // nothing asked yet
++    LAUNCHER_UPDATE_CHECKING,     // asking GitHub for the latest release
++    LAUNCHER_UPDATE_CURRENT,      // this is the newest release
++    LAUNCHER_UPDATE_AVAILABLE,    // `latest` is newer; nothing downloaded yet
++    LAUNCHER_UPDATE_DOWNLOADING,  // fetching, checking and unpacking it
++    LAUNCHER_UPDATE_READY,        // unpacked and checked; restart to apply
++    LAUNCHER_UPDATE_FAILED        // see `error`; a new check or download may retry
++} LauncherUpdateState;
++
++typedef struct {
++    LauncherUpdateState state;
++    char latest[32];              // newest release's version, without the leading "v"
++    char notes_url[256];          // the release's page on GitHub
++    char error[192];              // one plain sentence for the player
++    float progress;               // 0..1 while downloading; -1 when the size is unknown
++} LauncherUpdateStatus;
++
++// 1 where this build can update itself (Windows).
++int launcher_update_supported(void);
++
++// Where updates come from: `repo` is "owner/name" on GitHub; the release asset
++// is the one whose name ends with `asset_suffix` (e.g. "-windows-x64.zip"),
++// and its checksum is that name plus ".sha256". `current_version` is this
++// build's version ("0.3.0" or "v0.3.0"). Call once at start-up, before any
++// other call. Also finishes a previous update: files it set aside are deleted.
++void launcher_update_configure(const char* repo, const char* asset_suffix,
++                               const char* current_version);
++
++// 1 when launcher_update_configure got a repo, an asset suffix and a version.
++int launcher_update_configured(void);
++
++// The player's switch, kept in update.ini beside the program. Off by default.
++int launcher_update_enabled(void);
++void launcher_update_set_enabled(int on);
++
++// Start a check (no-op while one is running or after a download began).
++void launcher_update_check(void);
++// Start downloading the release the last check found (state AVAILABLE or FAILED
++// after a failed download).
++void launcher_update_download(void);
++// Swap the unpacked release in and start the new program. Returns 1 when the
++// new program was started: the caller must then quit at once. Returns 0 and
++// leaves the old files in place on failure (the status says why).
++int launcher_update_apply_and_restart(void);
++
++void launcher_update_get_status(LauncherUpdateStatus* out);
++
++// 1 when version a is newer than version b ("0.10.0" > "0.9.2"; a leading "v"
++// is ignored; missing parts count as 0). Exposed for tests.
++int launcher_update_version_newer(const char* a, const char* b);
++
++// Pull "tag_name" and the two asset URLs out of a GitHub release JSON. Each
++// output is "" when absent. Returns 1 when tag and zip URL were found. Exposed
++// for tests.
++int launcher_update_parse_release(const char* json, const char* asset_suffix,
++                                  char* tag, unsigned tag_cap,
++                                  char* zip_url, unsigned zip_cap,
++                                  char* sha_url, unsigned sha_cap);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/proto_main.c b/src/proto_main.c
+index 3a0ac1b..f54050e 100644
+--- a/src/proto_main.c
++++ b/src/proto_main.c
+@@ -14,6 +14,7 @@
+ #include "launcher_platform.h"
+ #include "launcher_profile.h"
+ #include "launcher_theme.h"
++#include "launcher_theme_overrides.h"
+ 
+ #include <stdio.h>
+ #include <string.h>
+@@ -974,12 +975,23 @@ int main(int argc, char** argv) {
+             launcher_model_rom_verified(&model), model.rom_size);
+     if (model.rom_detail[0]) fprintf(stderr, "[proto] rom: %s\n", model.rom_detail);
+ 
+-    LauncherTheme theme = launcher_theme_by_name(gi.theme);
++    /* Harness-only: LNG_ASSETS=<assets folder> previews a title's own
++     * theme_game.ini (colors, [shell], [map], [update]) and art, the way
++     * recomp_launcher_run_window() loads them for a real host. */
++    const char* assets = SDL_getenv("LNG_ASSETS");
++    if (assets && assets[0]) {
++        char theme_path[4200];
++        snprintf(theme_path, sizeof theme_path, "%s/theme_game.ini", assets);
++        launcher_theme_load_game_overrides(theme_path);
++        launcher_backend_set_assets_directory(assets);
++    }
++    LauncherTheme theme = launcher_theme_for_game(gi.theme);
+ 
+     char title[128];
+     snprintf(title, sizeof(title), "Recomp UI — Launcher [%s]", launcher_backend_name());
+ 
+     LauncherPlatform plat;
++    launcher_platform_request_frameless(launcher_theme_game_wants_frameless());
+     if (!launcher_platform_open(&plat, title, 1100, 880)) {
+         fprintf(stderr, "[proto] platform init failed; a real host would boot as if skipped.\n");
+         return 2;
+diff --git a/tests/launcher_netplay_handoff_test.c b/tests/launcher_netplay_handoff_test.c
+index b704100..c47067d 100644
+--- a/tests/launcher_netplay_handoff_test.c
++++ b/tests/launcher_netplay_handoff_test.c
+@@ -23,6 +23,7 @@ static int window_opened = 0;
+ static bool hidden_window;
+ static const char* assets_directory;
+ void launcher_platform_set_hidden_window(bool value) { hidden_window=value; }
++void launcher_platform_request_frameless(bool value) { (void)value; }
+ void launcher_backend_set_assets_directory(const char* directory) { assets_directory=directory; }
+ bool launcher_platform_open_on_window(LauncherPlatform* p, SDL_Window* window) {
+     (void)p;(void)window;abort();return false;
+diff --git a/tests/launcher_settings_test.c b/tests/launcher_settings_test.c
+index 1f40ded..3933dbc 100644
+--- a/tests/launcher_settings_test.c
++++ b/tests/launcher_settings_test.c
+@@ -37,6 +37,7 @@ bool launcher_platform_open_on_window(LauncherPlatform* p, SDL_Window* window) {
+ void launcher_platform_set_icon(LauncherPlatform* p, const char* icon) { (void)p; (void)icon; }
+ void launcher_platform_set_quit_sdl(bool value) { (void)value; }
+ void launcher_platform_set_hidden_window(bool value) { (void)value; }
++void launcher_platform_request_frameless(bool value) { (void)value; }
+ void launcher_backend_set_assets_directory(const char* directory) { (void)directory; }
+ void launcher_boot_timing_mark(const char* phase) { (void)phase; }
+ int launcher_file_picker_selftest(void) { return 0; }
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index 7389f09..30fd202 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -102,8 +102,31 @@ static int test_load_file_applies(void) {
+     return expect(near(t.accent.r, 0xEC / 255.0f), "loaded file applies");
+ }
+ 
++static int test_update_section(void) {
++    LauncherUpdateSource u;
++    const int n = launcher_update_source_parse(
++        "[shell]\nrepo = nope/nope\n[update]\nrepo = TerpToke/SmashingRecomp ; where releases live\n"
++        "asset = -windows-x64.zip\n", &u);
++    int ok = expect(n == 2, "[update] reads two keys");
++    ok &= expect(strcmp(u.repo, "TerpToke/SmashingRecomp") == 0, "[update] repo");
++    ok &= expect(strcmp(u.asset, "-windows-x64.zip") == 0, "[update] asset");
++    launcher_update_source_parse("[update]\nrepo = a/b/../c\nasset = x.zip\n", &u);
++    ok &= expect(u.repo[0] == '\0', "[update] repo must be owner/name");
++    launcher_update_source_parse("[update]\nrepo = evil repo/x\n", &u);
++    ok &= expect(u.repo[0] == '\0', "[update] repo without spaces");
++    return ok;
++}
++
++static int test_shell_frame(void) {
++    LauncherShell s;
++    launcher_shell_parse("[shell]\nstyle = expedition\nframe = borderless\n", &s);
++    return expect(strcmp(s.frame, "borderless") == 0, "[shell] frame");
++}
++
+ int main(void) {
+     int ok = 1;
++    ok &= test_update_section();
++    ok &= test_shell_frame();
+     ok &= test_accent_hex_applies();
+     ok &= test_alpha_suffix_applies();
+     ok &= test_unset_token_keeps_scheme();
