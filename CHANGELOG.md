@@ -6,13 +6,15 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-16
+## [0.3.1] - 2026-12-18
 
 ### Added
 - Updates from the launcher: turn on "Check for updates when the launcher
   opens" under PLAY, and when a new version is out, press Update. The
   download is checked against the release's checksum and swapped in when you
   restart, and your saves and settings are kept. Off unless you turn it on.
+  Only an installed release updates itself: a folder you built from source
+  never offers updates, so a release can't replace your own build.
 - A borderless launcher window: the header is now one slim title strip, with
   the name, tabs, disc status and minimize, maximize and close all on one
   line. Drag the strip to move the window.

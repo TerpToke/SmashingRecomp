@@ -866,10 +866,10 @@ index bd63a6a..3418244 100644
  // save. Each stop is a place on the map image with the save bits that mark
 diff --git a/src/common/launcher_update.c b/src/common/launcher_update.c
 new file mode 100644
-index 0000000..a661383
+index 0000000..0c25b11
 --- /dev/null
 +++ b/src/common/launcher_update.c
-@@ -0,0 +1,697 @@
+@@ -0,0 +1,705 @@
 +// launcher_update.c - see launcher_update.h.
 +#include "launcher_update.h"
 +
@@ -997,6 +997,7 @@ index 0000000..a661383
 +static char g_zip_url[512], g_sha_url[512];
 +static wchar_t g_exe_path[MAX_PATH], g_exe_dir[MAX_PATH], g_exe_name[MAX_PATH];
 +static wchar_t g_payload[MAX_PATH];   // unpacked release root, once READY
++static int g_release_install;         // RELEASE_MANIFEST.json sits beside the program
 +static volatile LONG g_busy;
 +
 +int launcher_update_supported(void) { return 1; }
@@ -1128,10 +1129,17 @@ index 0000000..a661383
 +    wcscpy(g_exe_name, slash + 1);
 +    *slash = 0;
 +    finish_previous_update();
++    // Only an installed release updates itself. Every release zip carries
++    // RELEASE_MANIFEST.json beside the program; a developer's build folder does
++    // not, and swapping a release over it would replace their own build.
++    wchar_t manifest[MAX_PATH];
++    path_join(manifest, MAX_PATH, g_exe_dir, L"RELEASE_MANIFEST.json");
++    const DWORD attrs = GetFileAttributesW(manifest);
++    g_release_install = attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
 +}
 +
 +int launcher_update_configured(void) {
-+    return g_repo[0] && g_suffix[0] && g_current[0] && g_exe_dir[0];
++    return g_repo[0] && g_suffix[0] && g_current[0] && g_exe_dir[0] && g_release_install;
 +}
 +
 +// ---- HTTPS via WinHTTP
@@ -1569,10 +1577,10 @@ index 0000000..a661383
 +#endif  // _WIN32
 diff --git a/src/common/launcher_update.h b/src/common/launcher_update.h
 new file mode 100644
-index 0000000..24dcfe0
+index 0000000..c5797b9
 --- /dev/null
 +++ b/src/common/launcher_update.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,88 @@
 +// launcher_update.h - opt-in self-update from a title's GitHub releases.
 +//
 +// A title turns this on with an [update] section in theme_game.ini (see
@@ -1624,7 +1632,10 @@ index 0000000..24dcfe0
 +void launcher_update_configure(const char* repo, const char* asset_suffix,
 +                               const char* current_version);
 +
-+// 1 when launcher_update_configure got a repo, an asset suffix and a version.
++// 1 when launcher_update_configure got a repo, an asset suffix and a version,
++// and the program is an installed release (RELEASE_MANIFEST.json beside it).
++// A development build folder never offers updates, so a release can't be
++// swapped over it.
 +int launcher_update_configured(void);
 +
 +// The player's switch, kept in update.ini beside the program. Off by default.
