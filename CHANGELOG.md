@@ -6,6 +6,10 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The postcards on the map now show when your disc is a CHD too. Before, a
+  CHD got stamps instead of the game's own postcards.
+
 ## [0.3.1] - 2026-12-18
 
 ### Added
