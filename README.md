@@ -76,15 +76,15 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
    `Get-FileHash -Algorithm SHA256 <zip>` and compare the result with the
    `.sha256` file published alongside the release.
 3. Run `SmashingRecomp.exe`.
-4. Select your disc (the `.cue`, or the `.chd`). The launcher checks it before
-   anything starts.
+4. Select your disc: the `.cue`, the `.bin` on its own, or the `.chd`. The
+   launcher checks it before anything starts.
 5. Press **Play**.
 
-**Installing through DecompBuddy?** By default, DecompBuddy moves the disc file
-you pick into its own install folder. Smashing needs a `.cue`'s `.bin` beside
-it, so if only the `.cue` moves, the disc can't be read. Use a `.chd` (one
-file), turn the move off in DecompBuddy, or pick a copy of your dump rather
-than the original.
+**Installing through DecompBuddy?** DecompBuddy asks for one disc file and, by
+default, moves it into the game's `Game Files` folder. Give it the `.bin` (or
+a `.chd`), then select that file in Smashing's launcher. If you give it the
+`.cue`, only the `.cue` moves and its `.bin` stays behind; the launcher then
+says which file is missing.
 
 To stay current, turn on **Check for updates when the launcher opens** under
 PLAY. When a new version is out, press **Update**: the download is checked
@@ -165,8 +165,6 @@ read from your save, with the game's own postcards pinned to it. **0.3.1**
 tidies the window and adds opt-in updates, so it's the last version you need
 to download by hand. Next:
 
-- **Discs:** accept a lone `.bin`, a clear message when a `.cue`'s `.bin` is
-  missing, and postcards from `.chd` discs
 - **Quality:** HD texture packs, better cutscene presentation (widescreen was
   tried and shelved: the game's backgrounds are painted 512 pixels wide)
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
