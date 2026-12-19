@@ -141,10 +141,10 @@ index 3a0c677f..0254057a 100644
  // launcher/provider call. This is title policy, independent of mod selections.
  inline std::vector<std::string>& required_disc_sha256() {
 diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
-index db937a15..d2e3b6fc 100644
+index db937a15..bcdaa72c 100644
 --- a/runtime/src/main.cpp
 +++ b/runtime/src/main.cpp
-@@ -13142,6 +13142,44 @@ static std::string g_session_disc_fp;
+@@ -13142,6 +13142,45 @@ static std::string g_session_disc_fp;
  static std::filesystem::path g_launcher_disc_path;
  static bool        g_session_netplay_disc_ok = false;
  
@@ -185,11 +185,12 @@ index db937a15..d2e3b6fc 100644
 +    worker.join();
 +    return result == 1;
 +}
++#endif
 +
  #if defined(RECOMP_LAUNCHER)
  // Host verification/inspection callbacks for the shared recomp-ui launcher.
  // The launcher re-runs these on every disc/memory-card change so the "Disc
-@@ -20449,6 +20487,9 @@ int main(int argc, char** argv) {
+@@ -20449,6 +20488,9 @@ int main(int argc, char** argv) {
              game_has_disc_crc = gc.has_disc_crc;
              game_disc_crc     = gc.disc_crc;
              PSXRecompV4::required_disc_sha256() = gc.required_disc_sha256;
@@ -199,7 +200,7 @@ index db937a15..d2e3b6fc 100644
              PSXRecompV4::required_disc_hint() = gc.required_disc_hint;
              PSXRecompV4::required_disc_fps() = gc.required_disc_fps;
              resolved_audio_buffer_ms = gc.runtime.audio_buffer_ms;
-@@ -22087,6 +22128,14 @@ int main(int argc, char** argv) {
+@@ -22087,6 +22129,14 @@ int main(int argc, char** argv) {
                  return qrc;
              }
  #endif
