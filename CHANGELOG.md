@@ -9,6 +9,9 @@ All notable changes to Smashing are recorded here. The format follows
 ### Fixed
 - The postcards on the map now show when your disc is a CHD too. Before, a
   CHD got stamps instead of the game's own postcards.
+- Picking a CHD disc no longer freezes the launcher for a long while, and
+  Play no longer seems to hang with a CHD. The disc check reads the whole
+  CHD once per session instead of three times.
 
 ## [0.3.1] - 2026-12-18
 
