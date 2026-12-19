@@ -1,9 +1,21 @@
 # Smashing Roadmap
 
-*Last updated: 16 December 2026*
+*Last updated: 19 December 2026*
 
-This document describes the planned direction of Smashing. It is a statement of
-intent, not a schedule; priorities may change.
+This document describes where Smashing has been and where it's going. It is a
+statement of intent, not a schedule; priorities may change.
+
+## Where we are
+
+The game is finished in the way that matters most: it is playable from the
+first chapter to the last, from your own disc, at the original speed. Six days after the first playtest build, Smashing has a
+launcher of its own, a map that remembers your expedition, the game's own
+postcards pinned to it, and updates that arrive when you ask for them.
+
+What's left is polish, reach and sharing. Polish: fuller launcher pages,
+per-level checks against the original, nicer cutscenes. Reach: Linux, the
+Steam Deck, more installers. Sharing: packaging the pieces that aren't
+specific to this game so other ports can use them.
 
 ## Status key
 
@@ -25,8 +37,8 @@ intent, not a schedule; priorities may change.
    from the original release. Players supply their own verified disc.
 3. **Free, permanently.** Every version, feature and update is free to download
    and play. Support never unlocks content.
-4. **Nothing hidden.** Network features are opt-in, and Smashing never
-   downloads or installs anything on its own.
+4. **Nothing hidden.** Network features are opt-in. Smashing never downloads
+   or installs anything until you press the button that says so.
 5. **Built to share.** Work that is not specific to this game is designed to be
    reused by other ports (see [The Recomp Title Kit](#the-recomp-title-kit)).
 
@@ -76,31 +88,45 @@ jungle behind the page, and a map that remembers where you've been.
 | Expedition launcher: jungle scene, brand and tabs across the top, big PLAY button, memory-card saves on the Play page | Done | `theme_game.ini` `[shell]` |
 | Progress map read from the game's own save, chapter by chapter | Done | `theme_game.ini` `[map]`; see [docs/research/save-format.md](docs/research/save-format.md) |
 | The game's "Postcards from the Wild" pinned to the map, read from your own disc at start-up | Done | cue/bin and iso; never shipped with Smashing |
-| Postcards from a `.chd` disc | Planned | Until then, finished countries get a stamp instead |
 | Best preset matches the display's resolution | Done | `theme_game.ini` `best_resolution` |
 | Discord status off on a new install | Done | |
 
-**0.3.1** (16 December 2026) tidies the window and makes 0.3.1 the last
-version you need to download by hand.
+**0.3.1** (released 18 December 2026) tidied the window and made itself the
+last version you need to download by hand.
 
 | Item | Status | Notes |
 |---|---|---|
-| Opt-in updates from the launcher: checked against the release's `.sha256`, swapped in on restart, saves and settings kept | Built | Off unless turned on; `theme_game.ini` `[update]`. DecompBuddy players can leave it off and update there |
-| Borderless window with one slim title strip (name, tabs, disc status, window buttons) | Built | `theme_game.ini` `[shell]` `frame = borderless` |
-| Every tab in the Play page's centred column; Play page holds its layout at any size | Built | |
-| Ask hybrid-graphics PCs for the dedicated NVIDIA or AMD GPU | Built | Windows' own Graphics setting still wins |
+| Opt-in updates from the launcher: checked against the release's `.sha256`, swapped in on restart, saves and settings kept | Done | Off unless turned on; `theme_game.ini` `[update]`. Only an installed release updates itself, never a source build. Verified end to end on Windows |
+| Borderless window with one slim title strip (name, tabs, disc status, window buttons) | Done | `theme_game.ini` `[shell]` `frame = borderless` |
+| Every tab in the Play page's centred column; Play page holds its layout at any size | Done | |
+| Ask hybrid-graphics PCs for the dedicated NVIDIA or AMD GPU | Done | Windows' own Graphics setting still wins |
+
+### v0.3.2 — Friendlier discs (on `master`, not yet released)
+
+Everything here is merged and tested on Windows, and waiting for the next
+release.
+
+| Item | Status | Notes |
+|---|---|---|
+| Postcards from a `.chd` disc | Built | Read through recomp-image-core; before, a `.chd` got stamps instead |
+| A disc is checked once per file, then remembered | Built | A `.chd` is hashed once behind a "Checking your disc..." screen and remembered in `cache/disc-digests.txt` beside the exe, so later starts open straight away. Fixes the launcher freezing on a `.chd` |
+| Name the missing file when a `.cue` has lost its `.bin`, or a disc file was moved | Built | Used to be refused as if the dump were bad. Matters for DecompBuddy, which moves only the one file you give it |
+| A lone `.bin` as the disc | Done | Always verified like its `.cue`; now documented |
+| Release packaging keeps its CMake cache on Windows | Built | Developer-facing: a path-spelling mismatch made the packager wipe and rebuild from scratch |
 
 ### Next
 
 | Item | Status | Notes |
 |---|---|---|
-| Accept a lone `.bin` as the disc, and say clearly when a `.cue`'s `.bin` is missing | Built | A lone `.bin` already verified like its `.cue`; a `.cue` without its `.bin`, or a disc file that was moved, now names the missing file instead of calling the dump unsupported |
+| Fuller Controls and Memory Cards tabs | Next | Both cards side by side with every save, the Thornberrys save marked with its chapter count; a bigger controller card with the in-game hotkeys under it. Built, to be brought onto the current `master` |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
+| A launcher screenshot in the README | Next | |
 
 ### v1.0 — Complete port
 
 | Item | Status | Notes |
 |---|---|---|
+| The whole game playable from start to finish | Done | Played through on 0.3.1 |
 | Per-level behaviour verified against the original | Planned | Includes the NIGHT staircase and Hole 8 camera observations |
 | Linux build and AppImage | Planned | Supported by the psxrecomp packager |
 | Steam Deck verification | Planned | Controls, resolution and performance |
@@ -129,7 +155,7 @@ version you need to download by hand.
 | 60 FPS mode | Research | Limiter found: one `VSync(2)` in the flip routine. Game logic is fixed-step, so unlocking doubles game speed; the viable route is psxrecomp geometry interpolation with a title scene provider. See [docs/research/60fps.md](docs/research/60fps.md). |
 | Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
 | Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
-| Cached disc verification for unchanged discs | Planned | Faster start-up |
+| Cached disc verification for unchanged discs | Built | Checked once per file and remembered; ships in v0.3.2 |
 | Vulkan renderer | Research | Dependent on psxrecomp support for this title |
 
 ### Gameplay and convenience
@@ -148,7 +174,7 @@ version you need to download by hand.
 
 | Item | Status |
 |---|---|
-| Reduced motion (title setting, and Windows' animation switch) | Built |
+| Reduced motion (title setting, and Windows' animation switch) | Done |
 | Interface scaling and larger text | Planned |
 | High-contrast theme | Planned |
 | Complete input remapping review | Planned |
@@ -160,7 +186,9 @@ version you need to download by hand.
 |---|---|---|
 | Dashboard redesign to match the settings layout | Done | The expedition shell, v0.3.0 |
 | "What's new" panel | Planned | |
-| Updates from GitHub Releases | Built | Opt-in; downloads only after you press Update, and verifies the checksum first. Ships in v0.3.1 |
+| Updates from GitHub Releases | Done | Opt-in; downloads only after you press Update, and verifies the checksum first. v0.3.1 |
+| Fuller Controls and Memory Cards tabs | Next | See [Next](#next) |
+| A disc picker on the Play page for switching dumps | Planned | Today the disc is chosen once and kept in `settings.toml` |
 | Screenshot capture and gallery | Planned | |
 | Compact controller-first quick menu | Planned | |
 
@@ -175,7 +203,8 @@ ports built on recomp-ui.
 | Phase | Scope | Status |
 |---|---|---|
 | **1. Extract** | Generic performance overlay with an optional per-game location hook; Discord status module; in-game menu page helpers; theme files with a documented palette and contrast requirements | Planned |
-| **1a. Feel** | Motion layer, living background (canopy, motes, embers, snow), synthesized sound palettes (marimba, glass, soft) and the PLAY transition, each chosen per title in `theme_game.ini` | Built |
+| **1a. Feel** | Motion layer, living background (canopy, motes, embers, snow), synthesized sound palettes (marimba, glass, soft) and the PLAY transition, each chosen per title in `theme_game.ini` | Done (in recomp-ui on `smashing-local`) |
+| **1b. Expedition shell** | The launcher layout, progress map read from a save, disc-extracted art and the updater, all driven by `theme_game.ini` `[shell]`, `[map]` and `[update]` so another title can reuse them without code | Done (in recomp-ui on `smashing-local`) |
 | **2. Brand pack** | Generator that turns one master image into the logo mark, cover art, Windows and window icons and Discord art, together with their packaging notices and fingerprints; brand guidelines template | Planned |
 | **3. Onboarding** | Generalised setup wizard and GitHub publishing wizard for any psxrecomp title; "start a new port" guide | Planned |
 | **4. Other consoles** | Adaptation to other recomp-ui platforms | Research |
@@ -186,10 +215,26 @@ ports built on recomp-ui.
 
 | Item | Status |
 |---|---|
-| Contribution guide (`CONTRIBUTING.md`) | Built |
+| Contribution guide (`CONTRIBUTING.md`) | Done |
+| Checksummed release zips (`.sha256` beside every zip) | Done |
+| Listing on DecompBuddy | Done |
 | Release automation: package, checksum, release notes and draft release in one step | Planned |
 | Automated checks for Smashing's own code, requiring no game data | Planned |
 | Regular rebasing of the forks onto upstream psxrecomp and recomp-ui | Planned |
+
+---
+
+## Shelved, and why
+
+Some ideas were tried properly and set aside. They're recorded so nobody has
+to rediscover the reason.
+
+- **16:9 widescreen** (16 December 2026). It worked technically: the game
+  rendered a wider frame. But the game-select screen and the level we
+  measured both draw a painted backdrop exactly 512 pixels wide, and the 3D
+  scenery never crosses those edges, so the extra space was empty. Stretching the art was rejected.
+  Revisit only if a scene turns up with 3D past the edge and no painted
+  backdrop. See [docs/research/widescreen.md](docs/research/widescreen.md).
 
 ---
 

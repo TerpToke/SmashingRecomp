@@ -42,18 +42,35 @@
 Smashing runs *The Wild Thornberrys: Animal Adventures* (USA, SLUS-01128) as a
 native Windows program. The game's code was translated ahead of time into a PC
 executable instead of being emulated at runtime. It keeps the original speed and
-behaviour, renders at resolutions far beyond the PlayStation's, and adds a
-launcher and an in-game menu designed for the port.
+behaviour, renders at resolutions far beyond the PlayStation's, and wraps the
+game in a launcher and an in-game menu made just for it.
+
+The whole game is playable, start to finish. All fourteen chapters across
+seven countries run from your own disc, and the launcher
+keeps a map of the expedition as you go: it reads your memory card, counts the
+chapters you've finished, and pins the game's own postcards to the countries
+you've visited.
 
 > **No game content is included.** Smashing ships no code, graphics, audio or
 > BIOS from the original release. You supply a dump of your own disc.
+
+## Where things stand
+
+| | |
+|---|---|
+| **Latest release** | [v0.3.1](../../releases/tag/v0.3.1), 18 December 2026 |
+| **Game** | Complete and playable from start to finish |
+| **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
+| **Coming in the next release** | Postcards from `.chd` discs, a disc check that only runs once per file, and a clear message when a `.cue` has lost its `.bin` (already on `master`; see the [changelog](CHANGELOG.md#unreleased)) |
+| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
 
 ## Requirements
 
 | | |
 |---|---|
 | **System** | Windows 10 or 11, 64-bit |
-| **Game** | Your own dump of the USA disc (SLUS-01128), as `.cue`/`.bin` or `.chd` |
+| **Graphics** | Any GPU with OpenGL support. Higher internal resolutions want a dedicated card |
+| **Game** | Your own dump of the USA disc (SLUS-01128), as `.cue`/`.bin`, a lone `.bin`, or `.chd` |
 | **BIOS** | None required. The free OpenBIOS is included |
 
 The dump must match the verified [Redump record for this disc](http://redump.org/disc/7650/).
@@ -66,12 +83,13 @@ clean dump of a retail copy matches exactly:
 | CRC32 | `3bda1388` |
 | SHA-1 | `1553caad1b248ea194a4f7c72d3b96f77b52d94c` |
 
-File names do not matter, and a `.chd` made from the same dump is accepted.
+File names do not matter. A `.chd` made from the same dump is accepted, and so
+is the `.bin` on its own without its `.cue`.
 
 ## Installation
 
 1. Download the latest release from the [Releases](../../releases) page and
-   extract the zip to any folder.
+   extract the zip to any folder you like.
 2. *(Optional)* Verify the download. In PowerShell, run
    `Get-FileHash -Algorithm SHA256 <zip>` and compare the result with the
    `.sha256` file published alongside the release.
@@ -83,14 +101,26 @@ File names do not matter, and a `.chd` made from the same dump is accepted.
 **Installing through DecompBuddy?** DecompBuddy asks for one disc file and, by
 default, moves it into the game's `Game Files` folder. Give it the `.bin` (or
 a `.chd`), then select that file in Smashing's launcher. If you give it the
-`.cue`, only the `.cue` moves and its `.bin` stays behind; the launcher then
-says which file is missing.
+`.cue`, only the `.cue` moves and its `.bin` stays behind. From the next
+release the launcher names the missing file instead of refusing the disc.
 
-To stay current, turn on **Check for updates when the launcher opens** under
-PLAY. When a new version is out, press **Update**: the download is checked
-against its `.sha256` and swapped in when you restart, and your saves and
-settings stay where they are. If you installed through DecompBuddy, you can
-leave this off and update from DecompBuddy.
+### Staying up to date
+
+Turn on **Check for updates when the launcher opens** under PLAY. When a new
+version is out, the launcher shows it and waits for you: press **Update**, and
+the download is checked against its `.sha256` and swapped in when you restart.
+Your saves and settings stay exactly where they are. Nothing is downloaded
+until you press the button, and a copy you built from source never offers to
+update itself. If you installed through DecompBuddy, you can leave this off
+and update from DecompBuddy instead.
+
+### Your saves
+
+Your memory cards are `saves/card1.mcd` and `saves/card2.mcd`, in the folder
+beside `SmashingRecomp.exe`, together with your settings (`settings.toml`,
+`smashing.ini`, `keybinds.ini`, `input.ini`). Updating from the launcher keeps
+all of them. If you update by hand, copy that folder and those files into the
+new version's folder before you play.
 
 ## Features
 
@@ -99,27 +129,32 @@ leave this off and update from DecompBuddy.
   your memory cards beside it
 - A map of your expedition, read from the game's own save: each country shows
   how many of its chapters you've finished, and every finished chapter's
-  "Postcard from the Wild" is pinned where it belongs. The postcards come from
-  your own disc when the launcher starts (cue/bin or iso; a `.chd` gets stamps
-  for now)
-- A borderless window: one slim strip holds the name, the tabs, the disc
-  status and the window buttons, and every page sits in the same centred
-  column at any size
+  "Postcard from the Wild" is pinned where it belongs. The postcards are read
+  from your own disc when the launcher starts and never leave your PC (cue/bin
+  in 0.3.1; `.chd` too from the next release, which shows a stamp until then)
+- A borderless window: one slim strip holds the name, the tabs (Play,
+  Controls, Memory Cards, Mods, Settings), the disc status and the window
+  buttons, and every page sits in the same centred column at any size
+- A memory card editor on the Memory Cards tab, for the saves on both cards
 
 **Picture**
 - Internal resolution from native up to 32×, starting at 4× on a new install
 - PGXP geometry correction for stable, non-wobbling 3D
-- *Faithful* and *Best* presets, plus individual control of every setting
+- *Faithful* and *Best* presets, plus individual control of every setting.
+  *Best* matches your display's resolution (up to 4K)
 - CRT screen models, scanlines, texture filtering, antialiasing and dithering
 
 **Play**
 - Original 30 FPS game speed and timing
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
-- Controller configuration and memory cards in the launcher
+- Controller configuration in the launcher, with per-player controller types
+- On a PC with both integrated and dedicated graphics, Smashing asks for the
+  dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins)
 
 **Extras**
-- Performance overlay (Compact or Full, with a frame-time graph)
+- Performance overlay (Compact or Full, with a frame-time graph and the
+  current level)
 - Optional Discord status showing that you are playing Smashing (off until you
   turn it on in the in-game menu: **F10 → Smashing → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
@@ -128,9 +163,10 @@ leave this off and update from DecompBuddy.
 **Feel**
 - A living background behind the launcher and the in-game menu: light through
   the jungle canopy, drifting pollen and fireflies that follow the local time
-  of day and respond to the pointer
+  of day and gather around the pointer
 - Soft synthesized sound: every hover and step plays a note from one
-  pentatonic scale, and PLAY rises into the game
+  pentatonic scale, and PLAY rises into the game. No sample files, just a
+  little marimba made on the fly
 - Smooth motion throughout: sliding selections, gliding controller focus,
   smooth scrolling and a transition from the launcher into the game
 - Reduced motion, on request or whenever Windows' animation effects are off
@@ -146,34 +182,69 @@ You can verify the download first (see [Installation](#installation)).
 Smashing runs only on the exact retail disc it was built from. Another game,
 another release or region, or a rip with errors is refused, and the launcher
 says why. Re-dump your disc and compare it against the [requirements](#requirements).
+If the launcher says a file is missing instead, your dump is fine: the `.cue`
+has been separated from its `.bin`. Put them back in one folder, or pick the
+`.bin` on its own.
+
+**The first start with a `.chd` takes a moment.**
+A `.chd` is compressed, so checking it means reading the whole disc once. From
+the next release that happens once per file, behind a "Checking your disc..."
+screen, and Smashing remembers the result; after that it opens straight away.
+
+**The map has no postcards on it.**
+Postcards appear for chapters you've finished, so a fresh save has an empty
+map. They come from your disc each time the launcher starts. With a `.chd` on
+0.3.1, finished countries get a stamp instead; the next release reads
+postcards from `.chd` too.
 
 **Why 30 FPS?**
 That is the original game's design: it renders one frame for every two screen
-refreshes. Smashing preserves it. A 60 FPS mode is being investigated as a
-separate project.
+refreshes, and its game logic advances one step per frame, so simply
+unlocking it would make everything run at double speed. Smashing preserves
+the original. A real 60 FPS mode would need generated in-between frames, and
+it is being [researched](docs/research/60fps.md).
+
+**Is there a widescreen mode?**
+Not yet, and probably not soon. It was built and tried: the game's
+backgrounds are painted exactly 512 pixels wide and the 3D scenery stops at
+the same edges, so a wider view only shows empty borders. The full story is in
+[docs/research/widescreen.md](docs/research/widescreen.md).
+
+**It's running on my integrated graphics.**
+Smashing asks hybrid-graphics PCs for the dedicated GPU, but Windows has the
+final say. Set `SmashingRecomp.exe` to *High performance* in Windows Settings
+→ System → Display → Graphics. On a desktop, also check that your monitor is
+plugged into the graphics card rather than the motherboard.
 
 **There is a short stutter on the title screen.**
 It also happens on original hardware and in emulators. It is part of the game.
 
+**Does it run on Linux or the Steam Deck?**
+Not officially yet. Both are on the [roadmap](ROADMAP.md#v10--complete-port).
+
 **How do I report a problem?**
 Open an [issue](../../issues) describing what happened and where in the game.
+The overlay's Full mode shows the level name, which helps a lot.
 
 ## Roadmap
 
-Smashing **0.3.0** brought the expedition launcher and a map of your progress
-read from your save, with the game's own postcards pinned to it. **0.3.1**
-tidies the window and adds opt-in updates, so it's the last version you need
-to download by hand. Next:
+**0.3.0** gave Smashing the expedition launcher and a map of your progress,
+with the game's own postcards pinned to it. **0.3.1** tidied the window and
+added opt-in updates, so it's the last version you need to download by hand.
+The next release makes discs friendlier: postcards from `.chd`, a disc check
+that runs once instead of every start, and plain messages when a file goes
+missing. After that:
 
-- **Quality:** HD texture packs, better cutscene presentation (widescreen was
-  tried and shelved: the game's backgrounds are painted 512 pixels wide)
+- **Launcher:** fuller Controls and Memory Cards tabs, recognising DecompBuddy
+  installs, a "What's new" panel
+- **Quality:** HD texture packs and better cutscene presentation
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
 - **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
   brand-asset generator, packaged for any psxrecomp game
 
-The full plan, with what is done and what is still research, is in
-[ROADMAP.md](ROADMAP.md).
+The full plan, with what is done, what is built and what is still research,
+is in [ROADMAP.md](ROADMAP.md).
 
 ## Building from source
 
