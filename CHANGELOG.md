@@ -7,6 +7,11 @@ All notable changes to Smashing are recorded here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- When a disc's file is missing, the launcher now says so and names it. A
+  `.cue` copied without its `.bin` (DecompBuddy moves only the file you give
+  it), or a disc file that was moved after you picked it, used to be refused
+  as if your dump were bad. A `.bin` on its own works as the disc, and always
+  has.
 - The postcards on the map now show when your disc is a CHD too. Before, a
   CHD got stamps instead of the game's own postcards.
 - Opening Smashing with a CHD disc no longer freezes the launcher. The CHD
