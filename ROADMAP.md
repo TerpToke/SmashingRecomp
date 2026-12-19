@@ -94,7 +94,7 @@ version you need to download by hand.
 
 | Item | Status | Notes |
 |---|---|---|
-| Accept a lone `.bin` as the disc, and say clearly when a `.cue`'s `.bin` is missing | Next | DecompBuddy's setup asks for one game file and moves it into its own folder by default |
+| Accept a lone `.bin` as the disc, and say clearly when a `.cue`'s `.bin` is missing | Built | A lone `.bin` already verified like its `.cue`; a `.cue` without its `.bin`, or a disc file that was moved, now names the missing file instead of calling the dump unsupported |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 
 ### v1.0 — Complete port
