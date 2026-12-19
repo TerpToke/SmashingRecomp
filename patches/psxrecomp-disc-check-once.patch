@@ -1,17 +1,19 @@
 diff --git a/runtime/include/disc_content_hash.h b/runtime/include/disc_content_hash.h
-index 3a0c677f..02d369a0 100644
+index 3a0c677f..0254057a 100644
 --- a/runtime/include/disc_content_hash.h
 +++ b/runtime/include/disc_content_hash.h
-@@ -11,6 +11,8 @@
+@@ -10,7 +10,10 @@
+ #include <array>
  #include <cctype>
  #include <filesystem>
++#include <fstream>
  #include <iomanip>
 +#include <map>
 +#include <mutex>
  #include <sstream>
  #include <string>
  #include <vector>
-@@ -47,11 +49,9 @@ inline bool disc_file_sha256(PS1::ISOReader& disc, const std::string& path,
+@@ -47,11 +50,9 @@ inline bool disc_file_sha256(PS1::ISOReader& disc, const std::string& path,
  // One byte identity for package targets and mandatory original-disc policy:
  // CUE hashes its data-track file; CHD hashes every decoded raw 2352-byte sector.
  // Host crypto and its portable fallback are shared through psx_sha256_file.
@@ -25,15 +27,70 @@ index 3a0c677f..02d369a0 100644
      const std::filesystem::path input = resolved.data;
      std::string extension = resolved.mount.extension().string();
      std::transform(extension.begin(), extension.end(), extension.begin(),
-@@ -103,6 +103,47 @@ inline bool disc_content_sha256(const std::filesystem::path& path, std::string&
+@@ -103,6 +104,112 @@ inline bool disc_content_sha256(const std::filesystem::path& path, std::string&
      return true;
  }
  
++// Where digests are remembered between runs; empty keeps them for the session
++// only. The host sets it once at startup (psxrecomp: <exe dir>/cache).
++inline std::filesystem::path& disc_digest_store() {
++    static std::filesystem::path store;
++    return store;
++}
++
++// The store is one line per image: the hex of its key (below), a tab, its
++// digest. Unreadable or malformed lines are skipped.
++inline void disc_digest_store_load(std::map<std::string, std::string>& digests) {
++    if (disc_digest_store().empty()) return;
++    std::ifstream in(disc_digest_store());
++    auto nibble = [](char c) {
++        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
++    };
++    auto unhex = [&](const std::string& hex, std::string& out) {
++        if (hex.empty() || hex.size() % 2) return false;
++        out.clear();
++        for (size_t i = 0; i < hex.size(); i += 2) {
++            const int hi = nibble(hex[i]), lo = nibble(hex[i + 1]);
++            if (hi < 0 || lo < 0) return false;
++            out.push_back(char(hi * 16 + lo));
++        }
++        return true;
++    };
++    for (std::string line; std::getline(in, line);) {
++        const auto tab = line.find('\t');
++        if (tab == std::string::npos || line.size() - tab - 1 != 64) continue;
++        std::string key;
++        if (unhex(line.substr(0, tab), key)) digests[key] = line.substr(tab + 1);
++    }
++}
++
++// Rewrites the whole store through a temporary file, so a crash mid-write
++// leaves the old store. A store that cannot be written is only a slower start.
++inline void disc_digest_store_save(const std::map<std::string, std::string>& digests) {
++    if (disc_digest_store().empty()) return;
++    std::error_code ec;
++    std::filesystem::create_directories(disc_digest_store().parent_path(), ec);
++    auto temp = disc_digest_store();
++    temp += ".tmp";
++    {
++        std::ofstream out(temp, std::ios::trunc);
++        static const char* digits = "0123456789abcdef";
++        for (const auto& [key, digest] : digests) {
++            for (unsigned char c : key) out << digits[c >> 4] << digits[c & 15];
++            out << '\t' << digest << '\n';
++        }
++        if (!out) { std::filesystem::remove(temp, ec); return; }
++    }
++    std::filesystem::rename(temp, disc_digest_store(), ec);
++    if (ec) std::filesystem::remove(temp, ec);
++}
++
 +// The whole-image hash is checked at disc selection, at Play and again at
 +// boot. A CHD has to be decoded sector by sector to hash, which takes seconds,
-+// so a digest is kept for the session and reused while the image's files are
-+// unchanged (same paths, sizes and modification times). Only successes are
-+// kept: a failed or changed image is always read again.
++// so a digest is kept and reused while the image's files are unchanged (same
++// paths, sizes and modification times): for the session, and across runs in
++// disc_digest_store() when the host sets one. Only successes are kept: a
++// failed or changed image is always read again.
 +inline bool disc_content_sha256(const std::filesystem::path& path, std::string& out,
 +                 std::string* error) {
 +    out.clear();
@@ -57,15 +114,25 @@ index 3a0c677f..02d369a0 100644
 +    }
 +    static std::mutex lock;
 +    static std::map<std::string, std::string> digests;
++    static std::filesystem::path loaded_from;
 +    if (!key.empty()) {
 +        std::lock_guard<std::mutex> guard(lock);
++        if (loaded_from != disc_digest_store()) {
++            loaded_from = disc_digest_store();
++            disc_digest_store_load(digests);
++        }
 +        const auto found = digests.find(key);
 +        if (found != digests.end()) { out = found->second; return true; }
 +    }
 +    if (!disc_content_sha256_uncached(resolved, out, error)) return false;
 +    if (!key.empty()) {
 +        std::lock_guard<std::mutex> guard(lock);
++        // One entry per image: drop what this image's earlier files left.
++        const std::string image = key.substr(0, key.find('\n') + 1);
++        for (auto it = digests.begin(); it != digests.end();)
++            it = it->first.compare(0, image.size(), image) == 0 ? digests.erase(it) : std::next(it);
 +        digests[key] = out;
++        disc_digest_store_save(digests);
 +    }
 +    return true;
 +}
@@ -74,10 +141,10 @@ index 3a0c677f..02d369a0 100644
  // launcher/provider call. This is title policy, independent of mod selections.
  inline std::vector<std::string>& required_disc_sha256() {
 diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
-index db937a15..71fd225a 100644
+index db937a15..d2e3b6fc 100644
 --- a/runtime/src/main.cpp
 +++ b/runtime/src/main.cpp
-@@ -13142,6 +13142,43 @@ static std::string g_session_disc_fp;
+@@ -13142,6 +13142,44 @@ static std::string g_session_disc_fp;
  static std::filesystem::path g_launcher_disc_path;
  static bool        g_session_netplay_disc_ok = false;
  
@@ -86,9 +153,10 @@ index db937a15..71fd225a 100644
 + * sector by sector for that, which takes long enough that the launcher, which
 + * runs the check on its UI thread when it opens, stopped responding. Hash the
 + * starting disc on a worker first, behind the shared loading surface, so the
-+ * launcher opens with the digest already cached (disc_content_sha256 keeps it
-+ * for the session). A check that finishes within half a second, as a cue/bin
-+ * does, shows no surface. Returns false when the player closed or cancelled. */
++ * launcher opens with the digest already cached. disc_content_sha256 also
++ * remembers it across runs (cache/disc-digests.txt), so this happens once per
++ * image; a remembered or cue/bin check finishes within half a second and
++ * shows no surface. Returns false when the player closed or cancelled. */
 +static bool prepare_disc_check(const std::string& disc, const char* title,
 +                               const RecompLauncherCGameInfo* game,
 +                               const char* assets_dir) {
@@ -121,7 +189,17 @@ index db937a15..71fd225a 100644
  #if defined(RECOMP_LAUNCHER)
  // Host verification/inspection callbacks for the shared recomp-ui launcher.
  // The launcher re-runs these on every disc/memory-card change so the "Disc
-@@ -22087,6 +22124,14 @@ int main(int argc, char** argv) {
+@@ -20449,6 +20487,9 @@ int main(int argc, char** argv) {
+             game_has_disc_crc = gc.has_disc_crc;
+             game_disc_crc     = gc.disc_crc;
+             PSXRecompV4::required_disc_sha256() = gc.required_disc_sha256;
++            // Remember verified images between runs, so a CHD is hashed once.
++            PSXRecompV4::disc_digest_store() =
++                exe_dir_from_argv(argv[0]) / "cache" / "disc-digests.txt";
+             PSXRecompV4::required_disc_hint() = gc.required_disc_hint;
+             PSXRecompV4::required_disc_fps() = gc.required_disc_fps;
+             resolved_audio_buffer_ms = gc.runtime.audio_buffer_ms;
+@@ -22087,6 +22128,14 @@ int main(int argc, char** argv) {
                  return qrc;
              }
  #endif
@@ -137,10 +215,10 @@ index db937a15..71fd225a 100644
              // Once per offline preboot: verified receipts make the selected plan
              // ready before the launcher opens. A miss leaves preparation to UI.
 diff --git a/runtime/tests/test_disc_identity.cpp b/runtime/tests/test_disc_identity.cpp
-index 0602ef40..efdfb52d 100644
+index 0602ef40..1b770634 100644
 --- a/runtime/tests/test_disc_identity.cpp
 +++ b/runtime/tests/test_disc_identity.cpp
-@@ -167,6 +167,19 @@ int main() {
+@@ -167,6 +167,35 @@ int main() {
              auto chd=root/"lossless.chd";raw_chd(image,chd);
              std::string chd_digest;
              assert(PSXRecompV4::disc_content_sha256(chd,chd_digest,&error) && chd_digest==digest);
@@ -154,7 +232,23 @@ index 0602ef40..efdfb52d 100644
 +                assert(PSXRecompV4::disc_content_sha256(copy_cue,before,&error) && before==digest);
 +                {std::fstream file(copy,std::ios::in|std::ios::out|std::ios::binary);file.seekp(16*2352+24+100);file.put('\x5a');}
 +                fs::last_write_time(copy,fs::last_write_time(copy)+std::chrono::hours(1));
++                auto store=root/"cache"/"disc-digests.txt";
++                PSXRecompV4::disc_digest_store()=store;
 +                assert(PSXRecompV4::disc_content_sha256(copy_cue,after,&error) && after!=digest);
++                // Across runs: the digest is written to the store, and a store
++                // read later answers without hashing (its digest is taken as-is).
++                std::string stored;
++                std::string text;
++                {std::ifstream in(store);
++                 for(std::string line;std::getline(in,line);)
++                     if(line.size()>65 && line.substr(line.size()-64)==after) text=line;}
++                assert(!text.empty());
++                auto planted=root/"planted.txt";
++                {std::ofstream out(planted);out<<text.substr(0,text.size()-64)<<std::string(64,'f')<<"\n";}
++                PSXRecompV4::disc_digest_store()=planted;
++                assert(PSXRecompV4::disc_content_sha256(copy_cue,stored,&error) && stored==std::string(64,'f'));
++                PSXRecompV4::disc_digest_store().clear();
++                fs::remove_all(root/"cache");fs::remove(planted);
 +                fs::remove(copy);fs::remove(copy_cue);
 +            }
              assert(PSXRecompV4::required_disc_content_matches(chd,required,&error));
