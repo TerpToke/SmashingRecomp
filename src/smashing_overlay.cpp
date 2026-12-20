@@ -527,9 +527,17 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
+            std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
+            text(sm, kMuted, buf);
             if (sm60.unsupported_op) {
                 std::snprintf(buf, sizeof buf, "first unsupported op %02X", sm60.unsupported_op & 0xFFu);
                 text(sm, kEmber, buf);
+            }
+            if (sm60.copy[4]) {
+                std::snprintf(buf, sizeof buf, "copy %d,%d -> %d,%d  %dx%d  frame ofs %d,%d",
+                              sm60.copy[0], sm60.copy[1], sm60.copy[2], sm60.copy[3],
+                              sm60.copy[4], sm60.copy[5], sm60.copy[6], sm60.copy[7]);
+                text(sm, kMuted, buf);
             }
             const SmashingSmooth60Diag &d = sm60.diag;
             if (d.op) {
