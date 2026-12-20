@@ -6,6 +6,14 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The Memory Cards tab shows both cards side by side, with every save on
+  each: its icon, name and size, laid out as the card's 15 places. Your
+  Thornberrys save is marked with how many chapters it has done. Copy and
+  delete saves from the button beside the title.
+- The Controls tab has a bigger controller card that shows what each button
+  is bound to, and under it the keys that work while you play.
+
 ### Fixed
 - When a disc's file is missing, the launcher now says so and names it. A
   `.cue` copied without its `.bin` (DecompBuddy moves only the file you give
