@@ -528,8 +528,7 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
-            std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d  corners %s", sm60.lens[0], sm60.lens[1],
-                          sm60.lens[2], sm60.precise ? "sub-pixel (PGXP)" : "whole pixel");
+            std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
             text(sm, kMuted, buf);
             if (sm60.unsupported_op) {
                 std::snprintf(buf, sizeof buf, "first unsupported op %02X", sm60.unsupported_op & 0xFFu);

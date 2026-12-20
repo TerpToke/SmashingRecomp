@@ -763,7 +763,6 @@ struct Midpoint {
     std::vector<Pose> poses;             // per cur node, blended
     std::vector<uint8_t> pose_ok;
     double alpha = 0.5;
-    bool precise = false;   // PGXP geometry correction active
 };
 
 bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &py) {
@@ -783,20 +782,11 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     const double Z = p.t[2] + p.r[6] * lx + p.r[7] * ly + p.r[8] * lz;
     const double h = (double)cn.h;
     if (Z * 2 <= h) return false;     // past the GTE's near limit
-    double sx, sy;
-    if (mp.precise) {
-        // PGXP geometry correction is on: native frames draw 3D corners at
-        // their sub-pixel projection, so the in-between must too, or every
-        // other image snaps to the whole-pixel grid (visible jitter at 9x).
-        sx = ((double)cn.ofx + h * 65536.0 * X / Z) / 65536.0;
-        sy = ((double)cn.ofy + h * 65536.0 * Y / Z) / 65536.0;
-    } else {
-        // Same arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so
-        // the in-between sits on the native frames' pixel grid with no bias.
-        const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
-        sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
-        sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
-    }
+    // Same arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
+    // in-between image sits on the native frames' pixel grid with no bias.
+    const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
+    const double sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
+    const double sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
     px = mirror ? 512.0 - sx : sx;
     py = mirror ? 240.0 - sy : sy;
     return true;
@@ -867,8 +857,6 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 
     Midpoint mp;
     mp.cur = &cur; mp.prev = &prev; mp.match = &match;
-    mp.precise = gte_geometry_correction_enabled() != 0;
-    st.precise = mp.precise;
     mp.poses.resize(cur.nodes.size());
     mp.pose_ok.assign(cur.nodes.size(), 0);
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
