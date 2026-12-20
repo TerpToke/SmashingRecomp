@@ -25,6 +25,11 @@
 #endif
 #endif
 
+#if defined(PSX_SDL3) || defined(PSX_SDL2)
+#include "psx_sdl.h"
+#define SMASHING_HAVE_SDL_KEYS 1
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -341,21 +346,38 @@ void worker() {
 
 }  // namespace
 
-int smashing_record_start(void) {
+namespace {
+int start_record(bool from_menu) {
     int expected = g_state.load(std::memory_order_acquire);
     if (expected == SMASHING_RECORD_RECORDING || expected == SMASHING_RECORD_WRITING) return 0;
     if (!g_state.compare_exchange_strong(expected, SMASHING_RECORD_RECORDING)) return 0;
     {
         std::lock_guard<std::mutex> lock(g_msg_mutex);
-        g_msg = "close the menu: recording starts when the game runs";
+        g_msg = from_menu ? "close the menu: recording starts when the game runs"
+                          : "recording the next 12 frames...";
     }
-    std::thread([] {
-        wait_for_game();
+    std::thread([from_menu] {
+        // From the menu, wait for the game to run again. From the hotkey the
+        // game is already running: record from the very next present.
+        if (from_menu) wait_for_game();
         set_status(SMASHING_RECORD_RECORDING, "recording the next 12 frames...");
         psx_present_seq_start(kFrames);
         worker();
     }).detach();
     return 1;
+}
+}  // namespace
+
+int smashing_record_start(void) { return start_record(true); }
+
+void smashing_record_poll_hotkey(void) {
+#if defined(SMASHING_HAVE_SDL_KEYS)
+    static bool was_down = false;
+    const auto *keys = SDL_GetKeyboardState(nullptr);
+    const bool down = keys && keys[SDL_SCANCODE_F4];
+    if (down && !was_down) start_record(false);
+    was_down = down;
+#endif
 }
 
 int smashing_record_status(char *buf, int size) {
