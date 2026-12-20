@@ -90,10 +90,9 @@ constexpr uint32_t kPrimBytes = 20;
 constexpr uint32_t kMaxVerts = 0x79;      // the node renderer skips nodes with more
 constexpr uint32_t kMaxPacketsWalked = 16384;
 
-// The game's fixed lens: SetGeomScreen(0x1b8), SetGeomOffset(256, 120), once
-// at init (0x8001347c / 0x80013488).
-constexpr int64_t kH = 0x1B8;
-constexpr int64_t kOfx = 256, kOfy = 120;
+// The lens (H, OFX, OFY) is read from the GTE with each node's matrix. The
+// research assumed SetGeomScreen(0x1b8) from init; the first run on hardware
+// showed projections ~2.3x too wide with that value, so no constant is kept.
 
 // Camera-cut guards (not measured values): a pair whose camera turns or moves
 // further than this in one 30 Hz step, or whose scene mostly changed, keeps
@@ -121,6 +120,7 @@ struct Node {
     uint32_t occurrence;     // how many earlier nodes of this object used the same prims
     int32_t rot[9];          // GTE rotation, 4.12 fixed
     int32_t trans[3];        // GTE translation
+    int64_t h, ofx, ofy;     // GTE H (unsigned 16) and OFX/OFY (16.16)
     uint32_t first_vert, vert_count;
     uint32_t prims, prim_count;
 };
@@ -157,6 +157,7 @@ struct Capture {
 };
 
 Capture g_cap;
+int32_t g_lens[3];   // last captured H, OFX, OFY (overlay)
 std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
 std::atomic<int> g_active{0};
@@ -211,6 +212,10 @@ void capture_node(CPUState *cpu, bool morph) {
         n.rot[i] = (int16_t)((i & 1) ? (w >> 16) : (w & 0xFFFFu));
     }
     for (int i = 0; i < 3; ++i) n.trans[i] = (int32_t)gte_read_ctrl(cpu, (uint8_t)(5 + i));
+    n.ofx = (int32_t)gte_read_ctrl(cpu, 24);
+    n.ofy = (int32_t)gte_read_ctrl(cpu, 25);
+    n.h = gte_read_ctrl(cpu, 26) & 0xFFFFu;   // reads back sign-extended
+    g_lens[0] = (int32_t)n.h; g_lens[1] = (int32_t)(n.ofx >> 16); g_lens[2] = (int32_t)(n.ofy >> 16);
     n.first_vert = (uint32_t)s.verts.size();
     n.vert_count = count;
     const uint32_t node_index = (uint32_t)s.nodes.size();
@@ -405,9 +410,9 @@ void gte_project(const Node &n, const Vert &v, int32_t &sx, int32_t &sy) {
     const int64_t ir2 = std::clamp<int64_t>(mac[1], -0x8000, 0x7FFF);
     const int64_t sz = std::clamp<int64_t>(mac[2], 0, 0xFFFF);
     int64_t q = 0x1FFFF;
-    if (kH < sz * 2) q = std::min<int64_t>(0x1FFFF, (kH * 0x10000 + sz / 2) / sz);
-    sx = (int32_t)std::clamp<int64_t>((q * ir1 + (kOfx << 16)) >> 16, -0x400, 0x3FF);
-    sy = (int32_t)std::clamp<int64_t>((q * ir2 + (kOfy << 16)) >> 16, -0x400, 0x3FF);
+    if (n.h < sz * 2) q = std::min<int64_t>(0x1FFFF, (n.h * 0x10000 + sz / 2) / sz);
+    sx = (int32_t)std::clamp<int64_t>((q * ir1 + n.ofx) >> 16, -0x400, 0x3FF);
+    sy = (int32_t)std::clamp<int64_t>((q * ir2 + n.ofy) >> 16, -0x400, 0x3FF);
 }
 
 // ---------------------------------------------------------------------------
@@ -522,6 +527,8 @@ struct Replay {
     std::vector<PsxPresentationMaterial> *mats;
     uint32_t e1 = 0, tw = 0, mask = 0;
     bool e1_seen = false;
+    bool e5_seen = false;
+    int32_t ofs_x = 0, ofs_y = 0;   // frame n's drawing offset, from its own E5
     int16_t clip[4];
 };
 
@@ -570,6 +577,74 @@ uint32_t push_material(Replay &r, const PsxPresentationMaterial &m) {
     return (uint32_t)r.mats->size() - 1;
 }
 
+// How the game stores a projected corner: SX/SY as the GTE gives them, or
+// 512-SX / 240-SY (what the research found). Learned once, then enforced.
+enum { FORM_UNKNOWN = 0, FORM_DIRECT, FORM_MIRROR };
+int g_form = FORM_UNKNOWN;
+
+struct FrameCounters {
+    uint32_t unsupported = 0, lines = 0, verify_fail = 0, verify_direct = 0,
+             verify_mirror = 0, inherited_e1 = 0, interpolated = 0, held = 0;
+    uint32_t unsupported_op = 0;
+    int32_t copy[8] = {0, 0, 0, 0, 0, 0, 0, 0};   // last VRAM copy: src, dst, size, offset
+    SmashingSmooth60Diag diag{};
+};
+
+// VRAM-to-VRAM copy into frame n's buffer: the source is read from the
+// snapshot as raw 15-bit texels over a black base (a copy writes texel 0 as
+// black, while a textured draw would skip it). Only copies whose destination
+// lies inside the frame and whose source lies outside it can be replayed.
+bool copy_rect(Replay &r, const uint32_t *w, FrameCounters &fc) {
+    const int32_t sx = (int32_t)(w[1] & 0x3FFu), sy = (int32_t)((w[1] >> 16) & 0x1FFu);
+    const int32_t dx = (int32_t)(w[2] & 0x3FFu), dy = (int32_t)((w[2] >> 16) & 0x1FFu);
+    int32_t cw = (int32_t)(w[3] & 0xFFFFu), ch = (int32_t)(w[3] >> 16);
+    cw = cw ? ((cw - 1) & 0x3FF) + 1 : 0x400;
+    ch = ch ? ((ch - 1) & 0x1FF) + 1 : 0x200;
+    fc.copy[0] = sx; fc.copy[1] = sy; fc.copy[2] = dx; fc.copy[3] = dy;
+    fc.copy[4] = cw; fc.copy[5] = ch; fc.copy[6] = r.e5_seen ? r.ofs_x : -1;
+    fc.copy[7] = r.e5_seen ? r.ofs_y : -1;
+    if (!r.e5_seen) return false;
+    const int32_t fw = r.clip[2] + 1, fh = r.clip[3] + 1;   // frame size
+    const int32_t rx = dx - r.ofs_x, ry = dy - r.ofs_y;
+    if (rx < 0 || ry < 0 || rx + cw > fw || ry + ch > fh) return false;
+    if (sx < r.ofs_x + fw && sx + cw > r.ofs_x && sy < r.ofs_y + fh && sy + ch > r.ofs_y)
+        return false;   // reads this frame's own drawing: not in the snapshot
+    Replay base = r;
+    base.mask = r.mask;
+    const int none[4] = {0, 0, 0, 0};
+    const uint32_t black = push_material(r, material(base, false, false, false, 0, 0, false, none));
+    const uint32_t col0[3] = {0, 0, 0}, colw[3] = {0x808080u, 0x808080u, 0x808080u};
+    const int zuv[3] = {0, 0, 0};
+    const double x0 = rx, y0 = ry, x1 = rx + cw, y1 = ry + ch;
+    { const double tx[3] = {x0, x1, x0}, ty[3] = {y0, y0, y1}; push_tri(r, black, tx, ty, zuv, zuv, col0); }
+    { const double tx[3] = {x1, x0, x1}, ty[3] = {y0, y1, y1}; push_tri(r, black, tx, ty, zuv, zuv, col0); }
+    // 15-bit texture pages: base x in 64-texel steps, y in 256-line steps,
+    // u/v up to 255 within a page.
+    for (int32_t oy = 0; oy < ch;) {
+        const int32_t py = sy + oy, page_y = py & ~255, v = py - page_y;
+        const int32_t th = std::min(ch - oy, 256 - v);
+        for (int32_t ox = 0; ox < cw;) {
+            const int32_t px = sx + ox, page_x = px & ~63, u = px - page_x;
+            const int32_t tw = std::min(cw - ox, 256 - u);
+            const uint32_t page = (uint32_t)(page_x / 64) | ((uint32_t)(page_y / 256) << 4) | (2u << 7);
+            const int lim[4] = {u, v, u + tw - 1, v + th - 1};
+            Replay tex = r;
+            tex.tw = 0;
+            const uint32_t m = push_material(r, material(tex, true, true, false, page, 0, false, lim));
+            const double ax = rx + ox, ay = ry + oy, bx = ax + tw, by = ay + th;
+            { const double tx[3] = {ax, bx, ax}, ty[3] = {ay, ay, by};
+              const int us[3] = {u, u + tw, u}, vs[3] = {v, v, v + th};
+              push_tri(r, m, tx, ty, us, vs, colw); }
+            { const double tx[3] = {bx, ax, bx}, ty[3] = {ay, by, by};
+              const int us[3] = {u + tw, u, u + tw}, vs[3] = {v, v + th, v + th};
+              push_tri(r, m, tx, ty, us, vs, colw); }
+            ox += tw;
+        }
+        oy += th;
+    }
+    return true;
+}
+
 struct PolyWords {
     int n;
     int32_t x[4], y[4];
@@ -616,18 +691,6 @@ void tri_uv(const int32_t *xs, const int32_t *ys, int *us, int *vs, int lim[4]) 
     lim[1] = std::min({vs[0], vs[1], vs[2]}); lim[3] = std::max({vs[0], vs[1], vs[2]});
 #endif
 }
-
-// How the game stores a projected corner: SX/SY as the GTE gives them, or
-// 512-SX / 240-SY (what the research found). Learned once, then enforced.
-enum { FORM_UNKNOWN = 0, FORM_DIRECT, FORM_MIRROR };
-int g_form = FORM_UNKNOWN;
-
-struct FrameCounters {
-    uint32_t unsupported = 0, lines = 0, verify_fail = 0, verify_direct = 0,
-             verify_mirror = 0, inherited_e1 = 0, interpolated = 0, held = 0;
-    uint32_t unsupported_op = 0;
-    SmashingSmooth60Diag diag{};
-};
 
 // Diagnostics for a tagged packet that failed the check: which nearby
 // explanation (neighbouring primitive, corner order, raw GTE output) fits.
@@ -711,12 +774,13 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     const double X = p.t[0] + p.r[0] * lx + p.r[1] * ly + p.r[2] * lz;
     const double Y = p.t[1] + p.r[3] * lx + p.r[4] * ly + p.r[5] * lz;
     const double Z = p.t[2] + p.r[6] * lx + p.r[7] * ly + p.r[8] * lz;
-    if (Z * 2 <= (double)kH) return false;     // past the GTE's near limit
+    const double h = (double)cn.h;
+    if (Z * 2 <= h) return false;     // past the GTE's near limit
     // Same arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
     // in-between image sits on the native frames' pixel grid with no bias.
-    const double q = std::min(131071.0, std::floor((kH * 65536.0 + Z / 2) / Z));
-    const double sx = std::floor((q * X + kOfx * 65536.0) / 65536.0);
-    const double sy = std::floor((q * Y + kOfy * 65536.0) / 65536.0);
+    const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
+    const double sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
+    const double sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
     px = mirror ? 512.0 - sx : sx;
     py = mirror ? 240.0 - sy : sy;
     return true;
@@ -940,9 +1004,19 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     r.tw = w0 & 0xFFFFFu;
                 } else if (op == 0xE6) {
                     r.mask = w0 & 3u;
-                } else if (op >= 0xE3 && op <= 0xE5) {
-                    // Drawing area and offset: the frame's own buffer setup.
-                    // The in-between image is drawn relative to the offset.
+                } else if (op == 0xE5) {
+                    // Frame n's drawing offset (its buffer origin). The
+                    // in-between image is drawn relative to it.
+                    r.ofs_x = sext11(w0 & 0x7FFu);
+                    r.ofs_y = sext11((w0 >> 11) & 0x7FFu);
+                    r.e5_seen = true;
+                } else if (op == 0x80) {
+                    if (!copy_rect(r, words, fc)) {
+                        if (!fc.unsupported_op) fc.unsupported_op = op | 0x100u;
+                        ++fc.unsupported;
+                    }
+                } else if (op == 0xE3 || op == 0xE4) {
+                    // Drawing area: the frame's own buffer setup.
                 } else if (op >= 0x40 && op < 0x60) {
                     ++fc.lines;
                 } else {
@@ -1054,6 +1128,8 @@ void on_flip(CPUState *, uint32_t) {
     st.unsupported = fc.unsupported + fc.lines;
     st.inherited_e1 = fc.inherited_e1;
     st.unsupported_op = fc.unsupported_op;
+    std::memcpy(st.copy, fc.copy, sizeof st.copy);
+    std::memcpy(st.lens, g_lens, sizeof st.lens);
     st.diag = fc.diag;
 
     // This frame becomes the older half of the next pair.

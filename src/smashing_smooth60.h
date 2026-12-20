@@ -38,6 +38,8 @@ typedef struct SmashingSmooth60Stats {
     uint32_t inherited_e1;              // textured sprites before any E1 in the OT
     uint32_t stored_form;               // 0 unknown, 1 SX/SY, 2 512-SX/240-SY
     uint32_t unsupported_op;            // first unsupported GP0 op | 0x100
+    int32_t copy[8];                    // last VRAM copy: src x,y dst x,y w,h, frame offset x,y
+    int32_t lens[3];                    // GTE H, OFX, OFY at the last node
     SmashingSmooth60Diag diag;
     // Running totals.
     uint32_t jobs_built, jobs_refused, cuts, ring_full, snapshot_refused;
