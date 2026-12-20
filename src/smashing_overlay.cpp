@@ -530,6 +530,29 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
             std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
             text(sm, kMuted, buf);
+            // What the renderer does with the 3D corners and textures, and
+            // how the in-between followed it.
+            static const char *kFilter[] = {"nearest", "bilinear", "stable", "xbr"};
+            const SmashingSmooth60Native &n = sm60.native;
+            std::snprintf(buf, sizeof buf, "native: pgxp %s  persp %s %u/%u  filter %s",
+                          n.geometry ? "on" : "off", n.texture_correction ? "on" : "off",
+                          n.persp_armed, n.persp_attempts, kFilter[n.filter < 4 ? n.filter : 0]);
+            text(sm, n.persp_armed ? kEmber : kText, buf);
+            std::snprintf(buf, sizeof buf, "corners %u  pgxp %u (cache %u, flow %u, sub-px %u)  anchored %u  grid %u",
+                          n.corners, n.fallback + n.dataflow, n.fallback, n.dataflow, n.subpixel,
+                          n.anchored, n.gte_grid);
+            text(sm, n.subpixel ? kEmber : kText, buf);
+            const SmashingSmooth60Edge &e = sm60.edge;
+            std::snprintf(buf, sizeof buf, "edge: clip %d,%d-%d,%d  ofs %d,%d  e5 %d,%d (+%u)  fill %d,%d %dx%d #%06X",
+                          e.clip[0], e.clip[1], e.clip[2], e.clip[3], e.area_ofs[0], e.area_ofs[1],
+                          e.e5[0], e.e5[1], e.e5_changes, e.fill[0], e.fill[1], e.fill[2], e.fill[3],
+                          e.fill_col);
+            text(sm, e.e5_changes ? kEmber : kMuted, buf);
+            if (e.thin) {
+                std::snprintf(buf, sizeof buf, "edge thin %u: op %02X at %d,%d %dx%d col #%06X semi %d",
+                              e.thin, e.op, e.x, e.y, e.w, e.h, e.col, e.semi);
+                text(sm, kEmber, buf);
+            }
             if (sm60.unsupported_op) {
                 std::snprintf(buf, sizeof buf, "first unsupported op %02X", sm60.unsupported_op & 0xFFu);
                 text(sm, kEmber, buf);

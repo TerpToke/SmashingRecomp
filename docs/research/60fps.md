@@ -199,3 +199,32 @@ Not yet run on hardware when this was written.
 Open: the initial E1 texture page for sprites drawn before any E1 packet comes
 from the GPU state at flip (the overlay counts such sprites as `e1?`);
 untagged polygons (shadows, effects) stay at frame n's position.
+
+### Matching the native renderer (20 December 2026)
+
+Residual jitter on things that barely move (the postcards, the map's stars,
+Eliza idling) means the in-between disagreed with the native frames around
+it, not that the motion was wrong. Two ways the native renderer departs from
+the packet's whole pixels, both invisible to the first in-between version:
+
+- PGXP geometry correction. With it on, gpu.c looks every vertex word up
+  (`pgxp_get_precise_vertex`). In the release build there is no dataflow
+  tier, only the position cache, which is keyed by the packet's integer
+  screen position and keeps the first fraction ever recorded there for the
+  whole session. This game stores 512-SX / 240-SY, so the cache entry a
+  packet finds belongs to whatever vertex once projected to the mirrored
+  point: a stable but unrelated fraction. Sub-pixel in-betweens computed from
+  the real projection (32a6680) disagreed with that more, which is why they
+  looked worse.
+- The texture filter. Native draws filter textured primitives by the
+  renderer's mode (stable only for corners drawn sub-pixel); the replay was
+  always nearest.
+
+The in-between now asks the same lookup for frame n's corners at flip(n),
+stores each corner's offset from our exact projection, and blends the two
+frames' offsets when either frame drew it off the grid (static corners then
+land exactly where both native frames put them). Corners drawn on the grid
+in both frames keep the GTE-grid arithmetic. Materials take the native
+filter rule. The overlay's `native:` and `corners` lines show which case a
+run is in, and `edge:` lines report the frame's clip, offsets, fill and any
+thin primitive along the edge (for the red border on the map).

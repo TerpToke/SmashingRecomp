@@ -47,7 +47,9 @@
 
 #include "cpu_state.h"
 #include "gpu.h"
+#include "gpu_render.h"
 #include "mod_plugins.h"
+#include "pgxp.h"
 #include "presentation_gpu.h"
 
 #if defined(__has_include)
@@ -133,14 +135,25 @@ struct Tag {
     bool matrix_same;        // GTE matrix at the link == the node's captured one
 };
 
+// Where the native renderer draws a tagged vertex, relative to our exact
+// (unrounded) projection of it. The renderer can move a corner off the
+// packet's whole pixel (PGXP geometry correction); an in-between that ignores
+// that disagrees with both native frames around it even when nothing moves.
+enum { NAT_UNKNOWN = 0, NAT_INTEGER, NAT_PRECISE };
+struct NativeCorner {
+    uint8_t kind = NAT_UNKNOWN;
+    float dx = 0, dy = 0;    // native position - exact projection (native pixels)
+};
+
 struct Scene {
     std::vector<Node> nodes;
     std::vector<Vert> verts;
+    std::vector<NativeCorner> native;          // per vertex (owners only)
     std::unordered_map<uint32_t, Tag> tags;   // packet address -> source
     int16_t cam_rot[9];
     int32_t cam_trans[3];
     bool valid = false;
-    void clear() { nodes.clear(); verts.clear(); tags.clear(); valid = false; }
+    void clear() { nodes.clear(); verts.clear(); native.clear(); tags.clear(); valid = false; }
 };
 
 struct Capture {
@@ -591,6 +604,8 @@ struct FrameCounters {
     uint32_t unsupported_op = 0;
     int32_t copy[8] = {0, 0, 0, 0, 0, 0, 0, 0};   // last VRAM copy: src, dst, size, offset
     SmashingSmooth60Diag diag{};
+    SmashingSmooth60Native native{};
+    SmashingSmooth60Edge edge{};
 };
 
 // VRAM-to-VRAM copy into frame n's buffer: the source is read from the
@@ -653,6 +668,7 @@ bool copy_rect(Replay &r, const uint32_t *w, FrameCounters &fc) {
 
 struct PolyWords {
     int n;
+    uint32_t xy_word[4];   // index of each corner's position word in the command
     int32_t x[4], y[4];
     int u[4], v[4];
     uint32_t col[4];
@@ -669,6 +685,7 @@ bool decode_poly(const uint32_t *w, uint32_t count, PolyWords &p) {
         if (gouraud && i > 0) { if (k >= count) return false; p.col[i] = w[k++] & 0xFFFFFFu; }
         else p.col[i] = w[0] & 0xFFFFFFu;
         if (k >= count) return false;
+        p.xy_word[i] = k;
         p.x[i] = sext11(w[k] & 0xFFFFu);
         p.y[i] = sext11(w[k] >> 16);
         ++k;
@@ -765,14 +782,41 @@ struct Midpoint {
     double alpha = 0.5;
 };
 
-bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &py) {
+// Exact (unrounded) screen position of a camera-space point under node n's
+// lens, in the packet's stored form.
+bool exact_xy(const Node &n, double X, double Y, double Z, bool mirror, double &px, double &py) {
+    const double h = (double)n.h;
+    if (Z * 2 <= h) return false;     // past the GTE's near limit
+    const double sx = ((double)n.ofx + h * 65536.0 * X / Z) / 65536.0;
+    const double sy = ((double)n.ofy + h * 65536.0 * Y / Z) / 65536.0;
+    px = mirror ? 512.0 - sx : sx;
+    py = mirror ? 240.0 - sy : sy;
+    return true;
+}
+
+// Exact position of vertex `owner` of scene s under its own frame's pose.
+bool exact_vertex_xy(const Scene &s, uint32_t owner, bool mirror, double &px, double &py) {
+    const Vert &v = s.verts[owner];
+    const Node &n = s.nodes[v.node];
+    double c[3];
+    for (int r = 0; r < 3; ++r)
+        c[r] = (double)n.trans[r] + (n.rot[r * 3] * (double)v.x + n.rot[r * 3 + 1] * (double)v.y +
+                                     n.rot[r * 3 + 2] * (double)v.z) / 4096.0;
+    return exact_xy(n, c[0], c[1], c[2], mirror, px, py);
+}
+
+struct MidpointCounts { uint32_t anchored = 0, gte_grid = 0; };
+
+bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &py,
+                 MidpointCounts &mc) {
     const Vert &v = mp.cur->verts[owner];
     const uint32_t ni = v.node;
     const int32_t pi = (*mp.match)[ni];
     if (pi < 0 || !mp.pose_ok[ni]) return false;
     const Node &cn = mp.cur->nodes[ni];
     const Node &pn = mp.prev->nodes[(size_t)pi];
-    const Vert &pv = mp.prev->verts[pn.first_vert + (owner - cn.first_vert)];
+    const uint32_t prev_index = pn.first_vert + (owner - cn.first_vert);
+    const Vert &pv = mp.prev->verts[prev_index];
     const double lx = pv.x + (v.x - pv.x) * mp.alpha;
     const double ly = pv.y + (v.y - pv.y) * mp.alpha;
     const double lz = pv.z + (v.z - pv.z) * mp.alpha;
@@ -782,13 +826,41 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     const double Z = p.t[2] + p.r[6] * lx + p.r[7] * ly + p.r[8] * lz;
     const double h = (double)cn.h;
     if (Z * 2 <= h) return false;     // past the GTE's near limit
-    // Same arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
-    // in-between image sits on the native frames' pixel grid with no bias.
+
+    // Anchor to where the renderer actually drew this corner in the two
+    // native frames around the in-between. When either frame drew it off the
+    // whole-pixel grid (PGXP geometry correction), the in-between carries
+    // the blend of both frames' offsets from the exact projection: a corner
+    // that does not move then lands exactly where both native frames put it.
+    static const NativeCorner kNone;
+    const NativeCorner &nc = owner < mp.cur->native.size() ? mp.cur->native[owner] : kNone;
+    const NativeCorner &np = prev_index < mp.prev->native.size() ? mp.prev->native[prev_index] : kNone;
+    if (nc.kind == NAT_PRECISE || np.kind == NAT_PRECISE) {
+        double ex, ey;
+        if (!exact_xy(cn, X, Y, Z, mirror, ex, ey)) return false;
+        double dx, dy;
+        if (nc.kind != NAT_UNKNOWN && np.kind != NAT_UNKNOWN) {
+            dx = (1 - mp.alpha) * np.dx + mp.alpha * nc.dx;
+            dy = (1 - mp.alpha) * np.dy + mp.alpha * nc.dy;
+        } else {
+            const NativeCorner &k = nc.kind != NAT_UNKNOWN ? nc : np;
+            dx = k.dx; dy = k.dy;
+        }
+        px = ex + dx;
+        py = ey + dy;
+        ++mc.anchored;
+        return true;
+    }
+
+    // Both native frames draw this corner on the packet's whole pixel: same
+    // arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
+    // in-between sits on the native frames' pixel grid with no bias.
     const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
     const double sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
     const double sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
     px = mirror ? 512.0 - sx : sx;
     py = mirror ? 240.0 - sy : sy;
+    ++mc.gte_grid;
     return true;
 }
 
@@ -826,7 +898,32 @@ bool camera_cut(const Scene &a, const Scene &b) {
 }
 
 // Builds midpoint(prev, cur) into job. Returns true when the job may be shown.
-bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
+// The renderer's texture filter for one primitive, by its own rule
+// (gpu_textured_triangle): "stable" (2) only filters proven world geometry,
+// i.e. a triangle drawn with a sub-pixel position; the other modes filter
+// everything textured.
+uint8_t native_filter(int mode, bool precise) {
+    if (mode < 0 || mode > 3) return 0;
+    if (mode == 2 && !precise) return 0;
+    return (uint8_t)mode;
+}
+
+// Records a primitive that lies along the frame's outer edge in a thin strip
+// (the map's red border hunt).
+void note_edge(Replay &r, FrameCounters &fc, uint32_t op, double x0, double y0, double x1,
+               double y1, uint32_t col, int semi) {
+    const double w = x1 - x0, h = y1 - y0;
+    if (w > 2.5 && h > 2.5) return;
+    if (x0 > r.clip[0] + 1 && y0 > r.clip[1] + 1 && x1 < r.clip[2] && y1 < r.clip[3]) return;
+    SmashingSmooth60Edge &e = fc.edge;
+    if (!e.thin++) {
+        e.op = op; e.x = (int16_t)std::floor(x0); e.y = (int16_t)std::floor(y0);
+        e.w = (int16_t)std::ceil(w); e.h = (int16_t)std::ceil(h);
+        e.col = col; e.semi = (int8_t)semi;
+    }
+}
+
+bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                SmashingSmooth60Stats &st) {
     // Pair nodes by explicit identity: object, mesh (prims), occurrence, size.
     // An identity that is not unique in either frame pairs nothing.
@@ -856,7 +953,18 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     }
 
     Midpoint mp;
+    MidpointCounts mc;
     mp.cur = &cur; mp.prev = &prev; mp.match = &match;
+    cur.native.assign(cur.verts.size(), NativeCorner{});
+    // What the renderer will do with this frame's packets: PGXP geometry
+    // correction moves corners off the whole pixel; the texture filter mode
+    // applies per primitive by its own rule.
+    const bool geometry = gte_geometry_correction_enabled() != 0;
+    const int filter_mode = gr_texture_filter();
+    SmashingSmooth60Native &nat = fc.native;
+    nat.geometry = geometry ? 1u : 0u;
+    nat.texture_correction = gpu_texture_correction_enabled() ? 1u : 0u;
+    nat.filter = (uint32_t)filter_mode;
     mp.poses.resize(cur.nodes.size());
     mp.pose_ok.assign(cur.nodes.size(), 0);
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
@@ -883,6 +991,9 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     r.clip[1] = (int16_t)std::clamp<int32_t>((int32_t)env.area.top - env.area.offset_y, 0, 511);
     r.clip[2] = (int16_t)std::clamp<int32_t>((int32_t)env.area.right - env.area.offset_x, 0, 1023);
     r.clip[3] = (int16_t)std::clamp<int32_t>((int32_t)env.area.bottom - env.area.offset_y, 0, 511);
+    for (int i = 0; i < 4; ++i) fc.edge.clip[i] = r.clip[i];
+    fc.edge.area_ofs[0] = (int16_t)env.area.offset_x;
+    fc.edge.area_ofs[1] = (int16_t)env.area.offset_y;
 
     // Which stored form the game uses (512-SX / 240-SY per the research),
     // proven per frame on every tagged vertex below.
@@ -907,6 +1018,7 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     ++fc.unsupported; break;
                 }
                 for (int i = 0; i < cnt; ++i) words[i] = rd32(addr + 4 + (k + (uint32_t)i) * 4);
+                const uint32_t cmd_addr = addr + 4 + k * 4;   // the command's first word
                 k += (uint32_t)cnt;
                 if (op >= 0x20 && op < 0x40) {
                     PolyWords p;
@@ -917,6 +1029,7 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     const bool dither = ((r.e1 >> 9) & 1) && (gouraud || (tex && !raw));
                     double fx[4], fy[4];
                     for (int i = 0; i < p.n; ++i) { fx[i] = p.x[i]; fy[i] = p.y[i]; }
+                    bool precise = false;   // the renderer draws a corner sub-pixel
                     if (tagged != cur.tags.end() && p.n == 3) {
                         // Regenerate this 3D packet's corners from the blended pose.
                         const Tag &tg = tagged->second;
@@ -943,9 +1056,36 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                             if (direct != mirror && g_form == FORM_UNKNOWN)
                                 g_form = direct ? FORM_DIRECT : FORM_MIRROR;
                             mirror = mirror && g_form != FORM_DIRECT;
+                            // Where the renderer will draw each corner of frame
+                            // n (the same per-word lookup gpu.c does at draw
+                            // time), as an offset from our exact projection.
+                            for (int i = 0; i < 3; ++i) {
+                                int32_t x16 = p.x[i] * 65536, y16 = p.y[i] * 65536;
+                                uint16_t sz = 0;
+                                int src = PGXP_SRC_NATIVE;
+                                if (geometry)
+                                    src = pgxp_get_precise_vertex((cmd_addr + p.xy_word[i] * 4) & 0x1FFFFFFFu,
+                                                                  words[p.xy_word[i]], p.x[i], p.y[i],
+                                                                  &x16, &y16, &sz);
+                                ++nat.corners;
+                                if (src == PGXP_SRC_FALLBACK) ++nat.fallback;
+                                else if (src == PGXP_SRC_DATAFLOW) ++nat.dataflow;
+                                const bool sub = src != PGXP_SRC_NATIVE &&
+                                                 ((x16 & 0xFFFF) || (y16 & 0xFFFF));
+                                if (src != PGXP_SRC_NATIVE) precise = true;
+                                if (sub) ++nat.subpixel;
+                                NativeCorner &ncr = cur.native[owner[i]];
+                                double ex, ey;
+                                if (ncr.kind == NAT_UNKNOWN &&
+                                    exact_vertex_xy(cur, owner[i], mirror, ex, ey)) {
+                                    ncr.kind = src != PGXP_SRC_NATIVE ? NAT_PRECISE : NAT_INTEGER;
+                                    ncr.dx = (float)(x16 / 65536.0 - ex);
+                                    ncr.dy = (float)(y16 / 65536.0 - ey);
+                                }
+                            }
                             double mx[3], my[3];
                             bool ok = true;
-                            for (int i = 0; i < 3 && ok; ++i) ok = midpoint_xy(mp, owner[i], mirror, mx[i], my[i]);
+                            for (int i = 0; i < 3 && ok; ++i) ok = midpoint_xy(mp, owner[i], mirror, mx[i], my[i], mc);
                             if (ok) {
                                 for (int i = 0; i < 3; ++i) { fx[i] = mx[i]; fy[i] = my[i]; }
                                 ++fc.interpolated;
@@ -964,9 +1104,13 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                         int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
                         int lim[4] = {0, 0, 255, 255};
                         if (tex) tri_uv(xs, ys, us, vs, lim);
-                        const uint32_t mat = push_material(
-                            r, material(r, tex, raw, semi, page, p.clut, dither, lim));
+                        PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, lim);
+                        if (tex) pm.filter = native_filter(filter_mode, precise);
+                        const uint32_t mat = push_material(r, pm);
                         const double tx[3] = {fx[a], fx[b], fx[c]}, ty[3] = {fy[a], fy[b], fy[c]};
+                        note_edge(r, fc, op, std::min({tx[0], tx[1], tx[2]}), std::min({ty[0], ty[1], ty[2]}),
+                                  std::max({tx[0], tx[1], tx[2]}), std::max({ty[0], ty[1], ty[2]}),
+                                  p.col[a], semi ? (int)((page >> 5) & 3) : -1);
                         const uint32_t col[3] = {p.col[a], p.col[b], p.col[c]};
                         push_tri(r, mat, tx, ty, us, vs, col);
                     }
@@ -989,8 +1133,12 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 #ifdef SMOOTH60_SHARED_UV
                     if (tex) psx_uv_rect_limits(u, v, u + w, v + h, lim);
 #endif
-                    const uint32_t mat = push_material(r, material(r, tex, raw, semi, r.e1, clut, false, lim));
+                    PsxPresentationMaterial pm = material(r, tex, raw, semi, r.e1, clut, false, lim);
+                    if (tex) pm.filter = native_filter(filter_mode, false);
+                    const uint32_t mat = push_material(r, pm);
                     const double x0 = x, y0 = y, x1 = x + w, y1 = y + h;
+                    note_edge(r, fc, op, x0, y0, x1, y1, words[0] & 0xFFFFFFu,
+                              semi ? (int)((r.e1 >> 5) & 3) : -1);
                     const int u1 = u + w, v1 = v + h;
                     const uint32_t c = words[0] & 0xFFFFFFu, col[3] = {c, c, c};
                     { const double tx[3] = {x0, x1, x0}, ty[3] = {y0, y0, y1};
@@ -1004,6 +1152,10 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     // Only a fill that covers the whole drawing area (a clear)
                     // maps to this image without knowing the buffer's origin.
                     const int32_t w = (int32_t)(words[2] & 0x3FFu), h = (int32_t)((words[2] >> 16) & 0x1FFu);
+                    fc.edge.fill[0] = (int16_t)(words[1] & 0x3FFu);
+                    fc.edge.fill[1] = (int16_t)((words[1] >> 16) & 0x1FFu);
+                    fc.edge.fill[2] = (int16_t)w; fc.edge.fill[3] = (int16_t)h;
+                    fc.edge.fill_col = words[0] & 0xFFFFFFu;
                     if (w < r.clip[2] - r.clip[0] + 1 || h < r.clip[3] - r.clip[1] + 1) { ++fc.unsupported; continue; }
                     Replay fill = r;
                     fill.mask = 0;
@@ -1023,8 +1175,14 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                 } else if (op == 0xE5) {
                     // Frame n's drawing offset (its buffer origin). The
                     // in-between image is drawn relative to it.
-                    r.ofs_x = sext11(w0 & 0x7FFu);
-                    r.ofs_y = sext11((w0 >> 11) & 0x7FFu);
+                    const int32_t ox = sext11(w0 & 0x7FFu), oy = sext11((w0 >> 11) & 0x7FFu);
+                    // Every primitive is replayed relative to one origin, so
+                    // a second, different offset in one frame would shift
+                    // whatever is drawn under it. Counted, not assumed away.
+                    if (r.e5_seen && (ox != r.ofs_x || oy != r.ofs_y)) ++fc.edge.e5_changes;
+                    if (!r.e5_seen) { fc.edge.e5[0] = (int16_t)ox; fc.edge.e5[1] = (int16_t)oy; }
+                    r.ofs_x = ox;
+                    r.ofs_y = oy;
                     r.e5_seen = true;
                 } else if (op == 0x80) {
                     if (!copy_rect(r, words, fc)) {
@@ -1048,6 +1206,8 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         if (walked + 1 == kMaxPacketsWalked) ++fc.unsupported;
     }
     if (fc.verify_direct && fc.verify_mirror) ++fc.verify_fail;  // one game, one form
+    nat.anchored = mc.anchored;
+    nat.gte_grid = mc.gte_grid;
     return fc.unsupported == 0 && fc.lines == 0 && fc.verify_fail == 0 && fc.interpolated > 0;
 }
 
@@ -1147,6 +1307,18 @@ void on_flip(CPUState *, uint32_t) {
     std::memcpy(st.copy, fc.copy, sizeof st.copy);
     std::memcpy(st.lens, g_lens, sizeof st.lens);
     st.diag = fc.diag;
+    st.native = fc.native;
+    st.edge = fc.edge;
+    {
+        // Textured triangles the renderer drew perspective-correct since the
+        // last flip (the in-between maps textures affinely).
+        static uint64_t last_armed = 0, last_attempts = 0;
+        uint64_t attempts = 0, armed = 0;
+        gpu_texture_correction_stats(&attempts, &armed, nullptr, nullptr, nullptr);
+        st.native.persp_armed = (uint32_t)(armed - last_armed);
+        st.native.persp_attempts = (uint32_t)(attempts - last_attempts);
+        last_armed = armed; last_attempts = attempts;
+    }
 
     // This frame becomes the older half of the next pair.
     std::swap(g_cap.prev, g_cap.building);
