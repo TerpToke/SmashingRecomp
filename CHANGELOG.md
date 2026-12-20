@@ -17,6 +17,11 @@ All notable changes to Smashing are recorded here. The format follows
   is bound to, and under it the keys that work while you play.
 
 ### Fixed
+- The launcher opens at a comfortable size: bigger on a big screen, and
+  never so small that the tabs disappear. Before, a fresh install opened
+  small enough to hide every tab but Play and push the Picture note under its
+  buttons. On a narrow window the title strip now gives up the handwritten
+  line and the pill's words first, so all the tabs stay.
 - When a disc's file is missing, the launcher now says so and names it. A
   `.cue` copied without its `.bin` (DecompBuddy moves only the file you give
   it), or a disc file that was moved after you picked it, used to be refused
