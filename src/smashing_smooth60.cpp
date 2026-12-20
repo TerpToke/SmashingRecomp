@@ -179,7 +179,8 @@ bool g_env_prev_valid = false;
 int32_t g_lens[3];   // last captured H, OFX, OFY (overlay)
 std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
-std::atomic<int> g_active{0};
+std::atomic<int> g_active{0};     // 3D objects captured this session
+std::atomic<int> g_enabled{0};    // feature on (activated) this session
 std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
 std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
@@ -1559,6 +1560,7 @@ void read_mode() {
 }
 
 void on_activate() {
+    g_enabled.store(1, std::memory_order_relaxed);
     read_mode();
     psx_presentation_gpu_set_provider(provide, nullptr);
 }
@@ -1576,6 +1578,7 @@ void on_session_reset() {
     g_cap.prims_seen.clear();
     g_env_prev_valid = false;
     g_active.store(0, std::memory_order_relaxed);
+    g_enabled.store(0, std::memory_order_relaxed);
 }
 
 void on_savestate() {
@@ -1634,6 +1637,7 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
 }
 
 int smashing_smooth60_running(void) { return g_active.load(std::memory_order_relaxed); }
+int smashing_smooth60_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
 int smashing_smooth60_mode(void) { return g_smooth.load(std::memory_order_relaxed) ? 0 : 1; }
 void smashing_smooth60_set_mode(int mode) {
     g_smooth.store(mode == 0, std::memory_order_relaxed);

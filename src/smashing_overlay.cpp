@@ -613,8 +613,11 @@ void draw_smooth60_panel(int width, ImFont *sm) {
         }
     } else {
         label(sm, "SMOOTH 60");
-        text(sm, kMuted, smashing_smooth60_running() ? "waiting for the first frame"
-                                                     : "not running: turn it on in the launcher's Mods");
+        // On but nothing 3D drawn yet (logos, 2D menus): nothing to smooth
+        // is expected there, not a fault.
+        text(sm, kMuted, smashing_smooth60_running()   ? "waiting for the first frame"
+                         : smashing_smooth60_enabled() ? "on: starts with the first 3D scene"
+                                                       : "off: turn it on in the launcher's Mods");
     }
     char rec[192];
     const int rs = smashing_record_status(rec, sizeof rec);
