@@ -247,8 +247,8 @@ vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
 ## Graphics debug page and frame recorder (20 December 2026)
 
 The timing argument went back and forth on inference twice, so the next step
-records what is actually shown. F10 > Graphics debug holds the Smooth 60
-switches (picture, timing; session only), a "Smooth 60 panel" that moves all
+records what is actually shown. F10 > Graphics debug holds the 60 FPS
+switches (picture, timing; session only), a "60 FPS panel" that moves all
 readouts out of the performance overlay, and "Record 12 frames". The recorder
 uses the runtime's display-sequence capture, which now grabs every composed
 present on the GL owner's thread (it used to need the render thread) and labels
@@ -297,7 +297,7 @@ different frames can't equal a game frame, so in-between 2 was the pair
 (image 5, image 7): about two game frames ahead of the images around it. The
 rest of the sheet is consistent with that (each in-between is nearest the
 game images three to five slots later), but a walk cycle can repeat poses, so
-this is strong evidence, not proof. To settle it, Graphics debug > "Smooth 60
+this is strong evidence, not proof. To settle it, Graphics debug > "60 FPS
 in-between at" draws the older or newer end of the pair instead of halfway.
 Endpoints are bit-exact now, so with "Newer frame" each in-between must equal
 a game image exactly, and its slot offset is the lag. Correct timing means
