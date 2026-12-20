@@ -83,9 +83,10 @@ const RecompRuntimeUiItem kRows[] = {
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
     // Level select (developer-channel debug mod: local builds only).
     {"title.level_pick", "Level select", "Level",
-     "Any of the game's 46 levels, by the game's own level number. Maps, title "
-     "and menu are levels too; the unidentified ones may not load. Local "
-     "builds only: needs the Level select mod (Debug, in the launcher's Mods).",
+     "Any of the game's 46 levels, by the game's own level number. Maps, the "
+     "Comvee, title and menus are levels too, and 14-15 are leftover golf test "
+     "levels. Local builds only: needs the Level select mod (Debug, in the "
+     "launcher's Mods).",
      RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_LEVEL_COUNT - 1, 1, smashing_level_names,
      SMASHING_LEVEL_COUNT, nullptr},
     {"title.level_go", "Level select", "Go to level",
