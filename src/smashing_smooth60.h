@@ -84,6 +84,7 @@ typedef struct SmashingSmooth60Stats {
     // that pair did not exist yet).
     uint32_t after_older, after_newer, late_render, pair_missing;
     uint32_t interlaced;   // presents of a 480-line display (never replaced)
+    uint32_t before;       // timing: 1 in-between replaces the native present, 0 on the repeat
 } SmashingSmooth60Stats;
 
 // Returns 1 and fills out when the Smooth 60 mod is active and has captured
