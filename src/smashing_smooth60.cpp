@@ -1,4 +1,4 @@
-// smashing_smooth60.cpp -- Smooth 60 (experimental): in-between frames.
+// smashing_smooth60.cpp -- 60 FPS (experimental): in-between frames.
 //
 // Goal: a 60 FPS presentation mode that keeps the game's own 30 Hz logic. The
 // game shows every frame for two vblanks. On the second (repeated) vblank this
@@ -44,6 +44,7 @@
 // mesh, weld and projection model for that frame; a frame that fails it is
 // never shown.
 #include "smashing_smooth60.h"
+#include "smashing_gfxdebug.h"
 
 #include "cpu_state.h"
 #include "gpu.h"
@@ -179,8 +180,10 @@ bool g_env_prev_valid = false;
 int32_t g_lens[3];   // last captured H, OFX, OFY (overlay)
 std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
-std::atomic<int> g_active{0};
+std::atomic<int> g_active{0};     // 3D objects captured this session
+std::atomic<int> g_enabled{0};    // feature on (activated) this session
 std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
+std::atomic<int> g_point{0};      // debug: in-between at 0 halfway, 1 older frame, 2 newer frame
 std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 
@@ -395,6 +398,12 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
         double qa[4], qb[4];
         mat_to_quat(ua, qa);
         mat_to_quat(ub, qb);
+        // A nearly orthonormal matrix gives a nearly unit quaternion; the
+        // matrix built back from it must be a true rotation.
+        for (double *qq : {qa, qb}) {
+            const double l = std::sqrt(qq[0] * qq[0] + qq[1] * qq[1] + qq[2] * qq[2] + qq[3] * qq[3]);
+            for (int i = 0; i < 4; ++i) qq[i] /= l;
+        }
         double dot = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3];
         if (dot < 0) { for (double &c : qb) c = -c; dot = -dot; }
         double wa = 1 - alpha, wb = alpha;
@@ -407,11 +416,35 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
         for (int i = 0; i < 4; ++i) { q[i] = wa * qa[i] + wb * qb[i]; len += q[i] * q[i]; }
         len = std::sqrt(len);
         for (double &c : q) c /= len;
-        double u[9];
+        // The game's 4.12 matrices are only nearly orthonormal, so the
+        // quaternion round trip alone does not give back either endpoint.
+        // Turn each endpoint's own rotation part by the blended rotation's
+        // offset from that endpoint's quaternion, and blend those: the result
+        // is each endpoint exactly when alpha is 0 or 1, or when both
+        // frames hold the same matrix (a node that did not move).
+        double u[9], ra[9], rb[9];
         quat_to_mat(q, u);
+        quat_to_mat(qa, ra);
+        quat_to_mat(qb, rb);
+        double turned[9];
+        for (int row = 0; row < 3; ++row)
+            for (int c = 0; c < 3; ++c) {
+                double ta = 0, tb = 0;
+                for (int k = 0; k < 3; ++k) {
+                    // (u * ra^T)[row][k] applied to ua[k][c]; likewise for b.
+                    double da = 0, db = 0;
+                    for (int j = 0; j < 3; ++j) {
+                        da += u[row * 3 + j] * ra[k * 3 + j];
+                        db += u[row * 3 + j] * rb[k * 3 + j];
+                    }
+                    ta += da * ua[k * 3 + c];
+                    tb += db * ub[k * 3 + c];
+                }
+                turned[row * 3 + c] = ta + (tb - ta) * alpha;
+            }
         for (int c = 0; c < 3; ++c) {
             const double s = sa[c] + (sb[c] - sa[c]) * alpha;
-            for (int row = 0; row < 3; ++row) out.r[row * 3 + c] = u[row * 3 + c] * s;
+            for (int row = 0; row < 3; ++row) out.r[row * 3 + c] = turned[row * 3 + c] * s;
         }
         return out;
     }
@@ -419,20 +452,56 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
     return out;
 }
 
-// GTE RTPS with sf=1, lm=0 and the game's lens, as the hardware computes it
-// (the UNR divide is modelled as rounded H/SZ, so allow one pixel).
-void gte_project(const Node &n, const Vert &v, int32_t &sx, int32_t &sy) {
+// GTE perspective divide as the hardware computes it: the unsigned
+// Newton-Raphson reciprocal from a 257-entry seed table (psx-spx, "GTE
+// Division Inaccuracy"; the same algorithm as psxrecomp's gte.cpp, which
+// draws the native frames). An exact or rounded H/SZ differs by a unit on
+// about a quarter of inputs, which moves a corner by a whole pixel.
+uint8_t g_unr_table[0x101];
+bool g_unr_ready = false;
+
+uint32_t gte_divide(uint32_t h, uint32_t sz) {
+    if (!g_unr_ready) {
+        for (uint32_t divisor = 0x8000; divisor < 0x10000; divisor += 0x80) {
+            uint32_t xa = 512;
+            for (unsigned i = 1; i < 5; i++) xa = (xa * (1024u * 512u - ((divisor >> 7) * xa))) >> 18;
+            g_unr_table[(divisor >> 7) & 0xFF] = (uint8_t)(((xa + 1) >> 1) - 0x101);
+        }
+        g_unr_table[0x100] = g_unr_table[0xFF];
+        g_unr_ready = true;
+    }
+    if (sz * 2 <= h) return 0x1FFFF;
+    unsigned shift = 0;
+    while (shift < 16 && !(sz & (0x8000u >> shift))) ++shift;
+    const uint32_t dividend = h << shift;
+    const uint16_t divisor = (uint16_t)((sz << shift) | 0x8000u);
+    const int32_t x = 0x101 + g_unr_table[(((divisor & 0x7FFF) + 0x40) >> 7)];
+    const int32_t tmp = (((int32_t)divisor * -x) + 0x80) >> 8;
+    const int32_t recip = ((x * (131072 + tmp)) + 0x80) >> 8;
+    const uint64_t result = ((uint64_t)dividend * (uint32_t)recip + 32768) >> 16;
+    return (uint32_t)std::min<uint64_t>(result, 0x1FFFF);
+}
+
+// GTE RTPS with sf=1, lm=0, bit for bit: 4.12 rotation, integer translation
+// and vertex, MAC >> 12, IR/SZ saturation, UNR divide. False when the
+// vertex is past the near limit (2*SZ <= H).
+bool gte_rtps(const int32_t *rot, const int32_t *trans, const Node &n, int32_t vx, int32_t vy,
+              int32_t vz, int32_t &sx, int32_t &sy) {
     int64_t mac[3];
     for (int r = 0; r < 3; ++r)
-        mac[r] = ((int64_t)n.trans[r] * 4096 + (int64_t)n.rot[r * 3] * v.x +
-                  (int64_t)n.rot[r * 3 + 1] * v.y + (int64_t)n.rot[r * 3 + 2] * v.z) >> 12;
+        mac[r] = ((int64_t)trans[r] * 4096 + (int64_t)rot[r * 3] * vx + (int64_t)rot[r * 3 + 1] * vy +
+                  (int64_t)rot[r * 3 + 2] * vz) >> 12;
     const int64_t ir1 = std::clamp<int64_t>(mac[0], -0x8000, 0x7FFF);
     const int64_t ir2 = std::clamp<int64_t>(mac[1], -0x8000, 0x7FFF);
     const int64_t sz = std::clamp<int64_t>(mac[2], 0, 0xFFFF);
-    int64_t q = 0x1FFFF;
-    if (n.h < sz * 2) q = std::min<int64_t>(0x1FFFF, (n.h * 0x10000 + sz / 2) / sz);
+    const int64_t q = gte_divide((uint32_t)n.h, (uint32_t)sz);
     sx = (int32_t)std::clamp<int64_t>((q * ir1 + n.ofx) >> 16, -0x400, 0x3FF);
     sy = (int32_t)std::clamp<int64_t>((q * ir2 + n.ofy) >> 16, -0x400, 0x3FF);
+    return sz * 2 > n.h;
+}
+
+void gte_project(const Node &n, const Vert &v, int32_t &sx, int32_t &sy) {
+    gte_rtps(n.rot, n.trans, n, v.x, v.y, v.z, sx, sy);
 }
 
 // ---------------------------------------------------------------------------
@@ -457,7 +526,7 @@ struct Job {
 
 constexpr int kJobs = 6;
 Job g_jobs[kJobs];
-uint64_t g_job_seq = 0;
+uint64_t g_job_seq = 0;   // flips seen; a job's seq is the flip it was built at
 
 // GL-owner state.
 struct Presenter {
@@ -486,16 +555,21 @@ void on_snapshot(void *user, uint64_t version) {
 
 // Provider: runs on the GL owner at every native present.
 //
-// Which in-between belongs after a native image is decided by what that
-// image is, never by "the newest job for this buffer" (with two buffers, the
-// pair one step older matches the buffer too, and showing it puts the
-// in-between behind the image before it: moving things step back and
-// forth, still things look perfect). At a native present of buffer B, the
-// newest built job J (pair J.seq-1, J.seq) tells:
-//   J's older frame lives in B  -> B shows frame J.seq-1: show pair J
-//   J's newer frame lives in B  -> B shows frame J.seq: show pair J.seq+1,
-//                                  if it is built by the repeated vblank
-// The pair shown after image B always has its older frame in B.
+// Which in-between belongs next to a native image is decided by which frame
+// that image is. Buffer origins can't say (with two buffers, frames n and
+// n-2 share one), so the frame distance is the measured kImageLag below: the
+// image at a native present is frame (newest pair's seq - kImageLag). Seqs
+// count flips, so a flip without a pair leaves a gap and nothing is guessed.
+// Measured (Cam's walking record 20 Dec 2026, in-between drawn at the newer
+// end of its pair): the image a native present shows is the frame captured
+// two flips before the newest built pair. The in-between built from the
+// newest pair matched the game image shown five slots (two game frames)
+// later, every time. The game builds frame n's OT, the GPU draws it during
+// frame n+1, and it is displayed after the next flip. Buffer origins cannot
+// tell frame n from n-2 (double buffering), so this is a constant of the
+// game's pipeline, not something read per frame.
+constexpr uint64_t kImageLag = 2;
+
 Job *job_by_seq(uint64_t seq) {
     for (Job &j : g_jobs)
         if (j.seq == seq && j.state.load(std::memory_order_acquire) == JOB_READY) return &j;
@@ -519,6 +593,8 @@ bool render_job(Job &j, int display_x, int display_y) {
 
 int provide(void *, int display_x, int display_y, int width, int height,
             int repeated, int crop[4]) {
+    // The record hotkey (F4) also works with the overlay and panel off.
+    smashing_record_poll_hotkey();
     if (!g_smooth.load(std::memory_order_relaxed)) {
         for (Job &j : g_jobs)
             if (j.state.load(std::memory_order_acquire) == JOB_READY) release_job(j);
@@ -533,12 +609,9 @@ int provide(void *, int display_x, int display_y, int width, int height,
         return 0;
     }
     if (g_before.load(std::memory_order_relaxed)) {
-        // Timing "before": the native image after flip(n) is frame n (Cam's
-        // runs, 20 Dec: idle improved and walking jittered when pair n was
-        // shown after it, i.e. half a frame behind). Pair (n-1, n) can only
-        // sit in order BEFORE frame n, so it replaces the native present and
-        // frame n is seen on the repeated vblank: one vblank of latency,
-        // every image in order.
+        // Timing "before": pair (image - 1, image) replaces the native
+        // present and the image itself is seen on the repeated vblank: one
+        // vblank of latency, every image in order.
         if (repeated) return 0;
         ++g_pres.native_id;
         g_pres.target_seq = 0;
@@ -549,15 +622,39 @@ int provide(void *, int display_x, int display_y, int width, int height,
                 newest = &j;
         if (!newest) return 0;
         g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF), std::memory_order_relaxed);
+        // The image this present shows is frame newest - kImageLag (see
+        // kImageLag): pair (image - 1, image) goes in front of it.
+        // The flip hook runs at the flip's entry, before its VSync(2), so
+        // where it lands against this present moves with the game's CPU
+        // load. Light frames enter flip(n+1) before this vblank (newest is
+        // two flips past the image, kImageLag); heavy frames enter it after
+        // (newest is one flip past). The buffers alternate every flip, so
+        // exactly one of the two candidates has its older frame in the
+        // buffer this present shows: that one is the image.
+        if (newest->seq <= kImageLag) return 0;
+        uint64_t want = newest->seq - kImageLag;
+        Job *t = job_by_seq(want);
+        bool late_hook = false;
+        if (!t || t->prev_x != display_x || t->prev_y != display_y) {
+            Job *u = job_by_seq(newest->seq - 1);
+            if (u && u->prev_x == display_x && u->prev_y == display_y) {
+                t = u;
+                want = u->seq;
+                late_hook = true;
+            }
+        }
         for (Job &j : g_jobs)
-            if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < newest->seq) release_job(j);
-        // The newest pair's newer frame must be the one this present shows.
-        if (newest->prev_x != display_x || newest->prev_y != display_y) {
+            if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < want) release_job(j);
+        if (!t) {
+            g_pair_missing.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        if (t->prev_x != display_x || t->prev_y != display_y) {
             g_region_miss.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
-        g_after_older.fetch_add(1, std::memory_order_relaxed);
-        if (newest->seq == g_pres.rendered_seq || !render_job(*newest, display_x, display_y)) return 0;
+        (late_hook ? g_after_newer : g_after_older).fetch_add(1, std::memory_order_relaxed);
+        if (t->seq == g_pres.rendered_seq || !render_job(*t, display_x, display_y)) return 0;
         crop[0] = 0; crop[1] = 0; crop[2] = width; crop[3] = height;
         g_shown.fetch_add(1, std::memory_order_relaxed);
         return 1;
@@ -574,10 +671,10 @@ int provide(void *, int display_x, int display_y, int width, int height,
             g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF),
                                 std::memory_order_relaxed);
             if (newest->prev_x == display_x && newest->prev_y == display_y) {
-                g_pres.target_seq = newest->seq;
+                g_pres.target_seq = newest->seq + 1 > kImageLag ? newest->seq + 1 - kImageLag : 0;
                 g_after_older.fetch_add(1, std::memory_order_relaxed);
             } else if (newest->region_x == display_x && newest->region_y == display_y) {
-                g_pres.target_seq = newest->seq + 1;
+                g_pres.target_seq = newest->seq + 2 > kImageLag ? newest->seq + 2 - kImageLag : 0;
                 g_after_newer.fetch_add(1, std::memory_order_relaxed);
             } else {
                 g_region_miss.fetch_add(1, std::memory_order_relaxed);
@@ -935,12 +1032,19 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
         return true;
     }
 
-    // Both native frames draw this corner on the packet's whole pixel: same
-    // arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
-    // in-between sits on the native frames' pixel grid with no bias.
-    const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
-    const double sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
-    const double sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
+    // Both native frames draw this corner on the packet's whole pixel. The
+    // in-between is what the GTE itself would produce if the game had fed
+    // it the blended pose: matrix and vertex quantized to the registers the
+    // game loads (4.12 rotation, integer translation, int16 vertex), then
+    // RTPS bit for bit. A node that did not move then lands on exactly the
+    // native frames' pixels; one that moves stays on their pixel grid.
+    int32_t rot[9], trans[3];
+    for (int i = 0; i < 9; ++i) rot[i] = (int32_t)std::lround(p.r[i] * 4096.0);
+    for (int i = 0; i < 3; ++i) trans[i] = (int32_t)std::lround(p.t[i]);
+    int32_t sx, sy;
+    if (!gte_rtps(rot, trans, cn, (int32_t)std::lround(lx), (int32_t)std::lround(ly),
+                  (int32_t)std::lround(lz), sx, sy))
+        return false;
     px = mirror ? 512.0 - sx : sx;
     py = mirror ? 240.0 - sy : sy;
     ++mc.gte_grid;
@@ -1037,6 +1141,14 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 
     Midpoint mp;
     MidpointCounts mc;
+    // Debug (Graphics debug > 60 FPS in-between at): draw an endpoint
+    // instead of the halfway point. Since unmoved corners are bit-exact, an
+    // endpoint in-between matches its game frame pixel for pixel, so a
+    // record shows exactly which game frame each in-between sits next to.
+    {
+        const int point = g_point.load(std::memory_order_relaxed);
+        mp.alpha = point == 1 ? 0.0 : point == 2 ? 1.0 : 0.5;
+    }
     mp.cur = &cur; mp.prev = &prev; mp.match = &match;
     cur.native.assign(cur.verts.size(), NativeCorner{});
     // What the renderer will do with this frame's packets: PGXP geometry
@@ -1127,6 +1239,10 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                             gte_project(cur.nodes[ov.node], ov, sx, sy);
                             if (std::abs(p.x[i] - sx) > 1 || std::abs(p.y[i] - sy) > 1) direct = false;
                             if (std::abs(p.x[i] - (512 - sx)) > 1 || std::abs(p.y[i] - (240 - sy)) > 1) mirror = false;
+                            // The grid in-between assumes our RTPS is the
+                            // game's to the bit; count every corner where not.
+                            if (!(p.x[i] == sx && p.y[i] == sy) && !(p.x[i] == 512 - sx && p.y[i] == 240 - sy))
+                                ++fc.native.grid_off;
                         }
                         if (!direct && !mirror) {
                             ++fc.verify_fail;
@@ -1374,6 +1490,9 @@ Job *free_job() {
 
 void on_flip(CPUState *, uint32_t) {
     const int64_t start = now_ns();
+    // Every flip counts, built or not: the provider finds the pair for an
+    // image by frame distance (kImageLag), so a skipped flip must leave a gap.
+    const uint64_t flip_seq = ++g_job_seq;
     Scene &s = g_cap.building;
     read_camera(s);
     s.valid = true;
@@ -1394,7 +1513,7 @@ void on_flip(CPUState *, uint32_t) {
         if (!job) {
             ++st.ring_full;
         } else if (build_job(s, g_cap.prev, *job, fc, st)) {
-            job->seq = ++g_job_seq;
+            job->seq = flip_seq;
             job->texture_version = 0;
             job->state.store(JOB_QUEUED, std::memory_order_release);
             if (psx_presentation_gpu_snapshot_async(on_snapshot, job)) {
@@ -1482,6 +1601,7 @@ void read_mode() {
 }
 
 void on_activate() {
+    g_enabled.store(1, std::memory_order_relaxed);
     read_mode();
     psx_presentation_gpu_set_provider(provide, nullptr);
 }
@@ -1499,6 +1619,7 @@ void on_session_reset() {
     g_cap.prims_seen.clear();
     g_env_prev_valid = false;
     g_active.store(0, std::memory_order_relaxed);
+    g_enabled.store(0, std::memory_order_relaxed);
 }
 
 void on_savestate() {
@@ -1557,10 +1678,13 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
 }
 
 int smashing_smooth60_running(void) { return g_active.load(std::memory_order_relaxed); }
+int smashing_smooth60_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
 int smashing_smooth60_mode(void) { return g_smooth.load(std::memory_order_relaxed) ? 0 : 1; }
 void smashing_smooth60_set_mode(int mode) {
     g_smooth.store(mode == 0, std::memory_order_relaxed);
 }
+int smashing_smooth60_point(void) { return g_point.load(std::memory_order_relaxed); }
+void smashing_smooth60_set_point(int point) { g_point.store(point, std::memory_order_relaxed); }
 int smashing_smooth60_timing(void) { return g_before.load(std::memory_order_relaxed) ? 0 : 1; }
 void smashing_smooth60_set_timing(int timing) {
     g_before.store(timing == 0, std::memory_order_relaxed);
