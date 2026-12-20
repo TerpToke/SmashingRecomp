@@ -525,7 +525,7 @@ struct Job {
 
 constexpr int kJobs = 6;
 Job g_jobs[kJobs];
-uint64_t g_job_seq = 0;
+uint64_t g_job_seq = 0;   // flips seen; a job's seq is the flip it was built at
 
 // GL-owner state.
 struct Presenter {
@@ -554,16 +554,21 @@ void on_snapshot(void *user, uint64_t version) {
 
 // Provider: runs on the GL owner at every native present.
 //
-// Which in-between belongs after a native image is decided by what that
-// image is, never by "the newest job for this buffer" (with two buffers, the
-// pair one step older matches the buffer too, and showing it puts the
-// in-between behind the image before it: moving things step back and
-// forth, still things look perfect). At a native present of buffer B, the
-// newest built job J (pair J.seq-1, J.seq) tells:
-//   J's older frame lives in B  -> B shows frame J.seq-1: show pair J
-//   J's newer frame lives in B  -> B shows frame J.seq: show pair J.seq+1,
-//                                  if it is built by the repeated vblank
-// The pair shown after image B always has its older frame in B.
+// Which in-between belongs next to a native image is decided by which frame
+// that image is. Buffer origins can't say (with two buffers, frames n and
+// n-2 share one), so the frame distance is the measured kImageLag below: the
+// image at a native present is frame (newest pair's seq - kImageLag). Seqs
+// count flips, so a flip without a pair leaves a gap and nothing is guessed.
+// Measured (Cam's walking record 20 Dec 2026, in-between drawn at the newer
+// end of its pair): the image a native present shows is the frame captured
+// two flips before the newest built pair. The in-between built from the
+// newest pair matched the game image shown five slots (two game frames)
+// later, every time. The game builds frame n's OT, the GPU draws it during
+// frame n+1, and it is displayed after the next flip. Buffer origins cannot
+// tell frame n from n-2 (double buffering), so this is a constant of the
+// game's pipeline, not something read per frame.
+constexpr uint64_t kImageLag = 2;
+
 Job *job_by_seq(uint64_t seq) {
     for (Job &j : g_jobs)
         if (j.seq == seq && j.state.load(std::memory_order_acquire) == JOB_READY) return &j;
@@ -601,12 +606,9 @@ int provide(void *, int display_x, int display_y, int width, int height,
         return 0;
     }
     if (g_before.load(std::memory_order_relaxed)) {
-        // Timing "before": the native image after flip(n) is frame n (Cam's
-        // runs, 20 Dec: idle improved and walking jittered when pair n was
-        // shown after it, i.e. half a frame behind). Pair (n-1, n) can only
-        // sit in order BEFORE frame n, so it replaces the native present and
-        // frame n is seen on the repeated vblank: one vblank of latency,
-        // every image in order.
+        // Timing "before": pair (image - 1, image) replaces the native
+        // present and the image itself is seen on the repeated vblank: one
+        // vblank of latency, every image in order.
         if (repeated) return 0;
         ++g_pres.native_id;
         g_pres.target_seq = 0;
@@ -617,15 +619,25 @@ int provide(void *, int display_x, int display_y, int width, int height,
                 newest = &j;
         if (!newest) return 0;
         g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF), std::memory_order_relaxed);
+        // The image this present shows is frame newest - kImageLag (see
+        // kImageLag): pair (image - 1, image) goes in front of it.
+        if (newest->seq <= kImageLag) return 0;
+        const uint64_t want = newest->seq - kImageLag;
         for (Job &j : g_jobs)
-            if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < newest->seq) release_job(j);
-        // The newest pair's newer frame must be the one this present shows.
-        if (newest->prev_x != display_x || newest->prev_y != display_y) {
+            if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < want) release_job(j);
+        Job *t = job_by_seq(want);
+        if (!t) {
+            g_pair_missing.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        // Same buffer parity as the newest pair (double buffering): the
+        // pair's older frame lives in the buffer this present shows.
+        if (t->prev_x != display_x || t->prev_y != display_y) {
             g_region_miss.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
         g_after_older.fetch_add(1, std::memory_order_relaxed);
-        if (newest->seq == g_pres.rendered_seq || !render_job(*newest, display_x, display_y)) return 0;
+        if (t->seq == g_pres.rendered_seq || !render_job(*t, display_x, display_y)) return 0;
         crop[0] = 0; crop[1] = 0; crop[2] = width; crop[3] = height;
         g_shown.fetch_add(1, std::memory_order_relaxed);
         return 1;
@@ -642,10 +654,10 @@ int provide(void *, int display_x, int display_y, int width, int height,
             g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF),
                                 std::memory_order_relaxed);
             if (newest->prev_x == display_x && newest->prev_y == display_y) {
-                g_pres.target_seq = newest->seq;
+                g_pres.target_seq = newest->seq + 1 > kImageLag ? newest->seq + 1 - kImageLag : 0;
                 g_after_older.fetch_add(1, std::memory_order_relaxed);
             } else if (newest->region_x == display_x && newest->region_y == display_y) {
-                g_pres.target_seq = newest->seq + 1;
+                g_pres.target_seq = newest->seq + 2 > kImageLag ? newest->seq + 2 - kImageLag : 0;
                 g_after_newer.fetch_add(1, std::memory_order_relaxed);
             } else {
                 g_region_miss.fetch_add(1, std::memory_order_relaxed);
@@ -1461,6 +1473,9 @@ Job *free_job() {
 
 void on_flip(CPUState *, uint32_t) {
     const int64_t start = now_ns();
+    // Every flip counts, built or not: the provider finds the pair for an
+    // image by frame distance (kImageLag), so a skipped flip must leave a gap.
+    const uint64_t flip_seq = ++g_job_seq;
     Scene &s = g_cap.building;
     read_camera(s);
     s.valid = true;
@@ -1481,7 +1496,7 @@ void on_flip(CPUState *, uint32_t) {
         if (!job) {
             ++st.ring_full;
         } else if (build_job(s, g_cap.prev, *job, fc, st)) {
-            job->seq = ++g_job_seq;
+            job->seq = flip_seq;
             job->texture_version = 0;
             job->state.store(JOB_QUEUED, std::memory_order_release);
             if (psx_presentation_gpu_snapshot_async(on_snapshot, job)) {
