@@ -551,6 +551,13 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                           e.e5[0], e.e5[1], e.e5_changes, e.fill[0], e.fill[1], e.fill[2], e.fill[3],
                           e.fill_col);
             text(sm, e.e5_changes ? kEmber : kMuted, buf);
+            if (e.corner_op) {
+                std::snprintf(buf, sizeof buf, "corner rect %02X at %d,%d %dx%d uv %d,%d lim %d,%d-%d,%d page %03X clut %04X",
+                              e.corner_op, e.corner_xy[0], e.corner_xy[1], e.corner_wh[0], e.corner_wh[1],
+                              e.corner_uv[0], e.corner_uv[1], e.corner_lim[0], e.corner_lim[1],
+                              e.corner_lim[2], e.corner_lim[3], e.corner_page, e.corner_clut);
+                text(sm, kMuted, buf);
+            }
             if (e.thin) {
                 std::snprintf(buf, sizeof buf, "edge thin %u: op %02X at %d,%d %dx%d col #%06X semi %d",
                               e.thin, e.op, e.x, e.y, e.w, e.h, e.col, e.semi);
