@@ -129,6 +129,8 @@ struct Tag {
     uint32_t node;           // index into Scene::nodes
     uint16_t prim;
     uint8_t v[3];
+    uint32_t sxy[3];         // GTE SXY0..2 at the link (diagnostics)
+    bool matrix_same;        // GTE matrix at the link == the node's captured one
 };
 
 struct Scene {
@@ -276,6 +278,21 @@ void on_ot_link(CPUState *cpu, uint32_t) {
         const int8_t vi = (int8_t)(idx >> (8 * i));
         if (vi < 0 || (uint32_t)vi >= n.vert_count) { ++g_cap.prim_errors; return; }
         tg.v[i] = (uint8_t)vi;
+    }
+    for (int i = 0; i < 3; ++i) tg.sxy[i] = gte_read_data(cpu, (uint8_t)(12 + i));
+    tg.matrix_same = true;
+    for (int i = 0; i < 8; ++i) {
+        const uint32_t c = gte_read_ctrl(cpu, (uint8_t)i);
+        uint32_t want;
+        if (i < 5) {
+            const uint32_t lo = (uint16_t)n.rot[i * 2];
+            const uint32_t hi = i * 2 + 1 < 9 ? (uint16_t)n.rot[i * 2 + 1] : 0u;
+            want = lo | (hi << 16);
+            if (i == 4) { want &= 0xFFFFu; if ((c & 0xFFFFu) != want) tg.matrix_same = false; continue; }
+        } else {
+            want = (uint32_t)n.trans[i - 5];
+        }
+        if (c != want) tg.matrix_same = false;
     }
     const uint32_t packet = (cpu->gpr[R_T1] & 0x00FFFFFFu) | 0x80000000u;
     s.tags[packet] = tg;
@@ -600,15 +617,74 @@ void tri_uv(const int32_t *xs, const int32_t *ys, int *us, int *vs, int lim[4]) 
 #endif
 }
 
-struct FrameCounters {
-    uint32_t unsupported = 0, lines = 0, verify_fail = 0, verify_direct = 0,
-             verify_mirror = 0, inherited_e1 = 0, interpolated = 0, held = 0;
-};
-
 // How the game stores a projected corner: SX/SY as the GTE gives them, or
 // 512-SX / 240-SY (what the research found). Learned once, then enforced.
 enum { FORM_UNKNOWN = 0, FORM_DIRECT, FORM_MIRROR };
 int g_form = FORM_UNKNOWN;
+
+struct FrameCounters {
+    uint32_t unsupported = 0, lines = 0, verify_fail = 0, verify_direct = 0,
+             verify_mirror = 0, inherited_e1 = 0, interpolated = 0, held = 0;
+    uint32_t unsupported_op = 0;
+    SmashingSmooth60Diag diag{};
+};
+
+// Diagnostics for a tagged packet that failed the check: which nearby
+// explanation (neighbouring primitive, corner order, raw GTE output) fits.
+bool corners_match(const Scene &cur, const Node &n, int prim, const int32_t *px,
+                   const int32_t *py, int form, int perm) {
+    static const int kPerm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    if (prim < 0 || (uint32_t)prim >= n.prim_count) return false;
+    const uint32_t idx = rd32(n.prims + (uint32_t)prim * kPrimBytes);
+    for (int i = 0; i < 3; ++i) {
+        const int8_t vi = (int8_t)(idx >> (8 * kPerm[perm][i]));
+        if (vi < 0 || (uint32_t)vi >= n.vert_count) return false;
+        const Vert &ov = cur.verts[(uint32_t)cur.verts[n.first_vert + (uint32_t)vi].owner];
+        int32_t sx, sy;
+        gte_project(cur.nodes[ov.node], ov, sx, sy);
+        if (form == FORM_MIRROR) { sx = 512 - sx; sy = 240 - sy; }
+        if (std::abs(px[i] - sx) > 1 || std::abs(py[i] - sy) > 1) return false;
+    }
+    return true;
+}
+
+void diagnose(const Scene &cur, const Tag &tg, uint32_t op, const int32_t *px,
+              const int32_t *py, int n_corners, FrameCounters &fc) {
+    SmashingSmooth60Diag &d = fc.diag;
+    const Node &n = cur.nodes[tg.node];
+    if (tg.matrix_same) ++d.matrix_same;
+    int sxy_direct = 1, sxy_mirror = 1;
+    for (int i = 0; i < 3; ++i) {
+        const int32_t sx = (int16_t)(tg.sxy[i] & 0xFFFFu), sy = (int16_t)(tg.sxy[i] >> 16);
+        if (sx != px[i] || sy != py[i]) sxy_direct = 0;
+        if (512 - sx != px[i] || 240 - sy != py[i]) sxy_mirror = 0;
+    }
+    d.sxy_direct += (uint32_t)sxy_direct;
+    d.sxy_mirror += (uint32_t)sxy_mirror;
+    if (n_corners == 4) ++d.quads;
+    for (int form = FORM_DIRECT; form <= FORM_MIRROR; ++form) {
+        if (corners_match(cur, n, tg.prim - 1, px, py, form, 0)) { ++d.prev_prim; break; }
+        if (corners_match(cur, n, tg.prim + 1, px, py, form, 0)) { ++d.next_prim; break; }
+        bool perm = false;
+        for (int k = 1; k < 6 && !perm; ++k) perm = corners_match(cur, n, tg.prim, px, py, form, k);
+        if (perm) { ++d.permuted; break; }
+    }
+    if (d.op) return;   // keep the first failure of the frame
+    d.op = op;
+    d.corners = (uint32_t)n_corners;
+    for (int i = 0; i < 3; ++i) {
+        d.pkt[i * 2] = (int16_t)px[i];
+        d.pkt[i * 2 + 1] = (int16_t)py[i];
+        d.sxy[i * 2] = (int16_t)(tg.sxy[i] & 0xFFFFu);
+        d.sxy[i * 2 + 1] = (int16_t)(tg.sxy[i] >> 16);
+        const Vert &ov = cur.verts[(uint32_t)cur.verts[n.first_vert + tg.v[i]].owner];
+        int32_t sx, sy;
+        gte_project(cur.nodes[ov.node], ov, sx, sy);
+        d.gte[i * 2] = (int16_t)sx;
+        d.gte[i * 2 + 1] = (int16_t)sy;
+    }
+}
+
 
 // Screen position for a tagged vertex at the midpoint. Returns false when the
 // vertex cannot be paired with the previous frame (it then keeps frame n).
@@ -747,6 +823,7 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                 int cnt = gpu_gp0_command_word_count((uint8_t)op);
                 if (op == 0x00 || op == 0x01 || op == 0x1F) { k += 1; continue; }
                 if (cnt <= 0 || (uint32_t)cnt > 16 || k + (uint32_t)cnt > len) {
+                    if (!fc.unsupported_op) fc.unsupported_op = op | 0x100u;
                     ++fc.unsupported; break;
                 }
                 for (int i = 0; i < cnt; ++i) words[i] = rd32(addr + 4 + (k + (uint32_t)i) * 4);
@@ -774,7 +851,10 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                             if (std::abs(p.x[i] - sx) > 1 || std::abs(p.y[i] - sy) > 1) direct = false;
                             if (std::abs(p.x[i] - (512 - sx)) > 1 || std::abs(p.y[i] - (240 - sy)) > 1) mirror = false;
                         }
-                        if (!direct && !mirror) { ++fc.verify_fail; }
+                        if (!direct && !mirror) {
+                            ++fc.verify_fail;
+                            diagnose(cur, tg, op, p.x, p.y, 3, fc);
+                        }
                         else {
                             if (!mirror) ++fc.verify_direct;
                             else if (!direct) ++fc.verify_mirror;
@@ -795,6 +875,7 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                         }
                     } else if (tagged != cur.tags.end()) {
                         ++fc.verify_fail;   // a tagged quad: its fourth corner has no source index
+                        diagnose(cur, tagged->second, op, p.x, p.y, p.n, fc);
                     }
                     const int tris = p.n == 4 ? 2 : 1;
                     for (int t = 0; t < tris; ++t) {
@@ -865,6 +946,7 @@ bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                 } else if (op >= 0x40 && op < 0x60) {
                     ++fc.lines;
                 } else {
+                    if (!fc.unsupported_op) fc.unsupported_op = op | 0x100u;
                     ++fc.unsupported;
                 }
             }
@@ -971,6 +1053,8 @@ void on_flip(CPUState *, uint32_t) {
     st.verify_direct = fc.verify_direct;
     st.unsupported = fc.unsupported + fc.lines;
     st.inherited_e1 = fc.inherited_e1;
+    st.unsupported_op = fc.unsupported_op;
+    st.diag = fc.diag;
 
     // This frame becomes the older half of the next pair.
     std::swap(g_cap.prev, g_cap.building);

@@ -527,6 +527,26 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
+            if (sm60.unsupported_op) {
+                std::snprintf(buf, sizeof buf, "first unsupported op %02X", sm60.unsupported_op & 0xFFu);
+                text(sm, kEmber, buf);
+            }
+            const SmashingSmooth60Diag &d = sm60.diag;
+            if (d.op) {
+                std::snprintf(buf, sizeof buf, "fail op %02X n%u pkt %d,%d %d,%d %d,%d",
+                              d.op, d.corners, d.pkt[0], d.pkt[1], d.pkt[2], d.pkt[3], d.pkt[4], d.pkt[5]);
+                text(sm, kEmber, buf);
+                std::snprintf(buf, sizeof buf, "  ours %d,%d %d,%d %d,%d",
+                              d.gte[0], d.gte[1], d.gte[2], d.gte[3], d.gte[4], d.gte[5]);
+                text(sm, kEmber, buf);
+                std::snprintf(buf, sizeof buf, "  sxy %d,%d %d,%d %d,%d",
+                              d.sxy[0], d.sxy[1], d.sxy[2], d.sxy[3], d.sxy[4], d.sxy[5]);
+                text(sm, kEmber, buf);
+                std::snprintf(buf, sizeof buf, "  mat same %u  sxy= %u/%u  quads %u  prim-1 %u +1 %u perm %u",
+                              d.matrix_same, d.sxy_direct, d.sxy_mirror, d.quads,
+                              d.prev_prim, d.next_prim, d.permuted);
+                text(sm, kEmber, buf);
+            }
         }
     }
     end_panel();
