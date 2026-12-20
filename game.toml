@@ -42,7 +42,7 @@ out_dir = "build/generated/game"
 strict = true
 # 60 FPS (experimental, opt-in mod): capture hooks. Inert unless the mod is on.
 # See src/smashing_smooth60.cpp and docs/research/60fps.md.
-# Level select (developer-channel debug mod, local builds only): the per-frame level-change check.
+# Level select (mod, Extras): the per-frame level-change check.
 # See src/smashing_levelselect.cpp.
 mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0"]
 mod_instruction_sites = ["0x800184EC", "0x80018580", "0x8001873C", "0x80018798", "0x8001880C", "0x800188A0"]
