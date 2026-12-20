@@ -243,3 +243,23 @@ older frame lives in the displayed buffer, that pair goes next; if its newer
 frame does, the image is frame n and pair (n, n+1) is drawn at the repeated
 vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
 `image = older / newer` counts say which case the game is in.
+
+## Graphics debug page and frame recorder (20 December 2026)
+
+The timing argument went back and forth on inference twice, so the next step
+records what is actually shown. F10 > Graphics debug holds the Smooth 60
+switches (picture, timing; session only), a "Smooth 60 panel" that moves all
+readouts out of the performance overlay, and "Record 12 frames". The recorder
+uses the runtime's display-sequence capture, which now grabs every composed
+present on the GL owner's thread (it used to need the render thread) and labels
+it game (0), provider in-between (1) or display-rate in-between (2): psxrecomp
+claude/project-thread-vawq8v. It writes a contact sheet and a .txt with the
+time between images and each image's mean difference to the one and two before
+it; an in-between from the wrong pair shows as a d1 larger than half the
+neighbouring game frames' d2.
+
+Title menu and memory card at 30 FPS with "in-between first": nothing there is
+smoothed (no paired 3D), so the native present goes out as is and the repeated
+vblank, identical, is skipped by the runtime (present_vram_impl skip path).
+"Game frame first" returned an in-between on the repeat, which counted as a
+present. The counter changed, not the picture.

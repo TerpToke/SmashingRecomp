@@ -23,6 +23,7 @@ namespace {
 // to their Discord friends, so it is opt-in like every outward-facing feature.
 std::atomic<int> g_discord{0};
 std::atomic<int> g_overlay{0};
+std::atomic<int> g_debug_panel{0};
 std::once_flag g_loaded;
 std::mutex g_save_lock;
 
@@ -65,6 +66,8 @@ void load() {
         if (std::sscanf(line, " discord = %d", &v) == 1) g_discord = v ? 1 : 0;
         else if (std::sscanf(line, " overlay = %d", &v) == 1)
             g_overlay = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (std::sscanf(line, " debug_panel = %d", &v) == 1)
+            g_debug_panel = v ? 1 : 0;
     }
     std::fclose(f);
 }
@@ -82,6 +85,8 @@ void save() {
     std::fprintf(f, "discord = %d\n", g_discord.load());
     std::fprintf(f, "; performance overlay: 0 off, 1 compact, 2 full\n");
     std::fprintf(f, "overlay = %d\n", g_overlay.load());
+    std::fprintf(f, "; Smooth 60 debug panel (F10 > Graphics debug): 0 off, 1 on\n");
+    std::fprintf(f, "debug_panel = %d\n", g_debug_panel.load());
     std::fclose(f);
 }
 
@@ -106,6 +111,17 @@ int smashing_overlay_mode(void) {
 void smashing_set_overlay_mode(int mode) {
     ensure_loaded();
     g_overlay = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+    save();
+}
+
+int smashing_debug_panel(void) {
+    ensure_loaded();
+    return g_debug_panel.load();
+}
+
+void smashing_set_debug_panel(int on) {
+    ensure_loaded();
+    g_debug_panel = on ? 1 : 0;
     save();
 }
 

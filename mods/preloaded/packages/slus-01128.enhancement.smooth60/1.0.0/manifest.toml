@@ -11,7 +11,7 @@ game_id = "SLUS-01128"
 [[feature]]
 id = "smooth60"
 name = "Smooth 60 (experimental)"
-description = "Shows an in-between picture on the second vblank of every frame, so 3D characters move at 60 FPS while the game itself still runs at 30. Development build: the Full performance overlay shows how each frame was handled."
+description = "Shows an in-between picture on the second vblank of every frame, so 3D characters move at 60 FPS while the game itself still runs at 30. Development build: F10 > Graphics debug has its readouts, a timing switch and a frame recorder."
 group = "Visual"
 default_enabled = false
 
@@ -29,21 +29,6 @@ label = "In-between frames (60 FPS)"
 [[option.choice]]
 value = "capture"
 label = "Capture only (counts, picture unchanged)"
-
-[[option]]
-feature = "smooth60"
-id = "timing"
-label = "Timing"
-type = "choice"
-default = "before"
-
-[[option.choice]]
-value = "before"
-label = "In-between first, game frame one vblank later"
-
-[[option.choice]]
-value = "after"
-label = "Game frame first, in-between on the repeat"
 
 [[plugin]]
 feature = "smooth60"

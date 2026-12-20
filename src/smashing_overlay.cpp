@@ -11,6 +11,7 @@
 // Look: the canvas "Smashing diagnostics overlay" -- the game's HUD gold
 // (#E8C810) and outline olive, water teal for on-budget, ember for over.
 #include "smashing_overlay.h"
+#include "smashing_gfxdebug.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
 
@@ -274,9 +275,10 @@ void dashed(float y, float x0, float x1, ImU32 color) {
         dl->AddLine(ImVec2(x, y), ImVec2(std::min(x + dash, x1), y), color, g_scale);
 }
 
-void begin_panel(const char *id, int width, float pad_x, float pad_y) {
+void begin_panel(const char *id, int width, float pad_x, float pad_y, bool left = false) {
     const float margin = 20 * g_scale;
-    ImGui::SetNextWindowPos(ImVec2((float)width - margin, margin), ImGuiCond_Always, ImVec2(1, 0));
+    if (left) ImGui::SetNextWindowPos(ImVec2(margin, margin), ImGuiCond_Always, ImVec2(0, 0));
+    else ImGui::SetNextWindowPos(ImVec2((float)width - margin, margin), ImGuiCond_Always, ImVec2(1, 0));
     ImGui::SetNextWindowBgAlpha(kPanel.w);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, kPanel);
     ImGui::PushStyleColor(ImGuiCol_Border, kEdge);
@@ -489,10 +491,28 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     }
     SmashingSmooth60Stats sm60;
     if (smashing_smooth60_stats(&sm60)) {
-        // Smooth 60: every 3D triangle must be tagged (untagged polys are
-        // either 2D layers or a draw path not yet covered).
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
         label(sm, sm60.smooth ? "SMOOTH 60" : "SMOOTH 60 CAPTURE");
+        std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u  refused %u  verify fail %u",
+                      sm60.shown, sm60.rendered, sm60.jobs_built, sm60.jobs_refused, sm60.verify_fail);
+        text(sm, sm60.verify_fail ? kEmber : kText, buf);
+        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > Smooth 60 panel");
+    }
+    end_panel();
+}
+
+// Smooth 60 debug panel (F10 > Graphics debug > Smooth 60 panel): its own
+// window on the left, so the performance overlay stays about performance.
+void draw_smooth60_panel(int width, ImFont *sm) {
+    char buf[256];
+    begin_panel("##smashing_smooth60_panel", width, 14 * g_scale, 10 * g_scale, true);
+    SmashingSmooth60Stats sm60;
+    const bool have = smashing_smooth60_stats(&sm60) != 0;
+    if (have) {
+        // Smooth 60: every 3D triangle must be tagged (untagged polys are
+        // either 2D layers or a draw path not yet covered).
+        label(sm, sm60.smooth ? (sm60.before ? "SMOOTH 60  in-between first" : "SMOOTH 60  game frame first")
+                              : "SMOOTH 60  capture only");
         std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u)  verts %u (welded %u)",
                       sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous,
                       sm60.verts, sm60.welded);
@@ -591,6 +611,17 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                 text(sm, kEmber, buf);
             }
         }
+    } else {
+        label(sm, "SMOOTH 60");
+        text(sm, kMuted, smashing_smooth60_running() ? "waiting for the first frame"
+                                                     : "not running: turn it on in the launcher's Mods");
+    }
+    char rec[192];
+    const int rs = smashing_record_status(rec, sizeof rec);
+    if (rs != SMASHING_RECORD_IDLE) {
+        ImGui::Dummy(ImVec2(0, 4 * g_scale));
+        label(sm, "FRAME RECORD");
+        text(sm, rs == SMASHING_RECORD_FAILED ? kEmber : rs == SMASHING_RECORD_DONE ? kGold : kText, rec);
     }
     end_panel();
 }
@@ -598,7 +629,8 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
 }  // namespace
 
 int smashing_overlay_hud_active(void) {
-    return smashing_overlay_mode() != SMASHING_OVERLAY_OFF;
+    return smashing_overlay_mode() != SMASHING_OVERLAY_OFF || smashing_debug_panel() ||
+           smashing_record_status(nullptr, 0) != SMASHING_RECORD_IDLE;
 }
 
 void smashing_overlay_hud_setup(void *atlas_ptr) {
@@ -616,12 +648,15 @@ void smashing_overlay_hud_setup(void *atlas_ptr) {
 
 void smashing_overlay_hud_draw(int width, int height) {
     const int mode = smashing_overlay_mode();
-    if (mode == SMASHING_OVERLAY_OFF || width <= 0 || height <= 0) return;
+    if (width <= 0 || height <= 0) return;
     sample(clock::now());
     const int t = tier(height);
     g_scale = (float)(t + 1);
     if (mode == SMASHING_OVERLAY_COMPACT) draw_compact(width, g_small[t], g_big[t]);
-    else draw_full(width, g_small[t], g_big[t]);
+    else if (mode == SMASHING_OVERLAY_FULL) draw_full(width, g_small[t], g_big[t]);
+    // The panel also comes up by itself while a frame record runs or after it.
+    if (smashing_debug_panel() || smashing_record_status(nullptr, 0) != SMASHING_RECORD_IDLE)
+        draw_smooth60_panel(width, g_small[t]);
 }
 
 #else  // no ImGui or runtime telemetry in this build: the row does nothing
