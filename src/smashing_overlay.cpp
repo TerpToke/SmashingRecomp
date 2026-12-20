@@ -528,8 +528,9 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
-            std::snprintf(buf, sizeof buf, "image = older %u  newer %u  late draw %u  pair missing %u",
-                          sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing);
+            std::snprintf(buf, sizeof buf, "image = older %u  newer %u  late draw %u  pair missing %u  480i %u",
+                          sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing,
+                          sm60.interlaced);
             text(sm, sm60.pair_missing ? kEmber : kText, buf);
             std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
             text(sm, kMuted, buf);
