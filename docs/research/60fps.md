@@ -310,3 +310,8 @@ flips before the newest pair. The provider now shows pair (newest - 2), and
 job seqs count flips (a flip without a pair leaves a gap) so the distance is
 in frames. Constant `kImageLag` in smashing_smooth60.cpp. Expected record
 with "Newer frame" after this: in-between s equals game image s+1.
+
+Proof (Cam, F4 hotkey, straight walk, "Newer frame", 07:38 UTC): every
+in-between equals the game image right after it (0 pixels over 4 levels,
+max 2 of 255, all six pairs). The ordering is right, and Cam reports
+Halfway walking feels good.
