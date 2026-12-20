@@ -9,12 +9,27 @@ save_compatibility = "shared"
 game_id = "SLUS-01128"
 
 [[feature]]
-id = "capture"
-name = "Smooth 60 capture (development)"
-description = "Development stage of the 60 FPS mode. Reads how each frame is drawn and shows the counts on the performance overlay. Does not change the picture or the game."
+id = "smooth60"
+name = "Smooth 60 (experimental)"
+description = "Shows an in-between picture on the second vblank of every frame, so 3D characters move at 60 FPS while the game itself still runs at 30. Development build: the Full performance overlay shows how each frame was handled."
 group = "Visual"
 default_enabled = false
 
+[[option]]
+feature = "smooth60"
+id = "mode"
+label = "Mode"
+type = "choice"
+default = "smooth"
+
+[[option.choice]]
+value = "smooth"
+label = "In-between frames (60 FPS)"
+
+[[option.choice]]
+value = "capture"
+label = "Capture only (counts, picture unchanged)"
+
 [[plugin]]
-feature = "capture"
+feature = "smooth60"
 id = "slus-01128.enhancement.smooth60"

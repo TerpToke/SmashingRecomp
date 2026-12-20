@@ -161,3 +161,41 @@ interpolation.
    most 16.67 ms added) and check every level for scenes that need a cut.
 4. Ship as an opt-in setting, off by default, in this repository's `src/`.
    No upstream change is expected unless the 2D-layer question needs one.
+
+## In-between renderer (20 December 2026)
+
+Built in `src/smashing_smooth60.cpp`, mod `slus-01128.enhancement.smooth60`,
+feature `smooth60` (off by default; option `mode` = `smooth` or `capture`).
+Not yet run on hardware when this was written.
+
+- **Pairing.** `flip(n)` is entered with OT n complete, before its `VSync(2)`;
+  it then shows frame n-1. So at `flip(n)` the mod builds midpoint(n-1, n).
+  Nodes pair by explicit identity: object address, mesh (primitive array),
+  occurrence of that mesh within the object, and vertex count.
+- **Pose.** Each node matrix is split into rotation x per-axis scale (a
+  negative determinant keeps its sign on one axis); rotation is slerped,
+  scale, translation and local (morphed) vertices are blended linearly. A
+  matrix with shear falls back to a linear blend.
+- **Projection.** Same arithmetic as the GTE: rounded 16.16 `H/SZ`, truncated
+  SX/SY, H = 440, offset (256, 120). Every tagged corner is first re-projected
+  with frame n's own pose and must match the packet within one pixel. The
+  stored form (SX or 512-SX) is learned from the first unambiguous packet and
+  then enforced; any mismatch rejects the frame.
+- **Replay.** OT n is replayed in order: tagged 3D triangles at midpoint
+  positions, everything else (polygons, sprites, full-screen fills, E1/E2/E6
+  state) as it is in frame n. Lines, flipped rectangles, partial fills and
+  VRAM transfers in the OT reject the frame for now.
+- **Presentation.** A VRAM snapshot is requested at `flip(n)`
+  (`psx_presentation_gpu_snapshot_async`, render-thread ordered). The provider
+  draws the midpoint at the native present of frame n-1 (matched by the
+  drawing offset that frame used) and selects it on the repeated present that
+  follows, if the GPU has finished it. Otherwise the ordinary frame shows.
+- **Cuts.** Fewer than half of the nodes paired, or the camera matrix at
+  `0x800c9510` turning more than 30 degrees or moving more than 2048 units in
+  one step, keeps the ordinary frame. These are guard values, not measured.
+- **Cost readout.** The Full performance overlay shows host time in the
+  capture hooks and in the flip work, per frame and as average/max.
+
+Open: the initial E1 texture page for sprites drawn before any E1 packet comes
+from the GPU state at flip (the overlay counts such sprites as `e1?`);
+untagged polygons (shadows, effects) stay at frame n's position.
