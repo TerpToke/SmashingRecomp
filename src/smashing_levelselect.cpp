@@ -67,7 +67,7 @@ const char *const smashing_level_names[SMASHING_LEVEL_COUNT] = {
     "32 Colombia: Another Vine Mess (VINA)",
     "33 Belize: The Nightwalkers 1 (WALA)",
     "34 Belize: The Nightwalkers 2 (WALB)",
-    "35 Title screen (TITL)",
+    "35 Boot: logos and intro (TITL)",
     "36 Menu (MENU)",
     "37 Map: Tasmania (AUS)",
     "38 Map: Belize (BEL)",
