@@ -650,6 +650,7 @@ void smashing_overlay_hud_setup(void *atlas_ptr) {
 }
 
 void smashing_overlay_hud_draw(int width, int height) {
+    smashing_record_poll_hotkey();
     const int mode = smashing_overlay_mode();
     if (width <= 0 || height <= 0) return;
     sample(clock::now());

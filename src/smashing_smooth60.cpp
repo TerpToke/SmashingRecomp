@@ -44,6 +44,7 @@
 // mesh, weld and projection model for that frame; a frame that fails it is
 // never shown.
 #include "smashing_smooth60.h"
+#include "smashing_gfxdebug.h"
 
 #include "cpu_state.h"
 #include "gpu.h"
@@ -592,6 +593,8 @@ bool render_job(Job &j, int display_x, int display_y) {
 
 int provide(void *, int display_x, int display_y, int width, int height,
             int repeated, int crop[4]) {
+    // The record hotkey (F4) also works with the overlay and panel off.
+    smashing_record_poll_hotkey();
     if (!g_smooth.load(std::memory_order_relaxed)) {
         for (Job &j : g_jobs)
             if (j.state.load(std::memory_order_acquire) == JOB_READY) release_job(j);

@@ -74,7 +74,8 @@ const RecompRuntimeUiItem kRows[] = {
     {"title.gfx_record", "Graphics debug", "Record 12 frames",
      "Close the menu after pressing this: the next 12 pictures you see are "
      "saved, in the order shown, as smooth60-record-<time>.png and .txt beside "
-     "the exe. The Smooth 60 panel shows when it is done.",
+     "the exe. The Smooth 60 panel shows when it is done. In game, F4 records "
+     "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
 };
 
