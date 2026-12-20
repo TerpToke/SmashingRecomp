@@ -489,12 +489,12 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     }
     SmashingSmooth60Stats sm60;
     if (smashing_smooth60_stats(&sm60)) {
-        // Smooth 60 capture stage: every 3D triangle must be tagged (untagged
-        // polys are either 2D layers or a draw path not yet covered).
+        // Smooth 60: every 3D triangle must be tagged (untagged polys are
+        // either 2D layers or a draw path not yet covered).
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
-        label(sm, "SMOOTH 60 CAPTURE");
-        std::snprintf(buf, sizeof buf, "obj %u  nodes %u  verts %u (welded %u)",
-                      sm60.objects, sm60.nodes, sm60.verts, sm60.welded);
+        label(sm, sm60.smooth ? "SMOOTH 60" : "SMOOTH 60 CAPTURE");
+        std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u)  verts %u (welded %u)",
+                      sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.verts, sm60.welded);
         text(sm, kText, buf);
         std::snprintf(buf, sizeof buf, "tagged %u  in OT %u  polys %u/%u untagged",
                       sm60.tags, sm60.tags_in_ot, sm60.ot_poly_untagged,
@@ -506,6 +506,28 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         std::snprintf(buf, sizeof buf, "errors: walk %u  prim %u",
                       sm60.ot_walk_errors, sm60.prim_errors);
         text(sm, (sm60.ot_walk_errors || sm60.prim_errors) ? kEmber : kMuted, buf);
+        std::snprintf(buf, sizeof buf, "cost: hooks %u us  flip %u us  avg %u  max %u us",
+                      sm60.hook_us, sm60.flip_us, sm60.cost_avg_us, sm60.cost_max_us);
+        text(sm, sm60.cost_max_us > 4000 ? kEmber : kMuted, buf);
+        if (sm60.smooth) {
+            static const char *kForm[] = {"?", "SX", "512-SX"};
+            std::snprintf(buf, sizeof buf, "moved %u  held %u  verify fail %u  form %s",
+                          sm60.interpolated, sm60.held, sm60.verify_fail,
+                          kForm[sm60.stored_form < 3 ? sm60.stored_form : 0]);
+            text(sm, sm60.verify_fail ? kEmber : kText, buf);
+            std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u  refused %u  cuts %u",
+                          sm60.shown, sm60.rendered, sm60.jobs_built, sm60.jobs_refused, sm60.cuts);
+            text(sm, kText, buf);
+            std::snprintf(buf, sizeof buf,
+                          "unsupported %u  e1? %u  late %u  fail %u  full %u  snap %u",
+                          sm60.unsupported, sm60.inherited_e1, sm60.not_ready,
+                          sm60.render_failed, sm60.ring_full, sm60.snapshot_refused);
+            text(sm, (sm60.unsupported || sm60.render_failed) ? kEmber : kMuted, buf);
+            std::snprintf(buf, sizeof buf, "region miss %u  display %u,%u  job %u,%u",
+                          sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
+                          sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
+            text(sm, sm60.region_miss ? kEmber : kMuted, buf);
+        }
     }
     end_panel();
 }
