@@ -77,7 +77,7 @@ const char *const smashing_level_names[SMASHING_LEVEL_COUNT] = {
     "42 Map: Iceland (ICE)",
     "43 Map: Kenya (KEN)",
     "44 Comvee: Game Select (COMV)",
-    "45 Unidentified (EXT)",
+    "45 Title menu: New Game, Load, Password (EXT)",
 };
 
 namespace {
