@@ -182,6 +182,7 @@ SmashingSmooth60Stats g_stats{};
 std::atomic<int> g_active{0};     // 3D objects captured this session
 std::atomic<int> g_enabled{0};    // feature on (activated) this session
 std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
+std::atomic<int> g_point{0};      // debug: in-between at 0 halfway, 1 older frame, 2 newer frame
 std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 
@@ -1111,6 +1112,14 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 
     Midpoint mp;
     MidpointCounts mc;
+    // Debug (Graphics debug > Smooth 60 in-between at): draw an endpoint
+    // instead of the halfway point. Since unmoved corners are bit-exact, an
+    // endpoint in-between matches its game frame pixel for pixel, so a
+    // record shows exactly which game frame each in-between sits next to.
+    {
+        const int point = g_point.load(std::memory_order_relaxed);
+        mp.alpha = point == 1 ? 0.0 : point == 2 ? 1.0 : 0.5;
+    }
     mp.cur = &cur; mp.prev = &prev; mp.match = &match;
     cur.native.assign(cur.verts.size(), NativeCorner{});
     // What the renderer will do with this frame's packets: PGXP geometry
@@ -1642,6 +1651,8 @@ int smashing_smooth60_mode(void) { return g_smooth.load(std::memory_order_relaxe
 void smashing_smooth60_set_mode(int mode) {
     g_smooth.store(mode == 0, std::memory_order_relaxed);
 }
+int smashing_smooth60_point(void) { return g_point.load(std::memory_order_relaxed); }
+void smashing_smooth60_set_point(int point) { g_point.store(point, std::memory_order_relaxed); }
 int smashing_smooth60_timing(void) { return g_before.load(std::memory_order_relaxed) ? 0 : 1; }
 void smashing_smooth60_set_timing(int timing) {
     g_before.store(timing == 0, std::memory_order_relaxed);

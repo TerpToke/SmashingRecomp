@@ -287,3 +287,18 @@ divide as psxrecomp's gte.cpp. The desk test: 0 of 60,000 corners off for
 identical frames and at both endpoints. The panel's `corners` line adds
 `off N`: frame-n corners whose packet is not our bit-exact RTPS (should be 0;
 anything else means the game projected those corners some other way).
+
+### Walking record: which pair goes with which image (20 December 2026)
+
+Cam's first walking record (Game Select, timing in-between first) after the
+bit-exact fix: in-between 2 is pixel-identical to game images 5 and 7 (which
+are identical to each other: the game held a frame). An in-between of two
+different frames can't equal a game frame, so in-between 2 was the pair
+(image 5, image 7): about two game frames ahead of the images around it. The
+rest of the sheet is consistent with that (each in-between is nearest the
+game images three to five slots later), but a walk cycle can repeat poses, so
+this is strong evidence, not proof. To settle it, Graphics debug > "Smooth 60
+in-between at" draws the older or newer end of the pair instead of halfway.
+Endpoints are bit-exact now, so with "Newer frame" each in-between must equal
+a game image exactly, and its slot offset is the lag. Correct timing means
+in-between s equals game image s+1.
