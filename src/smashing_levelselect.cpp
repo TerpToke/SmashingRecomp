@@ -47,7 +47,7 @@ const char *const smashing_level_names[SMASHING_LEVEL_COUNT] = {
     "12 Iceland: Geyser Golf hole 8 (GEYH)",
     "13 Iceland: Geyser Golf hole 9 (GEYI)",
     "14 Golf test grid, likely a dev level (GEYX)",
-    "15 Iceland: golf, unidentified (GEYZ)",
+    "15 Prototype golf hole: grid green, bunker, pond (GEYZ)",
     "16 Colombia: Grin and Capybara It (GRIA)",
     "17 Iceland: Don't Be Gull-able (GULA)",
     "18 Egypt: Sphinx Jinx 1 (JINA)",
