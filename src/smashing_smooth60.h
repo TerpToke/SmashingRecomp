@@ -15,6 +15,33 @@ typedef struct SmashingSmooth60Diag {
     uint32_t prev_prim, next_prim, permuted;
 } SmashingSmooth60Diag;
 
+// What the native renderer does with the frame's 3D corners, and how the
+// in-between placed them (per frame).
+typedef struct SmashingSmooth60Native {
+    uint32_t geometry, texture_correction, filter;   // renderer settings
+    uint32_t corners;              // tagged corners looked up
+    uint32_t fallback, dataflow;   // drawn off the packet's integer by PGXP (by tier)
+    uint32_t subpixel;             // of those, with a nonzero fraction
+    uint32_t anchored, gte_grid;   // in-between corners: native-anchored / GTE grid
+    uint32_t persp_armed, persp_attempts;  // textured tris drawn perspective-correct
+} SmashingSmooth60Native;
+
+// Frame edges (red border hunt): the drawing area the replay clips to, the
+// first E5 offset and any change of it, the last fill, and thin primitives
+// that lie along the frame's outer edge.
+typedef struct SmashingSmooth60Edge {
+    int16_t clip[4];       // replay clip, relative to the drawing offset
+    int16_t area_ofs[2];   // drawing offset of the environment at flip
+    int16_t e5[2];         // first E5 offset in the OT
+    uint32_t e5_changes;
+    int16_t fill[4];       // last fill: VRAM x, y, w, h
+    uint32_t fill_col;
+    uint32_t thin;         // thin edge primitives
+    uint32_t op, col;      // first thin edge primitive
+    int16_t x, y, w, h;
+    int8_t semi;
+} SmashingSmooth60Edge;
+
 typedef struct SmashingSmooth60Stats {
     uint32_t frames;           // frames captured since start
     uint32_t objects, nodes, verts, welded;
@@ -42,6 +69,8 @@ typedef struct SmashingSmooth60Stats {
     int32_t copy[8];                    // last VRAM copy: src x,y dst x,y w,h, frame offset x,y
     int32_t lens[3];                    // GTE H, OFX, OFY at the last node
     SmashingSmooth60Diag diag;
+    SmashingSmooth60Native native;
+    SmashingSmooth60Edge edge;
     // Running totals.
     uint32_t jobs_built, jobs_refused, cuts, ring_full, snapshot_refused;
     uint32_t rendered, render_failed, shown, not_ready, region_miss;
