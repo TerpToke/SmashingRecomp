@@ -148,7 +148,11 @@ struct Capture {
     Scene prev;               // the previous frame's scene (frame n-1)
     uint32_t object = 0;
     uint32_t node_counter = 0;
-    std::unordered_map<uint32_t, uint32_t> prims_seen;  // per object
+    // (object, mesh) -> nodes seen so far this frame. Counted over the whole
+    // frame, not per tree walk: the game walks one object several times per
+    // frame (the five postcards, the map's stars), and a per-walk count gave
+    // every walk the same identity, pairing them all with the first.
+    std::unordered_map<uint64_t, uint32_t> prims_seen;
     int32_t weld[256];
     int32_t current_node = -1;   // node whose primitives are being drawn
     uint32_t objects = 0;
@@ -191,7 +195,6 @@ void on_object_root(CPUState *cpu, uint32_t) {
     g_cap.object = cpu->gpr[R_A0];
     g_cap.node_counter = 0;
     g_cap.current_node = -1;
-    g_cap.prims_seen.clear();
     ++g_cap.objects;
     reset_welds();
 }
@@ -261,7 +264,7 @@ void on_node_prims(CPUState *cpu, uint32_t) {
     Node &n = s.nodes.back();
     n.prims = cpu->gpr[R_A3];   // 0x80017ea8 walks s3 = a3 in 20-byte steps
     n.prim_count = cpu->gpr[R_A2] & 0xFFFFu;
-    n.occurrence = g_cap.prims_seen[n.prims]++;
+    n.occurrence = g_cap.prims_seen[((uint64_t)n.object << 32) | n.prims]++;
     g_cap.current_node = (int32_t)s.nodes.size() - 1;
 }
 
@@ -826,14 +829,24 @@ bool camera_cut(const Scene &a, const Scene &b) {
 bool build_job(const Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                SmashingSmooth60Stats &st) {
     // Pair nodes by explicit identity: object, mesh (prims), occurrence, size.
-    std::unordered_map<uint64_t, uint32_t> prev_index;
+    // An identity that is not unique in either frame pairs nothing.
+    constexpr uint32_t kAmbiguous = 0xFFFFFFFFu;
+    std::unordered_map<uint64_t, uint32_t> prev_index, cur_count;
     prev_index.reserve(prev.nodes.size() * 2);
-    for (uint32_t i = 0; i < prev.nodes.size(); ++i) prev_index.emplace(node_key(prev.nodes[i]), i);
+    for (uint32_t i = 0; i < prev.nodes.size(); ++i) {
+        auto ins = prev_index.emplace(node_key(prev.nodes[i]), i);
+        if (!ins.second) ins.first->second = kAmbiguous;
+    }
+    for (const Node &n : cur.nodes) ++cur_count[node_key(n)];
     std::vector<int32_t> match(cur.nodes.size(), -1);
     uint32_t matched = 0;
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
-        auto it = prev_index.find(node_key(cur.nodes[i]));
-        if (it != prev_index.end()) { match[i] = (int32_t)it->second; ++matched; }
+        const uint64_t key = node_key(cur.nodes[i]);
+        auto it = prev_index.find(key);
+        if (it == prev_index.end()) continue;
+        if (it->second == kAmbiguous || cur_count[key] != 1) { ++st.nodes_ambiguous; continue; }
+        match[i] = (int32_t)it->second;
+        ++matched;
     }
     st.nodes_matched = matched;
     if (cur.nodes.empty() || matched < cur.nodes.size() * kCutMinMatchedNodes ||
@@ -1158,6 +1171,7 @@ void on_flip(CPUState *, uint32_t) {
         g_stats = st;
     }
     g_cap.objects = 0;
+    g_cap.prims_seen.clear();
     g_cap.prim_errors = 0;
     g_cap.current_node = -1;
     g_cap.hook_ns = 0;
@@ -1189,6 +1203,7 @@ void on_session_reset() {
     g_pres = Presenter{};
     g_cap.prev.clear();
     g_cap.building.clear();
+    g_cap.prims_seen.clear();
     g_active.store(0, std::memory_order_relaxed);
 }
 

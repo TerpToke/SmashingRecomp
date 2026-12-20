@@ -493,9 +493,10 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         // either 2D layers or a draw path not yet covered).
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
         label(sm, sm60.smooth ? "SMOOTH 60" : "SMOOTH 60 CAPTURE");
-        std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u)  verts %u (welded %u)",
-                      sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.verts, sm60.welded);
-        text(sm, kText, buf);
+        std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u)  verts %u (welded %u)",
+                      sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous,
+                      sm60.verts, sm60.welded);
+        text(sm, sm60.nodes_ambiguous ? kEmber : kText, buf);
         std::snprintf(buf, sizeof buf, "tagged %u  in OT %u  polys %u/%u untagged",
                       sm60.tags, sm60.tags_in_ot, sm60.ot_poly_untagged,
                       sm60.ot_poly_tagged + sm60.ot_poly_untagged);
