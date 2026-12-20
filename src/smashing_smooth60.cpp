@@ -184,7 +184,8 @@ uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 // Counters touched by the GL owner (provider / snapshot callback).
 std::atomic<int32_t> g_last_display{-1}, g_last_region{-1};
 std::atomic<uint32_t> g_shown{0}, g_rendered{0}, g_render_failed{0},
-    g_not_ready{0}, g_region_miss{0}, g_snapshot_refused{0};
+    g_not_ready{0}, g_region_miss{0}, g_snapshot_refused{0},
+    g_after_older{0}, g_after_newer{0}, g_late_render{0}, g_pair_missing{0};
 
 uint32_t rd32(uint32_t a) { return psx_mod_read_word(a); }
 
@@ -439,7 +440,8 @@ enum { JOB_FREE = 0, JOB_FILLING, JOB_QUEUED, JOB_READY };
 struct Job {
     std::atomic<int> state{JOB_FREE};
     uint64_t seq = 0;
-    int32_t region_x = 0, region_y = 0;   // display origin of the older frame
+    int32_t region_x = 0, region_y = 0;   // display origin of the older frame (n-1)
+    int32_t newer_x = -1, newer_y = -1;   // drawing origin of frame n (its OT's E5), -1 unknown
     uint64_t texture_version = 0;
     std::vector<PsxPresentationTriangle> tris;
     std::vector<PsxPresentationMaterial> mats;
@@ -455,6 +457,7 @@ struct Presenter {
     uint64_t rendered_seq = 0;
     uint64_t rendered_native = 0;      // native_id when the target was drawn
     uint64_t output_version = 0;
+    uint64_t target_seq = 0;           // pair that belongs after the current native image
     int32_t region_x = -1, region_y = -1;
 };
 Presenter g_pres;
@@ -474,16 +477,41 @@ void on_snapshot(void *user, uint64_t version) {
 }
 
 // Provider: runs on the GL owner at every native present.
+//
+// Which in-between belongs after a native image is decided by what that
+// image is, never by "the newest job for this buffer": with double
+// buffering, the job one pair OLDER also matches the buffer, and showing it
+// puts the in-between half a frame behind the image before it (moving things
+// then step back and forth; still things look perfect). At a native present
+// of display buffer B, the newest built job J (pair J.seq-1, J.seq) tells:
+//   J's older frame lives in B  -> B shows frame J.seq-1: show pair J
+//   J's newer frame lives in B  -> B shows frame J.seq:   show pair J.seq+1,
+//                                  built at the next flip, normally before
+//                                  the repeated vblank
+// A pair that is not ready by the repeated vblank keeps the plain repeat.
+Job *job_by_seq(uint64_t seq) {
+    for (Job &j : g_jobs)
+        if (j.seq == seq && j.state.load(std::memory_order_acquire) == JOB_READY) return &j;
+    return nullptr;
+}
+
+bool render_job(Job &j, int display_x, int display_y) {
+    if (!psx_presentation_gpu_render(j.tris.data(), (uint32_t)j.tris.size(),
+                                     j.mats.data(), (uint32_t)j.mats.size())) {
+        g_render_failed.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    g_pres.rendered_seq = j.seq;
+    g_pres.rendered_native = g_pres.native_id;
+    g_pres.output_version = psx_presentation_gpu_output_version();
+    g_pres.region_x = display_x;
+    g_pres.region_y = display_y;
+    g_rendered.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 int provide(void *, int display_x, int display_y, int width, int height,
             int repeated, int crop[4]) {
-    Job *best = nullptr;
-    uint64_t newest = 0;
-    for (Job &j : g_jobs) {
-        if (j.state.load(std::memory_order_acquire) != JOB_READY) continue;
-        newest = std::max(newest, j.seq);
-        if (j.region_x == display_x && j.region_y == display_y && (!best || j.seq > best->seq))
-            best = &j;
-    }
     if (!g_smooth.load(std::memory_order_relaxed)) {
         for (Job &j : g_jobs)
             if (j.state.load(std::memory_order_acquire) == JOB_READY) release_job(j);
@@ -491,42 +519,52 @@ int provide(void *, int display_x, int display_y, int width, int height,
     }
     if (!repeated) {
         ++g_pres.native_id;
+        g_pres.target_seq = 0;
         g_last_display.store((display_y << 16) | (display_x & 0xFFFF), std::memory_order_relaxed);
-        if (newest) {
-            for (Job &j : g_jobs)
-                if (j.seq == newest && j.state.load(std::memory_order_acquire) == JOB_READY)
-                    g_last_region.store((j.region_y << 16) | (j.region_x & 0xFFFF), std::memory_order_relaxed);
-        }
-        if (best && best->seq > g_pres.rendered_seq && best->seq + 1 >= newest) {
-            // Draw the midpoint for the frame this present shows; it is
-            // selected on this frame's repeated vblank.
-            if (psx_presentation_gpu_render(best->tris.data(), (uint32_t)best->tris.size(),
-                                            best->mats.data(), (uint32_t)best->mats.size())) {
-                g_pres.rendered_seq = best->seq;
-                g_pres.rendered_native = g_pres.native_id;
-                g_pres.output_version = psx_presentation_gpu_output_version();
-                g_pres.region_x = display_x;
-                g_pres.region_y = display_y;
-                g_rendered.fetch_add(1, std::memory_order_relaxed);
-            } else {
-                g_render_failed.fetch_add(1, std::memory_order_relaxed);
-            }
-        } else if (newest) {
-            g_region_miss.fetch_add(1, std::memory_order_relaxed);
-        }
-        // Jobs this present has passed can no longer be shown.
+        Job *newest = nullptr;
         for (Job &j : g_jobs)
-            if (j.state.load(std::memory_order_acquire) == JOB_READY &&
-                (j.seq <= g_pres.rendered_seq || j.seq + 2 < newest))
-                release_job(j);
+            if (j.state.load(std::memory_order_acquire) == JOB_READY && (!newest || j.seq > newest->seq))
+                newest = &j;
+        if (newest) {
+            g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF),
+                                std::memory_order_relaxed);
+            if (newest->region_x == display_x && newest->region_y == display_y) {
+                g_pres.target_seq = newest->seq;
+                g_after_older.fetch_add(1, std::memory_order_relaxed);
+            } else if (newest->newer_x == display_x && newest->newer_y == display_y) {
+                g_pres.target_seq = newest->seq + 1;
+                g_after_newer.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                g_region_miss.fetch_add(1, std::memory_order_relaxed);
+            }
+            // Pairs older than the one this image needs can never be shown.
+            const uint64_t keep = g_pres.target_seq ? g_pres.target_seq : newest->seq;
+            for (Job &j : g_jobs)
+                if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < keep)
+                    release_job(j);
+        }
+        if (Job *t = g_pres.target_seq ? job_by_seq(g_pres.target_seq) : nullptr)
+            if (t->region_x == display_x && t->region_y == display_y) render_job(*t, display_x, display_y);
         return 0;
     }
-    if (g_pres.rendered_native != g_pres.native_id || g_pres.region_x != display_x ||
-        g_pres.region_y != display_y)
-        return 0;
-    if (!psx_presentation_gpu_output_ready(g_pres.output_version)) {
-        g_not_ready.fetch_add(1, std::memory_order_relaxed);
-        return 0;
+    if (!g_pres.target_seq) return 0;
+    if (g_pres.rendered_seq != g_pres.target_seq || g_pres.rendered_native != g_pres.native_id) {
+        // The pair was built after the native present (the frame shown is
+        // the newest one). Draw it now: same context, so this present
+        // samples it after the draw without waiting on the CPU.
+        Job *t = job_by_seq(g_pres.target_seq);
+        if (!t || t->region_x != display_x || t->region_y != display_y) {
+            g_pair_missing.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        if (!render_job(*t, display_x, display_y)) return 0;
+        g_late_render.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        if (g_pres.region_x != display_x || g_pres.region_y != display_y) return 0;
+        if (!psx_presentation_gpu_output_ready(g_pres.output_version)) {
+            g_not_ready.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
     }
     crop[0] = 0; crop[1] = 0; crop[2] = width; crop[3] = height;
     g_shown.fetch_add(1, std::memory_order_relaxed);
@@ -977,6 +1015,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     gpu_get_drawing_environment(&env);
     job.region_x = env.area.offset_x;
     job.region_y = env.area.offset_y;
+    job.newer_x = job.newer_y = -1;
     job.tris.clear();
     job.mats.clear();
 
@@ -1103,6 +1142,17 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                         int32_t xs[3] = {p.x[a], p.x[b], p.x[c]}, ys[3] = {p.y[a], p.y[b], p.y[c]};
                         int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
                         int lim[4] = {0, 0, 255, 255};
+                        // Center-sample compensation follows the triangle's
+                        // own shape, as each native frame's does: for a
+                        // moved triangle, its in-between corners.
+                        if (fx[a] != p.x[a] || fx[b] != p.x[b] || fx[c] != p.x[c] ||
+                            fy[a] != p.y[a] || fy[b] != p.y[b] || fy[c] != p.y[c]) {
+                            const int32_t idx[3] = {a, b, c};
+                            for (int q = 0; q < 3; ++q) {
+                                xs[q] = (int32_t)std::floor(fx[idx[q]]);
+                                ys[q] = (int32_t)std::floor(fy[idx[q]]);
+                            }
+                        }
                         if (tex) tri_uv(xs, ys, us, vs, lim);
                         PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, lim);
                         if (tex) pm.filter = native_filter(filter_mode, precise);
@@ -1206,6 +1256,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         if (walked + 1 == kMaxPacketsWalked) ++fc.unsupported;
     }
     if (fc.verify_direct && fc.verify_mirror) ++fc.verify_fail;  // one game, one form
+    if (r.e5_seen) { job.newer_x = r.ofs_x; job.newer_y = r.ofs_y; }
     nat.anchored = mc.anchored;
     nat.gte_grid = mc.gte_grid;
     return fc.unsupported == 0 && fc.lines == 0 && fc.verify_fail == 0 && fc.interpolated > 0;
@@ -1418,6 +1469,10 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
     out->render_failed = g_render_failed.load(std::memory_order_relaxed);
     out->not_ready = g_not_ready.load(std::memory_order_relaxed);
     out->region_miss = g_region_miss.load(std::memory_order_relaxed);
+    out->after_older = g_after_older.load(std::memory_order_relaxed);
+    out->after_newer = g_after_newer.load(std::memory_order_relaxed);
+    out->late_render = g_late_render.load(std::memory_order_relaxed);
+    out->pair_missing = g_pair_missing.load(std::memory_order_relaxed);
     out->snapshot_refused = g_snapshot_refused.load(std::memory_order_relaxed);
     out->last_display = (uint32_t)g_last_display.load(std::memory_order_relaxed);
     out->last_region = (uint32_t)g_last_region.load(std::memory_order_relaxed);
