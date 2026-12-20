@@ -624,22 +624,36 @@ int provide(void *, int display_x, int display_y, int width, int height,
         g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF), std::memory_order_relaxed);
         // The image this present shows is frame newest - kImageLag (see
         // kImageLag): pair (image - 1, image) goes in front of it.
+        // The flip hook runs at the flip's entry, before its VSync(2), so
+        // where it lands against this present moves with the game's CPU
+        // load. Light frames enter flip(n+1) before this vblank (newest is
+        // two flips past the image, kImageLag); heavy frames enter it after
+        // (newest is one flip past). The buffers alternate every flip, so
+        // exactly one of the two candidates has its older frame in the
+        // buffer this present shows: that one is the image.
         if (newest->seq <= kImageLag) return 0;
-        const uint64_t want = newest->seq - kImageLag;
+        uint64_t want = newest->seq - kImageLag;
+        Job *t = job_by_seq(want);
+        bool late_hook = false;
+        if (!t || t->prev_x != display_x || t->prev_y != display_y) {
+            Job *u = job_by_seq(newest->seq - 1);
+            if (u && u->prev_x == display_x && u->prev_y == display_y) {
+                t = u;
+                want = u->seq;
+                late_hook = true;
+            }
+        }
         for (Job &j : g_jobs)
             if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < want) release_job(j);
-        Job *t = job_by_seq(want);
         if (!t) {
             g_pair_missing.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
-        // Same buffer parity as the newest pair (double buffering): the
-        // pair's older frame lives in the buffer this present shows.
         if (t->prev_x != display_x || t->prev_y != display_y) {
             g_region_miss.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
-        g_after_older.fetch_add(1, std::memory_order_relaxed);
+        (late_hook ? g_after_newer : g_after_older).fetch_add(1, std::memory_order_relaxed);
         if (t->seq == g_pres.rendered_seq || !render_job(*t, display_x, display_y)) return 0;
         crop[0] = 0; crop[1] = 0; crop[2] = width; crop[3] = height;
         g_shown.fetch_add(1, std::memory_order_relaxed);

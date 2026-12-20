@@ -548,8 +548,12 @@ void draw_smooth60_panel(int width, ImFont *sm) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
-            std::snprintf(buf, sizeof buf, "%s image = older %u  newer %u  late draw %u  pair missing %u  480i %u",
-                          sm60.before ? "before:" : "after:", sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing,
+            // Before: how far the newest pair was past the image (2 = flip
+            // entered before this vblank, 1 = after it, under heavier load).
+            std::snprintf(buf, sizeof buf, sm60.before
+                              ? "before: image = 2 back %u  1 back %u  late draw %u  pair missing %u  480i %u"
+                              : "after: image = older %u  newer %u  late draw %u  pair missing %u  480i %u",
+                          sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing,
                           sm60.interlaced);
             text(sm, sm60.pair_missing ? kEmber : kText, buf);
             std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
