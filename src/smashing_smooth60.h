@@ -23,6 +23,7 @@ typedef struct SmashingSmooth60Native {
     uint32_t fallback, dataflow;   // drawn off the packet's integer by PGXP (by tier)
     uint32_t subpixel;             // of those, with a nonzero fraction
     uint32_t anchored, gte_grid;   // in-between corners: native-anchored / GTE grid
+    uint32_t grid_off;             // corners whose packet is not frame n's bit-exact RTPS
     uint32_t persp_armed, persp_attempts;  // textured tris drawn perspective-correct
 } SmashingSmooth60Native;
 
