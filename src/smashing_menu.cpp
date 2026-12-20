@@ -10,7 +10,9 @@
 // 2. Add a "Smashing" page with our own rows (recomp-ui title rows,
 //    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status;
 //    and a "Graphics debug" page: 60 FPS panel, picture and timing
-//    switches, and the frame recorder (smashing_gfxdebug.cpp).
+//    switches, and the frame recorder (smashing_gfxdebug.cpp); and a
+//    "Level select" page (smashing_levelselect.cpp; its mod is developer
+//    channel, so the page is greyed out in release builds).
 //    The overlay draws through the title HUD hooks in the same recomp-ui
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without that change the page
 //    is simply absent and everything else still works.
@@ -29,6 +31,7 @@
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
 #include "smashing_gfxdebug.h"
+#include "smashing_levelselect.h"
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
@@ -36,7 +39,8 @@
 namespace {
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD };
+enum { ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+       ROW_LEVEL, ROW_LEVEL_GO };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kS60ModeChoices[] = {"In-between frames", "Capture only"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
@@ -77,6 +81,18 @@ const RecompRuntimeUiItem kRows[] = {
      "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
      "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
+    // Level select (developer-channel debug mod: local builds only).
+    {"title.level_pick", "Level select", "Level",
+     "Any of the game's 46 levels, by the game's own level number. Maps, title "
+     "and menu are levels too; the unidentified ones may not load. Local "
+     "builds only: needs the Level select mod (Debug, in the launcher's Mods).",
+     RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_LEVEL_COUNT - 1, 1, smashing_level_names,
+     SMASHING_LEVEL_COUNT, nullptr},
+    {"title.level_go", "Level select", "Go to level",
+     "Close the menu after pressing this: the game leaves the current level "
+     "and loads the picked one, the same way a door or map does. Progress "
+     "flags and the memory card are not touched.",
+     RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
 };
 
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
@@ -86,6 +102,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &kRows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
     if (item == &kRows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
+    if (item == &kRows[ROW_LEVEL]) { *out = smashing_levelselect_choice(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
@@ -95,10 +112,12 @@ int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &kRows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
     if (item == &kRows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
+    if (item == &kRows[ROW_LEVEL]) { smashing_levelselect_set_choice(value); return 1; }
     return 0;
 }
 int row_run(void *, const RecompRuntimeUiItem *item) {
     if (item == &kRows[ROW_RECORD]) return smashing_record_start();
+    if (item == &kRows[ROW_LEVEL_GO]) return smashing_levelselect_go();
     return 0;
 }
 int row_enabled(void *, const RecompRuntimeUiItem *item) {
@@ -107,6 +126,8 @@ int row_enabled(void *, const RecompRuntimeUiItem *item) {
     if (item == &kRows[ROW_S60_MODE] || item == &kRows[ROW_S60_TIMING] ||
         item == &kRows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
+    if (item == &kRows[ROW_LEVEL] || item == &kRows[ROW_LEVEL_GO])
+        return smashing_levelselect_enabled();
     return 1;
 }
 
