@@ -14,6 +14,11 @@ enum {
 // a recording is still running. Any thread.
 int smashing_record_start(void);
 
+// F4 in game starts a record at once (no menu to close). Call once per
+// presented frame from the thread that owns the window's input (the HUD /
+// present thread); it reads SDL's keyboard state and starts on the press.
+void smashing_record_poll_hotkey(void);
+
 // Current state (SMASHING_RECORD_*) and a one-line description of it (what
 // is being recorded, the file written, or why it failed). Any thread.
 int smashing_record_status(char *buf, int size);

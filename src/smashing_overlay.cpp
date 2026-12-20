@@ -492,16 +492,16 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     SmashingSmooth60Stats sm60;
     if (smashing_smooth60_stats(&sm60)) {
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
-        label(sm, sm60.smooth ? "SMOOTH 60" : "SMOOTH 60 CAPTURE");
+        label(sm, sm60.smooth ? "60 FPS" : "60 FPS CAPTURE");
         std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u  refused %u  verify fail %u",
                       sm60.shown, sm60.rendered, sm60.jobs_built, sm60.jobs_refused, sm60.verify_fail);
         text(sm, sm60.verify_fail ? kEmber : kText, buf);
-        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > Smooth 60 panel");
+        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > 60 FPS panel");
     }
     end_panel();
 }
 
-// Smooth 60 debug panel (F10 > Graphics debug > Smooth 60 panel): its own
+// 60 FPS debug panel (F10 > Graphics debug > 60 FPS panel): its own
 // window on the left, so the performance overlay stays about performance.
 void draw_smooth60_panel(int width, ImFont *sm) {
     char buf[256];
@@ -509,10 +509,10 @@ void draw_smooth60_panel(int width, ImFont *sm) {
     SmashingSmooth60Stats sm60;
     const bool have = smashing_smooth60_stats(&sm60) != 0;
     if (have) {
-        // Smooth 60: every 3D triangle must be tagged (untagged polys are
+        // 60 FPS: every 3D triangle must be tagged (untagged polys are
         // either 2D layers or a draw path not yet covered).
-        label(sm, sm60.smooth ? (sm60.before ? "SMOOTH 60  in-between first" : "SMOOTH 60  game frame first")
-                              : "SMOOTH 60  capture only");
+        label(sm, sm60.smooth ? (sm60.before ? "60 FPS  in-between first" : "60 FPS  game frame first")
+                              : "60 FPS  capture only");
         std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u)  verts %u (welded %u)",
                       sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous,
                       sm60.verts, sm60.welded);
@@ -548,8 +548,12 @@ void draw_smooth60_panel(int width, ImFont *sm) {
                           sm60.region_miss, sm60.last_display & 0xFFFFu, sm60.last_display >> 16,
                           sm60.last_region & 0xFFFFu, sm60.last_region >> 16);
             text(sm, sm60.region_miss ? kEmber : kMuted, buf);
-            std::snprintf(buf, sizeof buf, "%s image = older %u  newer %u  late draw %u  pair missing %u  480i %u",
-                          sm60.before ? "before:" : "after:", sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing,
+            // Before: how far the newest pair was past the image (2 = flip
+            // entered before this vblank, 1 = after it, under heavier load).
+            std::snprintf(buf, sizeof buf, sm60.before
+                              ? "before: image = 2 back %u  1 back %u  late draw %u  pair missing %u  480i %u"
+                              : "after: image = older %u  newer %u  late draw %u  pair missing %u  480i %u",
+                          sm60.after_older, sm60.after_newer, sm60.late_render, sm60.pair_missing,
                           sm60.interlaced);
             text(sm, sm60.pair_missing ? kEmber : kText, buf);
             std::snprintf(buf, sizeof buf, "lens H %d  OF %d,%d", sm60.lens[0], sm60.lens[1], sm60.lens[2]);
@@ -562,9 +566,9 @@ void draw_smooth60_panel(int width, ImFont *sm) {
                           n.geometry ? "on" : "off", n.texture_correction ? "on" : "off",
                           n.persp_armed, n.persp_attempts, kFilter[n.filter < 4 ? n.filter : 0]);
             text(sm, n.persp_armed ? kEmber : kText, buf);
-            std::snprintf(buf, sizeof buf, "corners %u  pgxp %u (cache %u, flow %u, sub-px %u)  anchored %u  grid %u",
+            std::snprintf(buf, sizeof buf, "corners %u  pgxp %u (cache %u, flow %u, sub-px %u)  anchored %u  grid %u  off %u",
                           n.corners, n.fallback + n.dataflow, n.fallback, n.dataflow, n.subpixel,
-                          n.anchored, n.gte_grid);
+                          n.anchored, n.gte_grid, n.grid_off);
             text(sm, n.subpixel ? kEmber : kText, buf);
             const SmashingSmooth60Edge &e = sm60.edge;
             std::snprintf(buf, sizeof buf, "edge: clip %d,%d-%d,%d  ofs %d,%d  e5 %d,%d (+%u)  fill %d,%d %dx%d #%06X",
@@ -612,9 +616,12 @@ void draw_smooth60_panel(int width, ImFont *sm) {
             }
         }
     } else {
-        label(sm, "SMOOTH 60");
-        text(sm, kMuted, smashing_smooth60_running() ? "waiting for the first frame"
-                                                     : "not running: turn it on in the launcher's Mods");
+        label(sm, "60 FPS");
+        // On but nothing 3D drawn yet (logos, 2D menus): nothing to smooth
+        // is expected there, not a fault.
+        text(sm, kMuted, smashing_smooth60_running()   ? "waiting for the first frame"
+                         : smashing_smooth60_enabled() ? "on: starts with the first 3D scene"
+                                                       : "off: turn it on in the launcher's Mods");
     }
     char rec[192];
     const int rs = smashing_record_status(rec, sizeof rec);
@@ -647,6 +654,7 @@ void smashing_overlay_hud_setup(void *atlas_ptr) {
 }
 
 void smashing_overlay_hud_draw(int width, int height) {
+    smashing_record_poll_hotkey();
     const int mode = smashing_overlay_mode();
     if (width <= 0 || height <= 0) return;
     sample(clock::now());

@@ -1,4 +1,4 @@
-// smashing_smooth60.h -- Smooth 60 (experimental), see smashing_smooth60.cpp.
+// smashing_smooth60.h -- 60 FPS (experimental), see smashing_smooth60.cpp.
 #pragma once
 #include <stdint.h>
 
@@ -23,6 +23,7 @@ typedef struct SmashingSmooth60Native {
     uint32_t fallback, dataflow;   // drawn off the packet's integer by PGXP (by tier)
     uint32_t subpixel;             // of those, with a nonzero fraction
     uint32_t anchored, gte_grid;   // in-between corners: native-anchored / GTE grid
+    uint32_t grid_off;             // corners whose packet is not frame n's bit-exact RTPS
     uint32_t persp_armed, persp_attempts;  // textured tris drawn perspective-correct
 } SmashingSmooth60Native;
 
@@ -87,14 +88,17 @@ typedef struct SmashingSmooth60Stats {
     uint32_t before;       // timing: 1 in-between replaces the native present, 0 on the repeat
 } SmashingSmooth60Stats;
 
-// Returns 1 and fills out when the Smooth 60 mod is active and has captured
+// Returns 1 and fills out when the 60 FPS mod is active and has captured
 // at least one frame; 0 otherwise.
 int smashing_smooth60_stats(SmashingSmooth60Stats *out);
 
 // Graphics debug page (F10 > Graphics debug). The mod's options are the
 // startup values; these change them live for this session only. Any thread.
-int  smashing_smooth60_running(void);          // 1 while the feature is active
+int  smashing_smooth60_running(void);          // 1 once the game has drawn 3D objects this session
+int  smashing_smooth60_enabled(void);          // 1 while the feature is turned on
 int  smashing_smooth60_mode(void);             // 0 in-between frames, 1 capture only
 void smashing_smooth60_set_mode(int mode);
+int  smashing_smooth60_point(void);            // debug: 0 halfway, 1 older frame, 2 newer frame
+void smashing_smooth60_set_point(int point);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first
 void smashing_smooth60_set_timing(int timing);

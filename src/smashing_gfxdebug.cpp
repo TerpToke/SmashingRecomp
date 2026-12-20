@@ -5,12 +5,12 @@
 // they were shown, through the runtime's display-sequence capture
 // (psx_present_seq_*, presentation_gpu.inc): each composed present is read
 // back at the internal resolution, labelled with where it came from (the
-// game's own image, or Smooth 60's in-between) and when it was composed.
+// game's own image, or the 60 FPS in-between) and when it was composed.
 // A present the runtime skipped because the picture did not change is not
 // an image, so it shows up only as a longer gap.
 //
 // The result is one contact sheet beside the exe,
-// smooth60-record-<date>-<time>.png, plus a .txt with the timings and how
+// 60fps-record-<date>-<time>.png, plus a .txt with the timings and how
 // much each image differs from the one and the two before it. For frames
 // game n-1, in-between, game n the in-between should sit halfway: its
 // difference to each neighbour about half the difference between the two
@@ -23,6 +23,11 @@
 #include "../psxrecomp/runtime/src/png_write.h"
 #define SMASHING_HAVE_PNG_WRITE 1
 #endif
+#endif
+
+#if defined(PSX_SDL3) || defined(PSX_SDL2)
+#include "psx_sdl.h"
+#define SMASHING_HAVE_SDL_KEYS 1
 #endif
 
 #include <algorithm>
@@ -225,7 +230,7 @@ void write_record(int count, const std::string &stamp) {
     std::string txt;
     char line[1024];
     std::snprintf(line, sizeof line,
-                  "Smooth 60 frame record %s\nmode %s, timing %s, smooth 60 %s\n"
+                  "60 FPS frame record %s\nmode %s, timing %s, in-between at %s, 60 FPS %s\n"
                   "Each image in the order it was shown. dt = ms since the previous image.\n"
                   "d1 / d2 = mean luma difference to the image 1 / 2 before it (0-255, at tile size).\n"
                   "For game, in-between, game: the in-between's d1 and the next game's d1 should\n"
@@ -234,7 +239,12 @@ void write_record(int count, const std::string &stamp) {
                   stamp.c_str(),
                   smashing_smooth60_mode() == 0 ? "in-between frames" : "capture only",
                   smashing_smooth60_timing() == 0 ? "in-between first" : "game frame first",
-                  smashing_smooth60_running() ? "running" : "not running");
+                  smashing_smooth60_point() == 1   ? "older frame"
+                  : smashing_smooth60_point() == 2 ? "newer frame"
+                                                   : "halfway",
+                  smashing_smooth60_running()   ? "running"
+                  : smashing_smooth60_enabled() ? "on, no 3D scene yet"
+                                                : "off");
     txt += line;
     for (size_t i = 0; i < frames.size(); ++i) {
         const Frame &f = frames[i];
@@ -267,7 +277,7 @@ void write_record(int count, const std::string &stamp) {
         txt += line;
     }
 
-    const std::string base = "smooth60-record-" + stamp;
+    const std::string base = "60fps-record-" + stamp;
     FILE *png = open_out(base + ".png");
     const bool png_ok = png && png_write_rgb(png, sheet.rgb.data(), (uint32_t)sheet.w,
                                              (uint32_t)sheet.h);
@@ -294,8 +304,8 @@ uint32_t game_frames() {
 }
 
 // The menu pauses the game: start once the game has drawn a few frames of
-// its own again (Smooth 60 counts them), so the record is of play. Without
-// Smooth 60 running, start after a short delay.
+// its own again (60 FPS counts them), so the record is of play. Without
+// 60 FPS running, start after a short delay.
 void wait_for_game() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     if (!smashing_smooth60_running()) {
@@ -336,21 +346,38 @@ void worker() {
 
 }  // namespace
 
-int smashing_record_start(void) {
+namespace {
+int start_record(bool from_menu) {
     int expected = g_state.load(std::memory_order_acquire);
     if (expected == SMASHING_RECORD_RECORDING || expected == SMASHING_RECORD_WRITING) return 0;
     if (!g_state.compare_exchange_strong(expected, SMASHING_RECORD_RECORDING)) return 0;
     {
         std::lock_guard<std::mutex> lock(g_msg_mutex);
-        g_msg = "close the menu: recording starts when the game runs";
+        g_msg = from_menu ? "close the menu: recording starts when the game runs"
+                          : "recording the next 12 frames...";
     }
-    std::thread([] {
-        wait_for_game();
+    std::thread([from_menu] {
+        // From the menu, wait for the game to run again. From the hotkey the
+        // game is already running: record from the very next present.
+        if (from_menu) wait_for_game();
         set_status(SMASHING_RECORD_RECORDING, "recording the next 12 frames...");
         psx_present_seq_start(kFrames);
         worker();
     }).detach();
     return 1;
+}
+}  // namespace
+
+int smashing_record_start(void) { return start_record(true); }
+
+void smashing_record_poll_hotkey(void) {
+#if defined(SMASHING_HAVE_SDL_KEYS)
+    static bool was_down = false;
+    const auto *keys = SDL_GetKeyboardState(nullptr);
+    const bool down = keys && keys[SDL_SCANCODE_F4];
+    if (down && !was_down) start_record(false);
+    was_down = down;
+#endif
 }
 
 int smashing_record_status(char *buf, int size) {
