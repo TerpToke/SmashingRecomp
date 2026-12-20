@@ -1,6 +1,6 @@
 # 60 FPS: research note
 
-Status: static analysis complete; no runtime test yet.
+Status: static analysis complete, including the draw path (20 December 2026); no runtime test yet.
 Source: `SLUS_011.28` from the USA disc (text loads at `0x80010000`, gp = `0x80095870`).
 Date: 14 December 2026.
 
@@ -103,3 +103,61 @@ somewhere and should be revisited before building anything on it.
    transforms with stable per-object matrices, which interpolation needs, or
    build screen-space primitives directly, which interpolation cannot use.
 3. Decide go or no-go from step 2 before writing any provider code.
+
+## Draw path findings (20 December 2026)
+
+Step 2 above, done from the retail executable. Verdict: **go** for a title
+scene provider. This game is close to the best case for geometry
+interpolation.
+
+- **Fixed lens for the whole game.** `SetGeomScreen(0x1b8)` and
+  `SetGeomOffset(256, 120)` are called once, at `0x8001347c`/`0x80013488`
+  during init, and nowhere else. Focal length and centre never change, so the
+  provider's camera projection is a constant.
+- **Painted backdrops, fixed camera.** Rooms and mini-games are painted
+  512x240 backdrops (see widescreen.md: two textured rectangles) with 3D
+  characters on top. Where the camera does not move, the backdrop is the same
+  in both frames of a pair and needs no interpolation. Only the 3D layer moves.
+- **Characters are skeletal hierarchies with explicit per-node matrices.**
+  `0x800196ac` is a recursive node renderer (it calls itself at
+  `0x800199f4`). Each node carries its local transform at `+0x1c`, which
+  `0x8001a720` composes with the parent matrix; `+0x44` points at the node's
+  mesh and `+0x08` is a node type. The root call `0x8001961c` starts from an
+  identity matrix, so node matrices are already in camera space. Identity for
+  interpolation is explicit: object slot plus node index. Nothing has to be
+  inferred from the screen.
+- **Objects have draw callbacks.** Object init near `0x8001e4b4` stores a
+  draw function pointer at object `+0x38` (`0x8001e2e4`, which reaches the
+  node renderer), a table entry from `0x80062288` at `+0x3c`, and scale
+  `0x800` at `+0x4c`. Walking the active object list and their node trees
+  gives the provider its object set.
+- **The 3D engine is small.** The main executable has four RTPT sites
+  (`0x800113d4`, `0x800116e4` in one renderer family and `0x80019e8c`,
+  `0x8001a45c` in the node renderer) and uses PsyQ `CompMatrix` /
+  `SetRotMatrix` / `SetTransMatrix` (`0x8003c190`, `0x8003c2f0`,
+  `0x8003c320`). There are few paths to cover.
+
+## Open questions before code
+
+1. The provider redraws the whole in-between frame from triangles. The
+   painted backdrop, the HUD and any 2D sprites (the arrow markers in the
+   maze, the beetle) have to be supplied too, as static quads in draw order.
+   How the framework expects a 2D layer to be fed has to be settled first.
+2. Mesh format: the node mesh at `+0x44` (vertex list, primitive list,
+   texture page and CLUT per primitive) still needs decoding.
+3. Whether any level pans or scrolls its backdrop. If one does, that level
+   gets a camera cut or the native frame until scroll is modelled.
+4. What the `0x80011208` / `0x80011510` renderer family draws (the other two
+   RTPT sites).
+
+## Recommended plan
+
+1. Optional: run the dev-only `VSync(1)` experiment above to confirm the
+   fixed-step finding on screen. Never ship it.
+2. Build a provider prototype for one fixed-camera scene (the Game Select
+   room): capture node matrices and meshes at the node renderer, feed the
+   backdrop and HUD as static layers, and present the 60 FPS midpoint.
+3. Measure input-to-visible delay against native (upstream's budget is at
+   most 16.67 ms added) and check every level for scenes that need a cut.
+4. Ship as an opt-in setting, off by default, in this repository's `src/`.
+   No upstream change is expected unless the 2D-layer question needs one.
