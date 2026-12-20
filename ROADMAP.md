@@ -118,7 +118,7 @@ release.
 
 | Item | Status | Notes |
 |---|---|---|
-| Fuller Controls and Memory Cards tabs | Next | Both cards side by side with every save, the Thornberrys save marked with its chapter count; a bigger controller card with the in-game hotkeys under it. Built, to be brought onto the current `master` |
+| Fuller Controls and Memory Cards tabs | Next | Both cards side by side with every save, the Thornberrys save marked with its chapter count; a bigger controller card with the in-game hotkeys under it. Built; in review |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |
 
