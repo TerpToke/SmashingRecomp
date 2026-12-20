@@ -225,7 +225,7 @@ void write_record(int count, const std::string &stamp) {
     std::string txt;
     char line[1024];
     std::snprintf(line, sizeof line,
-                  "Smooth 60 frame record %s\nmode %s, timing %s, smooth 60 %s\n"
+                  "Smooth 60 frame record %s\nmode %s, timing %s, in-between at %s, smooth 60 %s\n"
                   "Each image in the order it was shown. dt = ms since the previous image.\n"
                   "d1 / d2 = mean luma difference to the image 1 / 2 before it (0-255, at tile size).\n"
                   "For game, in-between, game: the in-between's d1 and the next game's d1 should\n"
@@ -234,6 +234,9 @@ void write_record(int count, const std::string &stamp) {
                   stamp.c_str(),
                   smashing_smooth60_mode() == 0 ? "in-between frames" : "capture only",
                   smashing_smooth60_timing() == 0 ? "in-between first" : "game frame first",
+                  smashing_smooth60_point() == 1   ? "older frame"
+                  : smashing_smooth60_point() == 2 ? "newer frame"
+                                                   : "halfway",
                   smashing_smooth60_running()   ? "running"
                   : smashing_smooth60_enabled() ? "on, no 3D scene yet"
                                                 : "off");

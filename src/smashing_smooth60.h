@@ -98,5 +98,7 @@ int  smashing_smooth60_running(void);          // 1 once the game has drawn 3D o
 int  smashing_smooth60_enabled(void);          // 1 while the feature is turned on
 int  smashing_smooth60_mode(void);             // 0 in-between frames, 1 capture only
 void smashing_smooth60_set_mode(int mode);
+int  smashing_smooth60_point(void);            // debug: 0 halfway, 1 older frame, 2 newer frame
+void smashing_smooth60_set_point(int point);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first
 void smashing_smooth60_set_timing(int timing);

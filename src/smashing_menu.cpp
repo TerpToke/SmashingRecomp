@@ -36,10 +36,11 @@
 namespace {
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_RECORD };
+enum { ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kS60ModeChoices[] = {"In-between frames", "Capture only"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
+const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
     {"title.perf_overlay", "Smashing", "Performance overlay",
      "Frame rate, frame time, where the game's code is running and which level "
@@ -65,6 +66,11 @@ const RecompRuntimeUiItem kRows[] = {
      "game's frame shows one vblank later. Game frame first: the game's frame "
      "shows at once and the in-between on the repeated vblank. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60TimingChoices, 2, nullptr},
+    {"title.gfx_s60_point", "Graphics debug", "Smooth 60 in-between at",
+     "Halfway is normal Smooth 60. Older or Newer frame draws that end of the "
+     "pair instead of the halfway point, so a frame record shows exactly which "
+     "game frame each in-between belongs next to. This session only.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kS60PointChoices, 3, nullptr},
     {"title.gfx_record", "Graphics debug", "Record 12 frames",
      "Close the menu after pressing this: the next 12 pictures you see are "
      "saved, in the order shown, as smooth60-record-<time>.png and .txt beside "
@@ -78,6 +84,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &kRows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
     if (item == &kRows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
+    if (item == &kRows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
@@ -86,6 +93,7 @@ int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &kRows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
     if (item == &kRows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
+    if (item == &kRows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
     return 0;
 }
 int row_run(void *, const RecompRuntimeUiItem *item) {
@@ -95,7 +103,8 @@ int row_run(void *, const RecompRuntimeUiItem *item) {
 int row_enabled(void *, const RecompRuntimeUiItem *item) {
     // No application ID built in: the row shows, greyed out.
     if (item == &kRows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
-    if (item == &kRows[ROW_S60_MODE] || item == &kRows[ROW_S60_TIMING])
+    if (item == &kRows[ROW_S60_MODE] || item == &kRows[ROW_S60_TIMING] ||
+        item == &kRows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
     return 1;
 }
