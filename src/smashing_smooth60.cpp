@@ -442,8 +442,13 @@ enum { JOB_FREE = 0, JOB_FILLING, JOB_QUEUED, JOB_READY };
 struct Job {
     std::atomic<int> state{JOB_FREE};
     uint64_t seq = 0;
-    int32_t region_x = 0, region_y = 0;   // display origin of the older frame (n-1)
-    int32_t newer_x = -1, newer_y = -1;   // drawing origin of frame n (its OT's E5), -1 unknown
+    // Drawing origins (buffers) at flip(n) and at flip(n-1). On Cam's runs
+    // (20 Dec) the origin at flip(n) entry is NOT the buffer frame n-1 is
+    // displayed from: the game sets the next frame's drawing environment
+    // after kicking the previous OT. So region = frame n's buffer and
+    // prev = frame n-1's buffer (-1 unknown).
+    int32_t region_x = 0, region_y = 0;
+    int32_t prev_x = -1, prev_y = -1;
     uint64_t texture_version = 0;
     std::vector<PsxPresentationTriangle> tris;
     std::vector<PsxPresentationMaterial> mats;
@@ -481,16 +486,15 @@ void on_snapshot(void *user, uint64_t version) {
 // Provider: runs on the GL owner at every native present.
 //
 // Which in-between belongs after a native image is decided by what that
-// image is, never by "the newest job for this buffer": with double
-// buffering, the job one pair OLDER also matches the buffer, and showing it
-// puts the in-between half a frame behind the image before it (moving things
-// then step back and forth; still things look perfect). At a native present
-// of display buffer B, the newest built job J (pair J.seq-1, J.seq) tells:
+// image is, never by "the newest job for this buffer" (with two buffers, the
+// pair one step older matches the buffer too, and showing it puts the
+// in-between behind the image before it: moving things step back and
+// forth, still things look perfect). At a native present of buffer B, the
+// newest built job J (pair J.seq-1, J.seq) tells:
 //   J's older frame lives in B  -> B shows frame J.seq-1: show pair J
-//   J's newer frame lives in B  -> B shows frame J.seq:   show pair J.seq+1,
-//                                  built at the next flip, normally before
-//                                  the repeated vblank
-// A pair that is not ready by the repeated vblank keeps the plain repeat.
+//   J's newer frame lives in B  -> B shows frame J.seq: show pair J.seq+1,
+//                                  if it is built by the repeated vblank
+// The pair shown after image B always has its older frame in B.
 Job *job_by_seq(uint64_t seq) {
     for (Job &j : g_jobs)
         if (j.seq == seq && j.state.load(std::memory_order_acquire) == JOB_READY) return &j;
@@ -538,10 +542,10 @@ int provide(void *, int display_x, int display_y, int width, int height,
         if (newest) {
             g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF),
                                 std::memory_order_relaxed);
-            if (newest->region_x == display_x && newest->region_y == display_y) {
+            if (newest->prev_x == display_x && newest->prev_y == display_y) {
                 g_pres.target_seq = newest->seq;
                 g_after_older.fetch_add(1, std::memory_order_relaxed);
-            } else if (newest->newer_x == display_x && newest->newer_y == display_y) {
+            } else if (newest->region_x == display_x && newest->region_y == display_y) {
                 g_pres.target_seq = newest->seq + 1;
                 g_after_newer.fetch_add(1, std::memory_order_relaxed);
             } else {
@@ -554,7 +558,7 @@ int provide(void *, int display_x, int display_y, int width, int height,
                     release_job(j);
         }
         if (Job *t = g_pres.target_seq ? job_by_seq(g_pres.target_seq) : nullptr)
-            if (t->region_x == display_x && t->region_y == display_y) render_job(*t, display_x, display_y);
+            if (t->prev_x == display_x && t->prev_y == display_y) render_job(*t, display_x, display_y);
         return 0;
     }
     if (!g_pres.target_seq) return 0;
@@ -563,7 +567,7 @@ int provide(void *, int display_x, int display_y, int width, int height,
         // the newest one). Draw it now: same context, so this present
         // samples it after the draw without waiting on the CPU.
         Job *t = job_by_seq(g_pres.target_seq);
-        if (!t || t->region_x != display_x || t->region_y != display_y) {
+        if (!t || t->prev_x != display_x || t->prev_y != display_y) {
             g_pair_missing.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
@@ -1025,7 +1029,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     gpu_get_drawing_environment(&env);
     job.region_x = env.area.offset_x;
     job.region_y = env.area.offset_y;
-    job.newer_x = job.newer_y = -1;
+    job.prev_x = job.prev_y = -1;
     job.tris.clear();
     job.mats.clear();
 
@@ -1276,13 +1280,12 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         if (walked + 1 == kMaxPacketsWalked) ++fc.unsupported;
     }
     if (fc.verify_direct && fc.verify_mirror) ++fc.verify_fail;  // one game, one form
-    // Frame n's own buffer. Not the OT's E5: this game's OT carries E5 0,0
-    // whichever buffer it draws into (overlay, 20 Dec). Double buffering
-    // alternates, so frame n is drawn where frame n-2 was: the drawing
-    // origin at the previous flip, when it differs from this one.
+    // The other buffer: the drawing origin at the previous flip, when it
+    // differs from this one. (The OT's E5 says 0,0 in every frame, so it
+    // cannot tell the buffers apart.)
     if (g_env_prev_valid && (g_env_prev[0] != job.region_x || g_env_prev[1] != job.region_y)) {
-        job.newer_x = g_env_prev[0];
-        job.newer_y = g_env_prev[1];
+        job.prev_x = g_env_prev[0];
+        job.prev_y = g_env_prev[1];
     }
     nat.anchored = mc.anchored;
     nat.gte_grid = mc.gte_grid;
