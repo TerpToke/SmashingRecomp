@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-20
+
 ### Changed
 - The Memory Cards tab shows both cards side by side, with every save on
   each: its icon, name and size, laid out as the card's 15 places. Your
@@ -135,7 +137,8 @@ The first public release.
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.3.1...HEAD
+[Unreleased]: ../../compare/v0.3.2...HEAD
+[0.3.2]: ../../releases/tag/v0.3.2
 [0.3.1]: ../../releases/tag/v0.3.1
 [0.3.0]: ../../releases/tag/v0.3.0
 [0.2.0]: ../../releases/tag/v0.2.0

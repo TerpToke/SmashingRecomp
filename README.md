@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.3.1-f2872b" alt="Release: v0.3.1">
+  <img src="https://img.shields.io/badge/release-v0.3.2-f2872b" alt="Release: v0.3.2">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -58,10 +58,9 @@ you've visited.
 
 | | |
 |---|---|
-| **Latest release** | [v0.3.1](../../releases/tag/v0.3.1), 18 December 2026 |
+| **Latest release** | [v0.3.2](../../releases/tag/v0.3.2), 20 December 2026 |
 | **Game** | Complete and playable from start to finish |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
-| **Coming in the next release** | Postcards from `.chd` discs, a disc check that only runs once per file, and a clear message when a `.cue` has lost its `.bin` (already on `master`; see the [changelog](CHANGELOG.md#unreleased)) |
 | **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
 
 ## Requirements
@@ -130,8 +129,8 @@ new version's folder before you play.
 - A map of your expedition, read from the game's own save: each country shows
   how many of its chapters you've finished, and every finished chapter's
   "Postcard from the Wild" is pinned where it belongs. The postcards are read
-  from your own disc when the launcher starts and never leave your PC (cue/bin
-  in 0.3.1; `.chd` too from the next release, which shows a stamp until then)
+  from your own disc when the launcher starts and never leave your PC (cue/bin,
+  iso or `.chd`)
 - A borderless window: one slim strip holds the name, the tabs (Play,
   Controls, Memory Cards, Mods, Settings), the disc status and the window
   buttons, and every page sits in the same centred column at any size
@@ -187,15 +186,14 @@ has been separated from its `.bin`. Put them back in one folder, or pick the
 `.bin` on its own.
 
 **The first start with a `.chd` takes a moment.**
-A `.chd` is compressed, so checking it means reading the whole disc once. From
-the next release that happens once per file, behind a "Checking your disc..."
+A `.chd` is compressed, so checking it means reading the whole disc once. That
+happens once per file, behind a "Checking your disc..."
 screen, and Smashing remembers the result; after that it opens straight away.
 
 **The map has no postcards on it.**
 Postcards appear for chapters you've finished, so a fresh save has an empty
-map. They come from your disc each time the launcher starts. With a `.chd` on
-0.3.1, finished countries get a stamp instead; the next release reads
-postcards from `.chd` too.
+map. They come from your disc each time the launcher starts, whether it is a
+`.cue`/`.bin`, `.iso` or `.chd`.
 
 **Why 30 FPS?**
 That is the original game's design: it renders one frame for every two screen
@@ -231,12 +229,11 @@ The overlay's Full mode shows the level name, which helps a lot.
 **0.3.0** gave Smashing the expedition launcher and a map of your progress,
 with the game's own postcards pinned to it. **0.3.1** tidied the window and
 added opt-in updates, so it's the last version you need to download by hand.
-The next release makes discs friendlier: postcards from `.chd`, a disc check
-that runs once instead of every start, and plain messages when a file goes
-missing. After that:
+**0.3.2** made discs friendlier: postcards from `.chd`, a disc check that
+runs once instead of every start, plain messages when a file goes missing,
+and fuller Controls and Memory Cards tabs. After that:
 
-- **Launcher:** fuller Controls and Memory Cards tabs, recognising DecompBuddy
-  installs, a "What's new" panel
+- **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Quality:** HD texture packs and better cutscene presentation
 - **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
