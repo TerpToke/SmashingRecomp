@@ -16,7 +16,8 @@
 //   node verts    0x8001a134  a0 = local vertices, a1 = count (plain)
 //                 0x80019a48  same, plus a2 = per-vertex morph deltas
 //                 GTE rotation/translation already hold the node's matrix
-//   node prims    0x80017ea8  a0 = 20-byte primitives, a2 = count
+//   node prims    0x80017ea8  a3 = 20-byte primitives (they follow the vertex
+//                 array), a2 = count
 //   OT links      six `sw $t4,0($t0)` sites in 0x80017ea8: t1 = packet (24 bit),
 //                 s3 = primitive being drawn
 //   flip          0x80013a34  the frame's ordering table is complete: walk it
@@ -172,7 +173,7 @@ void on_node_prims(CPUState *cpu, uint32_t) {
         g_cap.current_node = -1; ++g_cap.prim_errors; return;
     }
     Node &n = s.nodes.back();
-    n.prims = cpu->gpr[R_A0];
+    n.prims = cpu->gpr[R_A3];   // 0x80017ea8 walks s3 = a3 in 20-byte steps
     n.prim_count = cpu->gpr[R_A2] & 0xFFFFu;
     g_cap.current_node = (int32_t)s.nodes.size() - 1;
 }
