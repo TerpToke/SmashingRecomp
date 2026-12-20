@@ -1,7 +1,6 @@
-// smashing_levelselect.cpp -- debug level select. Mod "Level select" is
-// developer channel: on in local builds, absent from release packages.
-// F10 > Level select picks any of the game's 46 levels and sends the game
-// there.
+// smashing_levelselect.cpp -- Level select (mod "Level select", Extras, on by
+// default). F10 > Level select lists all 46 of the game's levels by country;
+// pressing one sends the game there.
 //
 // It goes through the game's own path, the one its doors, maps and briefings
 // use. Read from the SLUS-01128 main program:
@@ -31,72 +30,115 @@
 #include <atomic>
 #include <cstdint>
 
-const char *const smashing_level_names[SMASHING_LEVEL_COUNT] = {
-    "0 Kenya: Bamboo Baffle 1 (BAMA)",
-    "1 Kenya: Bamboo Baffle 2 (BAMB)",
-    "2 Tasmania: Cover Your Tracks 1 (COVA)",
-    "3 Tasmania: Cover Your Tracks 2 (COVB)",
-    "4 Canada: Wild Things (DANA)",
-    "5 Iceland: Geyser Golf hole 1 (GEYA)",
-    "6 Iceland: Geyser Golf hole 2 (GEYB)",
-    "7 Iceland: Geyser Golf hole 3 (GEYC)",
-    "8 Iceland: Geyser Golf hole 4 (GEYD)",
-    "9 Iceland: Geyser Golf hole 5 (GEYE)",
-    "10 Iceland: Geyser Golf hole 6 (GEYF)",
-    "11 Iceland: Geyser Golf hole 7 (GEYG)",
-    "12 Iceland: Geyser Golf hole 8 (GEYH)",
-    "13 Iceland: Geyser Golf hole 9 (GEYI)",
-    "14 Golf test grid: playable, flat, high camera (GEYX)",
-    "15 Prototype golf hole: grid green, bunker, pond (GEYZ)",
-    "16 Colombia: Grin and Capybara It (GRIA)",
-    "17 Iceland: Don't Be Gull-able (GULA)",
-    "18 Egypt: Sphinx Jinx 1 (JINA)",
-    "19 Egypt: Sphinx Jinx 2 (JINB)",
-    "20 Egypt: Sphinx Jinx 3 (JINC)",
-    "21 Egypt: Sphinx Jinx 4 (JIND)",
-    "22 Egypt: Sphinx Jinx 5 (JINE)",
-    "23 Egypt: Sphinx Jinx 6 (JINF)",
-    "24 Egypt: Sphinx Jinx 7 (JING)",
-    "25 Belize: Monkey Tales (MONA)",
-    "26 Egypt: After the Nile Crocodile (NILA)",
-    "27 Canada: Raven Lunatics (RAVA)",
-    "28 Kenya: Savannah Snarl 1 (SAVA)",
-    "29 Kenya: Savannah Snarl 2 (SAVB)",
-    "30 Kenya: Savannah Snarl 3 (SAVC)",
-    "31 Tasmania: In a Stalactite Spot (STAA)",
-    "32 Colombia: Another Vine Mess (VINA)",
-    "33 Belize: The Nightwalkers 1 (WALA)",
-    "34 Belize: The Nightwalkers 2 (WALB)",
-    "35 Boot: logos and intro (TITL)",
-    "36 Menu (MENU)",
-    "37 Map: Tasmania (AUS)",
-    "38 Map: Belize (BEL)",
-    "39 Map: Canada (CAN)",
-    "40 Map: Colombia (COL)",
-    "41 Map: Egypt (EGY)",
-    "42 Map: Iceland (ICE)",
-    "43 Map: Kenya (KEN)",
-    "44 Comvee: Game Select (COMV)",
-    "45 Title menu: New Game, Load, Password (EXT)",
+const SmashingLevelEntry smashing_level_entries[SMASHING_LEVEL_COUNT] = {
+    {4, "title.level.04", "Level select/Canada", "Wild Things",
+     "Level 4 (DANA)."},
+    {27, "title.level.27", "Level select/Canada", "Raven Lunatics",
+     "Level 27 (RAVA)."},
+    {31, "title.level.31", "Level select/Tasmania", "In a Stalactite Spot",
+     "Level 31 (STAA)."},
+    {2, "title.level.02", "Level select/Tasmania", "Cover Your Tracks, part 1",
+     "Level 2 (COVA)."},
+    {3, "title.level.03", "Level select/Tasmania", "Cover Your Tracks, part 2",
+     "Level 3 (COVB)."},
+    {28, "title.level.28", "Level select/Kenya", "Savannah Snarl, part 1",
+     "Level 28 (SAVA)."},
+    {29, "title.level.29", "Level select/Kenya", "Savannah Snarl, part 2",
+     "Level 29 (SAVB)."},
+    {30, "title.level.30", "Level select/Kenya", "Savannah Snarl, part 3",
+     "Level 30 (SAVC)."},
+    {0, "title.level.00", "Level select/Kenya", "Bamboo Baffle, part 1",
+     "Level 0 (BAMA)."},
+    {1, "title.level.01", "Level select/Kenya", "Bamboo Baffle, part 2",
+     "Level 1 (BAMB)."},
+    {17, "title.level.17", "Level select/Iceland", "Don't Be Gull-able",
+     "Level 17 (GULA)."},
+    {5, "title.level.05", "Level select/Iceland", "Geyser Golf, hole 1",
+     "Level 5 (GEYA)."},
+    {6, "title.level.06", "Level select/Iceland", "Geyser Golf, hole 2",
+     "Level 6 (GEYB)."},
+    {7, "title.level.07", "Level select/Iceland", "Geyser Golf, hole 3",
+     "Level 7 (GEYC)."},
+    {8, "title.level.08", "Level select/Iceland", "Geyser Golf, hole 4",
+     "Level 8 (GEYD)."},
+    {9, "title.level.09", "Level select/Iceland", "Geyser Golf, hole 5",
+     "Level 9 (GEYE)."},
+    {10, "title.level.10", "Level select/Iceland", "Geyser Golf, hole 6",
+     "Level 10 (GEYF)."},
+    {11, "title.level.11", "Level select/Iceland", "Geyser Golf, hole 7",
+     "Level 11 (GEYG)."},
+    {12, "title.level.12", "Level select/Iceland", "Geyser Golf, hole 8",
+     "Level 12 (GEYH)."},
+    {13, "title.level.13", "Level select/Iceland", "Geyser Golf, hole 9",
+     "Level 13 (GEYI)."},
+    {26, "title.level.26", "Level select/Egypt", "After the Nile Crocodile",
+     "Level 26 (NILA)."},
+    {18, "title.level.18", "Level select/Egypt", "Sphinx Jinx, part 1",
+     "Level 18 (JINA)."},
+    {19, "title.level.19", "Level select/Egypt", "Sphinx Jinx, part 2",
+     "Level 19 (JINB)."},
+    {20, "title.level.20", "Level select/Egypt", "Sphinx Jinx, part 3",
+     "Level 20 (JINC)."},
+    {21, "title.level.21", "Level select/Egypt", "Sphinx Jinx, part 4",
+     "Level 21 (JIND)."},
+    {22, "title.level.22", "Level select/Egypt", "Sphinx Jinx, part 5",
+     "Level 22 (JINE)."},
+    {23, "title.level.23", "Level select/Egypt", "Sphinx Jinx, part 6",
+     "Level 23 (JINF)."},
+    {24, "title.level.24", "Level select/Egypt", "Sphinx Jinx, part 7",
+     "Level 24 (JING)."},
+    {32, "title.level.32", "Level select/Colombia", "Another Vine Mess",
+     "Level 32 (VINA)."},
+    {16, "title.level.16", "Level select/Colombia", "Grin and Capybara It",
+     "Level 16 (GRIA)."},
+    {33, "title.level.33", "Level select/Belize", "The Nightwalkers, part 1",
+     "Level 33 (WALA)."},
+    {34, "title.level.34", "Level select/Belize", "The Nightwalkers, part 2",
+     "Level 34 (WALB)."},
+    {25, "title.level.25", "Level select/Belize", "Monkey Tales",
+     "Level 25 (MONA)."},
+    {39, "title.level.39", "Level select/Maps and menus", "Canada map",
+     "Level 39 (CAN)."},
+    {37, "title.level.37", "Level select/Maps and menus", "Tasmania map",
+     "Level 37 (AUS)."},
+    {43, "title.level.43", "Level select/Maps and menus", "Kenya map",
+     "Level 43 (KEN)."},
+    {42, "title.level.42", "Level select/Maps and menus", "Iceland map",
+     "Level 42 (ICE)."},
+    {41, "title.level.41", "Level select/Maps and menus", "Egypt map",
+     "Level 41 (EGY)."},
+    {40, "title.level.40", "Level select/Maps and menus", "Colombia map",
+     "Level 40 (COL)."},
+    {38, "title.level.38", "Level select/Maps and menus", "Belize map",
+     "Level 38 (BEL)."},
+    {44, "title.level.44", "Level select/Maps and menus", "The Comvee: Game Select",
+     "Level 44 (COMV)."},
+    {45, "title.level.45", "Level select/Maps and menus", "Title menu",
+     "Level 45 (EXT)."},
+    {36, "title.level.36", "Level select/Maps and menus", "Menu",
+     "Level 36 (MENU)."},
+    {35, "title.level.35", "Level select/Maps and menus", "Logos and intro",
+     "Level 35 (TITL)."},
+    {14, "title.level.14", "Level select/Golf test levels", "Golf test grid",
+     "Left on the disc by the developers: a flat grid with a very high camera. You can still hit the ball. Level 14 (GEYX)."},
+    {15, "title.level.15", "Level select/Golf test levels", "Prototype golf hole",
+     "Left on the disc by the developers: a greybox golf hole with a bunker, a pond and a flag. Level 15 (GEYZ)."},
 };
 
 namespace {
 
-constexpr const char *kPluginId = "slus-01128.debug.levelselect";
+constexpr const char *kPluginId = "slus-01128.extras.levelselect";
 constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
 constexpr uint32_t kFnGoToLevel = 0x8001B7C0u;
 constexpr uint32_t kFnFrameLevelChange = 0x8001D2D0u;
 constexpr uint32_t kEntryNormal = 1;
 
 std::atomic<int> g_enabled{0};
-std::atomic<int> g_choice{0};
 std::atomic<int> g_pending{-1};
-std::atomic<int> g_current{-1};
 
 void on_frame_level_change(CPUState *cpu, uint32_t) {
     const uint32_t state = psx_mod_read_word(kLevelStatePtr);
     if (!state) return;  // before the game sets up its first level
-    g_current.store((int8_t)psx_mod_read_byte(state + 0x01), std::memory_order_relaxed);
     int level = g_pending.load(std::memory_order_relaxed);
     if (level < 0) return;
     // A change the game already started finishes first; ours waits a frame.
@@ -111,7 +153,6 @@ void on_activate() { g_enabled.store(1, std::memory_order_relaxed); }
 void on_session_reset() {
     g_enabled.store(0, std::memory_order_relaxed);
     g_pending.store(-1, std::memory_order_relaxed);
-    g_current.store(-1, std::memory_order_relaxed);
 }
 
 void on_savestate() { g_pending.store(-1, std::memory_order_relaxed); }
@@ -127,14 +168,9 @@ PSX_MOD_CONSTRUCTOR(smashing_levelselect_register) {
 }  // namespace
 
 int smashing_levelselect_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
-int smashing_levelselect_choice(void) { return g_choice.load(std::memory_order_relaxed); }
-void smashing_levelselect_set_choice(int level) {
-    if (level >= 0 && level < SMASHING_LEVEL_COUNT)
-        g_choice.store(level, std::memory_order_relaxed);
-}
-int smashing_levelselect_go(void) {
-    if (!smashing_levelselect_enabled()) return 0;
-    g_pending.store(g_choice.load(std::memory_order_relaxed), std::memory_order_relaxed);
+int smashing_levelselect_go(int level) {
+    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_COUNT)
+        return 0;
+    g_pending.store(level, std::memory_order_relaxed);
     return 1;
 }
-int smashing_levelselect_current(void) { return g_current.load(std::memory_order_relaxed); }

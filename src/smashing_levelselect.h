@@ -1,4 +1,4 @@
-// smashing_levelselect.h -- debug level select, see smashing_levelselect.cpp.
+// smashing_levelselect.h -- Level select, see smashing_levelselect.cpp.
 #pragma once
 
 #ifdef __cplusplus
@@ -7,19 +7,22 @@ extern "C" {
 
 #define SMASHING_LEVEL_COUNT 46
 
-// Display names for the game's 46 level IDs (index = level ID).
-extern const char *const smashing_level_names[SMASHING_LEVEL_COUNT];
+// One row of the in-game menu's Level select page, in menu order.
+typedef struct SmashingLevelEntry {
+    int id;                    // the game's level number (0..45)
+    const char *key;           // menu row key ("title.level.NN")
+    const char *section;       // "Level select/<country or group>"
+    const char *label;         // what the row says
+    const char *description;   // the line under it
+} SmashingLevelEntry;
 
-// 1 while the Level select mod is on (launcher > Mods > Debug).
+extern const SmashingLevelEntry smashing_level_entries[SMASHING_LEVEL_COUNT];
+
+// 1 while the Level select mod is on (launcher > Mods > Extras).
 int smashing_levelselect_enabled(void);
-// The level the menu has picked (0..45). Session only.
-int smashing_levelselect_choice(void);
-void smashing_levelselect_set_choice(int level);
-// Ask the game to go to the picked level on its next frame. Returns 1 when
-// queued, 0 when the mod is off.
-int smashing_levelselect_go(void);
-// The level ID the game has loaded now, or -1 before the first level.
-int smashing_levelselect_current(void);
+// Ask the game to go to this level on its next frame. Returns 1 when queued,
+// 0 when the mod is off or the ID is out of range.
+int smashing_levelselect_go(int level);
 
 #ifdef __cplusplus
 }
