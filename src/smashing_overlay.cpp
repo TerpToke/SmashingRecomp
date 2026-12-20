@@ -6,12 +6,14 @@
 //   present / hitches  psx_video_telemetry_cadence()
 //   native vs interp   psx_execution_counts()
 //   renderer, scale    psx_video_telemetry_snapshot()
+//   GPU in use         OpenGL's renderer string (smashing_gpu_name)
 //   level              which of the disc's 15 GAME.BAF code overlays sits at
 //                      0x801F6000, by a hash of its first KiB of code
 // Look: the canvas "Smashing diagnostics overlay" -- the game's HUD gold
 // (#E8C810) and outline olive, water teal for on-budget, ember for over.
 #include "smashing_overlay.h"
 #include "smashing_gfxdebug.h"
+#include "smashing_gpu.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
 
@@ -447,6 +449,9 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         text(sm, kText, buf);
         std::snprintf(buf, sizeof buf, "%dx%d", g.video.drawable_width, g.video.drawable_height);
         text(sm, kMuted, buf);
+        const char *gpu = smashing_gpu_name();
+        if (gpu[0]) text(sm, kMuted, gpu);
+        if (smashing_gpu_restart_pending()) text(sm, kEmber, "GPU: restart to switch");
     } else {
         text(sm, kMuted, "-");
     }

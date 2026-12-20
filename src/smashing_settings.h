@@ -29,3 +29,15 @@ void smashing_set_overlay_mode(int mode);   // saves smashing.ini
 // 60 FPS readout, apart from the performance overlay. Default off.
 int  smashing_debug_panel(void);
 void smashing_set_debug_panel(int on);      // saves smashing.ini
+
+// GPU (F10 > Smashing > GPU): 0 Auto (the dedicated GPU unless the player
+// picked one in Windows' graphics settings), 1 dedicated, 2 integrated.
+// Change it through smashing_gpu_set_choice (smashing_gpu.h), which also
+// tells Windows and the drivers.
+enum { SMASHING_GPU_AUTO = 0, SMASHING_GPU_DEDICATED = 1, SMASHING_GPU_INTEGRATED = 2 };
+int  smashing_gpu_choice(void);
+void smashing_set_gpu_choice(int choice);   // saves smashing.ini
+// The Windows GpuPreference value Smashing last wrote for its exe, -1 none.
+// Lets Auto tell Smashing's own value from one the player set in Windows.
+int  smashing_gpu_pref_written(void);
+void smashing_set_gpu_pref_written(int pref);  // saves smashing.ini
