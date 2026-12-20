@@ -603,6 +603,9 @@ bool copy_rect(Replay &r, const uint32_t *w, FrameCounters &fc) {
     fc.copy[0] = sx; fc.copy[1] = sy; fc.copy[2] = dx; fc.copy[3] = dy;
     fc.copy[4] = cw; fc.copy[5] = ch; fc.copy[6] = r.e5_seen ? r.ofs_x : -1;
     fc.copy[7] = r.e5_seen ? r.ofs_y : -1;
+    // A copy onto itself leaves VRAM unchanged (the game issues a 2x1 one at
+    // 0,0 every frame); there is nothing to replay.
+    if (sx == dx && sy == dy) return true;
     if (!r.e5_seen) return false;
     const int32_t fw = r.clip[2] + 1, fh = r.clip[3] + 1;   // frame size
     const int32_t rx = dx - r.ofs_x, ry = dy - r.ofs_y;
