@@ -1,4 +1,4 @@
-// smashing_smooth60.cpp -- Smooth 60 (experimental): in-between frames.
+// smashing_smooth60.cpp -- 60 FPS (experimental): in-between frames.
 //
 // Goal: a 60 FPS presentation mode that keeps the game's own 30 Hz logic. The
 // game shows every frame for two vblanks. On the second (repeated) vblank this
@@ -1141,7 +1141,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 
     Midpoint mp;
     MidpointCounts mc;
-    // Debug (Graphics debug > Smooth 60 in-between at): draw an endpoint
+    // Debug (Graphics debug > 60 FPS in-between at): draw an endpoint
     // instead of the halfway point. Since unmoved corners are bit-exact, an
     // endpoint in-between matches its game frame pixel for pixel, so a
     // record shows exactly which game frame each in-between sits next to.

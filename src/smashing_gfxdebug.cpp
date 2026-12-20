@@ -5,12 +5,12 @@
 // they were shown, through the runtime's display-sequence capture
 // (psx_present_seq_*, presentation_gpu.inc): each composed present is read
 // back at the internal resolution, labelled with where it came from (the
-// game's own image, or Smooth 60's in-between) and when it was composed.
+// game's own image, or the 60 FPS in-between) and when it was composed.
 // A present the runtime skipped because the picture did not change is not
 // an image, so it shows up only as a longer gap.
 //
 // The result is one contact sheet beside the exe,
-// smooth60-record-<date>-<time>.png, plus a .txt with the timings and how
+// 60fps-record-<date>-<time>.png, plus a .txt with the timings and how
 // much each image differs from the one and the two before it. For frames
 // game n-1, in-between, game n the in-between should sit halfway: its
 // difference to each neighbour about half the difference between the two
@@ -230,7 +230,7 @@ void write_record(int count, const std::string &stamp) {
     std::string txt;
     char line[1024];
     std::snprintf(line, sizeof line,
-                  "Smooth 60 frame record %s\nmode %s, timing %s, in-between at %s, smooth 60 %s\n"
+                  "60 FPS frame record %s\nmode %s, timing %s, in-between at %s, 60 FPS %s\n"
                   "Each image in the order it was shown. dt = ms since the previous image.\n"
                   "d1 / d2 = mean luma difference to the image 1 / 2 before it (0-255, at tile size).\n"
                   "For game, in-between, game: the in-between's d1 and the next game's d1 should\n"
@@ -277,7 +277,7 @@ void write_record(int count, const std::string &stamp) {
         txt += line;
     }
 
-    const std::string base = "smooth60-record-" + stamp;
+    const std::string base = "60fps-record-" + stamp;
     FILE *png = open_out(base + ".png");
     const bool png_ok = png && png_write_rgb(png, sheet.rgb.data(), (uint32_t)sheet.w,
                                              (uint32_t)sheet.h);
@@ -304,8 +304,8 @@ uint32_t game_frames() {
 }
 
 // The menu pauses the game: start once the game has drawn a few frames of
-// its own again (Smooth 60 counts them), so the record is of play. Without
-// Smooth 60 running, start after a short delay.
+// its own again (60 FPS counts them), so the record is of play. Without
+// 60 FPS running, start after a short delay.
 void wait_for_game() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     if (!smashing_smooth60_running()) {

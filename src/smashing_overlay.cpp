@@ -492,16 +492,16 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     SmashingSmooth60Stats sm60;
     if (smashing_smooth60_stats(&sm60)) {
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
-        label(sm, sm60.smooth ? "SMOOTH 60" : "SMOOTH 60 CAPTURE");
+        label(sm, sm60.smooth ? "60 FPS" : "60 FPS CAPTURE");
         std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u  refused %u  verify fail %u",
                       sm60.shown, sm60.rendered, sm60.jobs_built, sm60.jobs_refused, sm60.verify_fail);
         text(sm, sm60.verify_fail ? kEmber : kText, buf);
-        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > Smooth 60 panel");
+        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > 60 FPS panel");
     }
     end_panel();
 }
 
-// Smooth 60 debug panel (F10 > Graphics debug > Smooth 60 panel): its own
+// 60 FPS debug panel (F10 > Graphics debug > 60 FPS panel): its own
 // window on the left, so the performance overlay stays about performance.
 void draw_smooth60_panel(int width, ImFont *sm) {
     char buf[256];
@@ -509,10 +509,10 @@ void draw_smooth60_panel(int width, ImFont *sm) {
     SmashingSmooth60Stats sm60;
     const bool have = smashing_smooth60_stats(&sm60) != 0;
     if (have) {
-        // Smooth 60: every 3D triangle must be tagged (untagged polys are
+        // 60 FPS: every 3D triangle must be tagged (untagged polys are
         // either 2D layers or a draw path not yet covered).
-        label(sm, sm60.smooth ? (sm60.before ? "SMOOTH 60  in-between first" : "SMOOTH 60  game frame first")
-                              : "SMOOTH 60  capture only");
+        label(sm, sm60.smooth ? (sm60.before ? "60 FPS  in-between first" : "60 FPS  game frame first")
+                              : "60 FPS  capture only");
         std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u)  verts %u (welded %u)",
                       sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous,
                       sm60.verts, sm60.welded);
@@ -616,7 +616,7 @@ void draw_smooth60_panel(int width, ImFont *sm) {
             }
         }
     } else {
-        label(sm, "SMOOTH 60");
+        label(sm, "60 FPS");
         // On but nothing 3D drawn yet (logos, 2D menus): nothing to smooth
         // is expected there, not a fault.
         text(sm, kMuted, smashing_smooth60_running()   ? "waiting for the first frame"
