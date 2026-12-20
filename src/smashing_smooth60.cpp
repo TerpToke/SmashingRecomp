@@ -395,6 +395,12 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
         double qa[4], qb[4];
         mat_to_quat(ua, qa);
         mat_to_quat(ub, qb);
+        // A nearly orthonormal matrix gives a nearly unit quaternion; the
+        // matrix built back from it must be a true rotation.
+        for (double *qq : {qa, qb}) {
+            const double l = std::sqrt(qq[0] * qq[0] + qq[1] * qq[1] + qq[2] * qq[2] + qq[3] * qq[3]);
+            for (int i = 0; i < 4; ++i) qq[i] /= l;
+        }
         double dot = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3];
         if (dot < 0) { for (double &c : qb) c = -c; dot = -dot; }
         double wa = 1 - alpha, wb = alpha;
@@ -407,11 +413,35 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
         for (int i = 0; i < 4; ++i) { q[i] = wa * qa[i] + wb * qb[i]; len += q[i] * q[i]; }
         len = std::sqrt(len);
         for (double &c : q) c /= len;
-        double u[9];
+        // The game's 4.12 matrices are only nearly orthonormal, so the
+        // quaternion round trip alone does not give back either endpoint.
+        // Turn each endpoint's own rotation part by the blended rotation's
+        // offset from that endpoint's quaternion, and blend those: the result
+        // is each endpoint exactly when alpha is 0 or 1, or when both
+        // frames hold the same matrix (a node that did not move).
+        double u[9], ra[9], rb[9];
         quat_to_mat(q, u);
+        quat_to_mat(qa, ra);
+        quat_to_mat(qb, rb);
+        double turned[9];
+        for (int row = 0; row < 3; ++row)
+            for (int c = 0; c < 3; ++c) {
+                double ta = 0, tb = 0;
+                for (int k = 0; k < 3; ++k) {
+                    // (u * ra^T)[row][k] applied to ua[k][c]; likewise for b.
+                    double da = 0, db = 0;
+                    for (int j = 0; j < 3; ++j) {
+                        da += u[row * 3 + j] * ra[k * 3 + j];
+                        db += u[row * 3 + j] * rb[k * 3 + j];
+                    }
+                    ta += da * ua[k * 3 + c];
+                    tb += db * ub[k * 3 + c];
+                }
+                turned[row * 3 + c] = ta + (tb - ta) * alpha;
+            }
         for (int c = 0; c < 3; ++c) {
             const double s = sa[c] + (sb[c] - sa[c]) * alpha;
-            for (int row = 0; row < 3; ++row) out.r[row * 3 + c] = u[row * 3 + c] * s;
+            for (int row = 0; row < 3; ++row) out.r[row * 3 + c] = turned[row * 3 + c] * s;
         }
         return out;
     }
@@ -419,20 +449,56 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
     return out;
 }
 
-// GTE RTPS with sf=1, lm=0 and the game's lens, as the hardware computes it
-// (the UNR divide is modelled as rounded H/SZ, so allow one pixel).
-void gte_project(const Node &n, const Vert &v, int32_t &sx, int32_t &sy) {
+// GTE perspective divide as the hardware computes it: the unsigned
+// Newton-Raphson reciprocal from a 257-entry seed table (psx-spx, "GTE
+// Division Inaccuracy"; the same algorithm as psxrecomp's gte.cpp, which
+// draws the native frames). An exact or rounded H/SZ differs by a unit on
+// about a quarter of inputs, which moves a corner by a whole pixel.
+uint8_t g_unr_table[0x101];
+bool g_unr_ready = false;
+
+uint32_t gte_divide(uint32_t h, uint32_t sz) {
+    if (!g_unr_ready) {
+        for (uint32_t divisor = 0x8000; divisor < 0x10000; divisor += 0x80) {
+            uint32_t xa = 512;
+            for (unsigned i = 1; i < 5; i++) xa = (xa * (1024u * 512u - ((divisor >> 7) * xa))) >> 18;
+            g_unr_table[(divisor >> 7) & 0xFF] = (uint8_t)(((xa + 1) >> 1) - 0x101);
+        }
+        g_unr_table[0x100] = g_unr_table[0xFF];
+        g_unr_ready = true;
+    }
+    if (sz * 2 <= h) return 0x1FFFF;
+    unsigned shift = 0;
+    while (shift < 16 && !(sz & (0x8000u >> shift))) ++shift;
+    const uint32_t dividend = h << shift;
+    const uint16_t divisor = (uint16_t)((sz << shift) | 0x8000u);
+    const int32_t x = 0x101 + g_unr_table[(((divisor & 0x7FFF) + 0x40) >> 7)];
+    const int32_t tmp = (((int32_t)divisor * -x) + 0x80) >> 8;
+    const int32_t recip = ((x * (131072 + tmp)) + 0x80) >> 8;
+    const uint64_t result = ((uint64_t)dividend * (uint32_t)recip + 32768) >> 16;
+    return (uint32_t)std::min<uint64_t>(result, 0x1FFFF);
+}
+
+// GTE RTPS with sf=1, lm=0, bit for bit: 4.12 rotation, integer translation
+// and vertex, MAC >> 12, IR/SZ saturation, UNR divide. False when the
+// vertex is past the near limit (2*SZ <= H).
+bool gte_rtps(const int32_t *rot, const int32_t *trans, const Node &n, int32_t vx, int32_t vy,
+              int32_t vz, int32_t &sx, int32_t &sy) {
     int64_t mac[3];
     for (int r = 0; r < 3; ++r)
-        mac[r] = ((int64_t)n.trans[r] * 4096 + (int64_t)n.rot[r * 3] * v.x +
-                  (int64_t)n.rot[r * 3 + 1] * v.y + (int64_t)n.rot[r * 3 + 2] * v.z) >> 12;
+        mac[r] = ((int64_t)trans[r] * 4096 + (int64_t)rot[r * 3] * vx + (int64_t)rot[r * 3 + 1] * vy +
+                  (int64_t)rot[r * 3 + 2] * vz) >> 12;
     const int64_t ir1 = std::clamp<int64_t>(mac[0], -0x8000, 0x7FFF);
     const int64_t ir2 = std::clamp<int64_t>(mac[1], -0x8000, 0x7FFF);
     const int64_t sz = std::clamp<int64_t>(mac[2], 0, 0xFFFF);
-    int64_t q = 0x1FFFF;
-    if (n.h < sz * 2) q = std::min<int64_t>(0x1FFFF, (n.h * 0x10000 + sz / 2) / sz);
+    const int64_t q = gte_divide((uint32_t)n.h, (uint32_t)sz);
     sx = (int32_t)std::clamp<int64_t>((q * ir1 + n.ofx) >> 16, -0x400, 0x3FF);
     sy = (int32_t)std::clamp<int64_t>((q * ir2 + n.ofy) >> 16, -0x400, 0x3FF);
+    return sz * 2 > n.h;
+}
+
+void gte_project(const Node &n, const Vert &v, int32_t &sx, int32_t &sy) {
+    gte_rtps(n.rot, n.trans, n, v.x, v.y, v.z, sx, sy);
 }
 
 // ---------------------------------------------------------------------------
@@ -935,12 +1001,19 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
         return true;
     }
 
-    // Both native frames draw this corner on the packet's whole pixel: same
-    // arithmetic as the GTE (rounded 16.16 H/SZ, truncated SX/SY), so the
-    // in-between sits on the native frames' pixel grid with no bias.
-    const double q = std::min(131071.0, std::floor((h * 65536.0 + Z / 2) / Z));
-    const double sx = std::floor((q * X + (double)cn.ofx) / 65536.0);
-    const double sy = std::floor((q * Y + (double)cn.ofy) / 65536.0);
+    // Both native frames draw this corner on the packet's whole pixel. The
+    // in-between is what the GTE itself would produce if the game had fed
+    // it the blended pose: matrix and vertex quantized to the registers the
+    // game loads (4.12 rotation, integer translation, int16 vertex), then
+    // RTPS bit for bit. A node that did not move then lands on exactly the
+    // native frames' pixels; one that moves stays on their pixel grid.
+    int32_t rot[9], trans[3];
+    for (int i = 0; i < 9; ++i) rot[i] = (int32_t)std::lround(p.r[i] * 4096.0);
+    for (int i = 0; i < 3; ++i) trans[i] = (int32_t)std::lround(p.t[i]);
+    int32_t sx, sy;
+    if (!gte_rtps(rot, trans, cn, (int32_t)std::lround(lx), (int32_t)std::lround(ly),
+                  (int32_t)std::lround(lz), sx, sy))
+        return false;
     px = mirror ? 512.0 - sx : sx;
     py = mirror ? 240.0 - sy : sy;
     ++mc.gte_grid;
@@ -1127,6 +1200,10 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                             gte_project(cur.nodes[ov.node], ov, sx, sy);
                             if (std::abs(p.x[i] - sx) > 1 || std::abs(p.y[i] - sy) > 1) direct = false;
                             if (std::abs(p.x[i] - (512 - sx)) > 1 || std::abs(p.y[i] - (240 - sy)) > 1) mirror = false;
+                            // The grid in-between assumes our RTPS is the
+                            // game's to the bit; count every corner where not.
+                            if (!(p.x[i] == sx && p.y[i] == sy) && !(p.x[i] == 512 - sx && p.y[i] == 240 - sy))
+                                ++fc.native.grid_off;
                         }
                         if (!direct && !mirror) {
                             ++fc.verify_fail;

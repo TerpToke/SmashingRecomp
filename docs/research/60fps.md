@@ -263,3 +263,27 @@ smoothed (no paired 3D), so the native present goes out as is and the repeated
 vblank, identical, is skipped by the runtime (present_vram_impl skip path).
 "Game frame first" returned an in-between on the repeat, which counted as a
 present. The counter changed, not the picture.
+
+### Idle edge shimmer: the in-between was not the GTE (20 December 2026)
+
+Cam's first 12-frame record (Game Select, Eliza standing still) showed clean
+pacing, but every in-between differed from the native frames along some of
+Eliza's edges (glasses, braid tips, backpack, an arm). Two causes, both in the
+grid path that places most corners ("grid 1003" of 1038):
+
+- The blended pose was not either endpoint even when both were equal. The
+  game's 4.12 matrices are only nearly orthonormal, and the quaternion round
+  trip (non-unit quaternion, rebuilt matrix) moved entries by up to half a
+  4.12 unit.
+- The "same arithmetic as the GTE" projected unquantized doubles, with no
+  MAC >> 12 truncation and a rounded divide instead of the UNR reciprocal.
+
+A desk test over random game-like matrices and vertices put 13% of corners a
+pixel off native with identical frames. Now the blend turns each endpoint's
+own matrix (exact at alpha 0, 1 and for an unmoved node), and grid corners
+run bit-exact RTPS on the blended pose quantized to the registers the game
+loads (4.12 rotation, integer translation, int16 vertex), with the same UNR
+divide as psxrecomp's gte.cpp. The desk test: 0 of 60,000 corners off for
+identical frames and at both endpoints. The panel's `corners` line adds
+`off N`: frame-n corners whose packet is not our bit-exact RTPS (should be 0;
+anything else means the game projected those corners some other way).
