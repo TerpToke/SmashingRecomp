@@ -161,8 +161,9 @@ struct Sheet {
     }
 };
 
-// Box-filter one captured image (RGBA, rows bottom-up) into a tile of the
-// sheet, top-down. Also keeps the tile's luma for the difference column.
+// Box-filter one captured image into a tile of the sheet. The runtime's
+// framebuffers keep VRAM row 0 at GL row 0, so the read-back rows are already
+// top-down (the first record, 20 Dec, came out upside down with a flip here). Also keeps the tile's luma for the difference column.
 void blit_tile(Sheet &sheet, int ox, int oy, int tw, int th, const uint8_t *px, int w, int h,
                std::vector<float> &luma) {
     luma.assign((size_t)tw * th, 0.0f);
@@ -172,7 +173,7 @@ void blit_tile(Sheet &sheet, int ox, int oy, int tw, int th, const uint8_t *px, 
             const int sx0 = tx * w / tw, sx1 = std::max(sx0 + 1, (tx + 1) * w / tw);
             uint32_t r = 0, g = 0, b = 0, n = 0;
             for (int sy = sy0; sy < sy1; ++sy) {
-                const uint8_t *row = px + (size_t)(h - 1 - sy) * w * 4;
+                const uint8_t *row = px + (size_t)sy * w * 4;
                 for (int sx = sx0; sx < sx1; ++sx) {
                     r += row[sx * 4 + 0]; g += row[sx * 4 + 1]; b += row[sx * 4 + 2]; ++n;
                 }
