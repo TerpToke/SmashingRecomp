@@ -83,6 +83,7 @@ typedef struct SmashingSmooth60Stats {
     // is then drawn at the repeated vblank: late_render; pair_missing when
     // that pair did not exist yet).
     uint32_t after_older, after_newer, late_render, pair_missing;
+    uint32_t interlaced;   // presents of a 480-line display (never replaced)
 } SmashingSmooth60Stats;
 
 // Returns 1 and fills out when the Smooth 60 mod is active and has captured

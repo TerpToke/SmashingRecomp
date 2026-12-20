@@ -187,7 +187,7 @@ uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 std::atomic<int32_t> g_last_display{-1}, g_last_region{-1};
 std::atomic<uint32_t> g_shown{0}, g_rendered{0}, g_render_failed{0},
     g_not_ready{0}, g_region_miss{0}, g_snapshot_refused{0},
-    g_after_older{0}, g_after_newer{0}, g_late_render{0}, g_pair_missing{0};
+    g_after_older{0}, g_after_newer{0}, g_late_render{0}, g_pair_missing{0}, g_interlaced{0};
 
 uint32_t rd32(uint32_t a) { return psx_mod_read_word(a); }
 
@@ -517,6 +517,14 @@ int provide(void *, int display_x, int display_y, int width, int height,
     if (!g_smooth.load(std::memory_order_relaxed)) {
         for (Job &j : g_jobs)
             if (j.state.load(std::memory_order_acquire) == JOB_READY) release_job(j);
+        return 0;
+    }
+    // An interlaced display (480 lines) interleaves two fields drawn at
+    // different times; one replayed frame cannot stand in for that. Such
+    // screens keep the plain repeat.
+    if (height > 256) {
+        if (!repeated) g_pres.target_seq = 0;
+        g_interlaced.fetch_add(1, std::memory_order_relaxed);
         return 0;
     }
     if (!repeated) {
@@ -1500,6 +1508,7 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
     out->after_newer = g_after_newer.load(std::memory_order_relaxed);
     out->late_render = g_late_render.load(std::memory_order_relaxed);
     out->pair_missing = g_pair_missing.load(std::memory_order_relaxed);
+    out->interlaced = g_interlaced.load(std::memory_order_relaxed);
     out->snapshot_refused = g_snapshot_refused.load(std::memory_order_relaxed);
     out->last_display = (uint32_t)g_last_display.load(std::memory_order_relaxed);
     out->last_region = (uint32_t)g_last_region.load(std::memory_order_relaxed);
