@@ -174,6 +174,8 @@ struct Capture {
 };
 
 Capture g_cap;
+int32_t g_env_prev[2] = {0, 0};   // drawing origin at the previous flip
+bool g_env_prev_valid = false;
 int32_t g_lens[3];   // last captured H, OFX, OFY (overlay)
 std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
@@ -1266,7 +1268,14 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         if (walked + 1 == kMaxPacketsWalked) ++fc.unsupported;
     }
     if (fc.verify_direct && fc.verify_mirror) ++fc.verify_fail;  // one game, one form
-    if (r.e5_seen) { job.newer_x = r.ofs_x; job.newer_y = r.ofs_y; }
+    // Frame n's own buffer. Not the OT's E5: this game's OT carries E5 0,0
+    // whichever buffer it draws into (overlay, 20 Dec). Double buffering
+    // alternates, so frame n is drawn where frame n-2 was: the drawing
+    // origin at the previous flip, when it differs from this one.
+    if (g_env_prev_valid && (g_env_prev[0] != job.region_x || g_env_prev[1] != job.region_y)) {
+        job.newer_x = g_env_prev[0];
+        job.newer_y = g_env_prev[1];
+    }
     nat.anchored = mc.anchored;
     nat.gte_grid = mc.gte_grid;
     return fc.unsupported == 0 && fc.lines == 0 && fc.verify_fail == 0 && fc.interpolated > 0;
@@ -1403,6 +1412,13 @@ void on_flip(CPUState *, uint32_t) {
         st.cost_max_us = (uint32_t)(g_cost_max_ns / 1000);
         g_stats = st;
     }
+    {
+        GpuDrawingEnvironment env;
+        gpu_get_drawing_environment(&env);
+        g_env_prev[0] = env.area.offset_x;
+        g_env_prev[1] = env.area.offset_y;
+        g_env_prev_valid = true;
+    }
     g_cap.objects = 0;
     g_cap.prims_seen.clear();
     g_cap.prim_errors = 0;
@@ -1437,6 +1453,7 @@ void on_session_reset() {
     g_cap.prev.clear();
     g_cap.building.clear();
     g_cap.prims_seen.clear();
+    g_env_prev_valid = false;
     g_active.store(0, std::memory_order_relaxed);
 }
 
