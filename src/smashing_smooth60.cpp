@@ -1189,6 +1189,16 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     const double x0 = x, y0 = y, x1 = x + w, y1 = y + h;
                     note_edge(r, fc, op, x0, y0, x1, y1, words[0] & 0xFFFFFFu,
                               semi ? (int)((r.e1 >> 5) & 3) : -1);
+                    if (x0 <= r.clip[0] && y0 <= r.clip[1] && x1 > r.clip[0] && y1 > r.clip[1]) {
+                        // The last rectangle over the frame's top-left pixel.
+                        SmashingSmooth60Edge &e = fc.edge;
+                        e.corner_op = op; e.corner_xy[0] = (int16_t)x; e.corner_xy[1] = (int16_t)y;
+                        e.corner_wh[0] = (int16_t)w; e.corner_wh[1] = (int16_t)h;
+                        e.corner_uv[0] = (int16_t)u; e.corner_uv[1] = (int16_t)v;
+                        e.corner_page = r.e1 & 0x1FFu; e.corner_clut = clut;
+                        e.corner_lim[0] = (int16_t)lim[0]; e.corner_lim[1] = (int16_t)lim[1];
+                        e.corner_lim[2] = (int16_t)lim[2]; e.corner_lim[3] = (int16_t)lim[3];
+                    }
                     const int u1 = u + w, v1 = v + h;
                     const uint32_t c = words[0] & 0xFFFFFFu, col[3] = {c, c, c};
                     { const double tx[3] = {x0, x1, x0}, ty[3] = {y0, y0, y1};

@@ -40,6 +40,9 @@ typedef struct SmashingSmooth60Edge {
     uint32_t op, col;      // first thin edge primitive
     int16_t x, y, w, h;
     int8_t semi;
+    // The last rectangle drawn over the frame's top-left pixel.
+    uint32_t corner_op, corner_page, corner_clut;
+    int16_t corner_xy[2], corner_wh[2], corner_uv[2], corner_lim[4];
 } SmashingSmooth60Edge;
 
 typedef struct SmashingSmooth60Stats {
