@@ -94,7 +94,8 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out);
 
 // Graphics debug page (F10 > Graphics debug). The mod's options are the
 // startup values; these change them live for this session only. Any thread.
-int  smashing_smooth60_running(void);          // 1 while the feature is active
+int  smashing_smooth60_running(void);          // 1 once the game has drawn 3D objects this session
+int  smashing_smooth60_enabled(void);          // 1 while the feature is turned on
 int  smashing_smooth60_mode(void);             // 0 in-between frames, 1 capture only
 void smashing_smooth60_set_mode(int mode);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first

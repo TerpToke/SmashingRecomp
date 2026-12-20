@@ -234,7 +234,9 @@ void write_record(int count, const std::string &stamp) {
                   stamp.c_str(),
                   smashing_smooth60_mode() == 0 ? "in-between frames" : "capture only",
                   smashing_smooth60_timing() == 0 ? "in-between first" : "game frame first",
-                  smashing_smooth60_running() ? "running" : "not running");
+                  smashing_smooth60_running()   ? "running"
+                  : smashing_smooth60_enabled() ? "on, no 3D scene yet"
+                                                : "off");
     txt += line;
     for (size_t i = 0; i < frames.size(); ++i) {
         const Frame &f = frames[i];

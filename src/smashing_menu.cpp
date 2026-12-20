@@ -96,7 +96,7 @@ int row_enabled(void *, const RecompRuntimeUiItem *item) {
     // No application ID built in: the row shows, greyed out.
     if (item == &kRows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
     if (item == &kRows[ROW_S60_MODE] || item == &kRows[ROW_S60_TIMING])
-        return smashing_smooth60_running();
+        return smashing_smooth60_enabled();
     return 1;
 }
 
