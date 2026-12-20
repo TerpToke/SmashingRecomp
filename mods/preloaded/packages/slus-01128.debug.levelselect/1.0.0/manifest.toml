@@ -4,6 +4,9 @@ version = "1.0.0"
 name = "Level select (debug)"
 resolver = "declarative"
 save_compatibility = "shared"
+# Local builds only: release packaging drops developer-channel packages.
+# Package level: a per-feature channel needs format_version 6.
+channel = "developer"
 
 [[target]]
 game_id = "SLUS-01128"
@@ -13,8 +16,6 @@ id = "level_select"
 name = "Level select"
 description = "Debug tool. Adds a Level select page to the in-game menu (F10) that sends the game to any of its 46 levels through the game's own level change. Progress and saves are not touched."
 group = "Debug"
-# Local builds only: release packaging drops developer-channel features.
-channel = "developer"
 default_enabled = true
 
 [[plugin]]
