@@ -19,7 +19,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_settings.cpp  Smashing's own settings (smashing.ini next to the exe)
 #   smashing_presence.cpp  Discord Rich Presence over Discord's local pipe
 #   smashing_gpu.cpp       asks hybrid-graphics PCs for the dedicated GPU
-#   smashing_smooth60.cpp  Smooth 60 (experimental mod): scene capture for in-between frames
+#   smashing_smooth60.cpp  60 FPS (experimental mod): scene capture for in-between frames
 hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.

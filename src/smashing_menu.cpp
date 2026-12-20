@@ -9,7 +9,7 @@
 //    wants the full menu.
 // 2. Add a "Smashing" page with our own rows (recomp-ui title rows,
 //    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status;
-//    and a "Graphics debug" page: Smooth 60 panel, picture and timing
+//    and a "Graphics debug" page: 60 FPS panel, picture and timing
 //    switches, and the frame recorder (smashing_gfxdebug.cpp).
 //    The overlay draws through the title HUD hooks in the same recomp-ui
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without that change the page
@@ -51,30 +51,30 @@ const RecompRuntimeUiItem kRows[] = {
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    // Graphics debug: Smooth 60 development switches and the frame recorder.
-    {"title.gfx_panel", "Graphics debug", "Smooth 60 panel",
-     "Every Smooth 60 readout in its own window on the left, apart from the "
+    // Graphics debug: 60 FPS development switches and the frame recorder.
+    {"title.gfx_panel", "Graphics debug", "60 FPS panel",
+     "Every 60 FPS readout in its own window on the left, apart from the "
      "performance overlay.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.gfx_s60_mode", "Graphics debug", "Smooth 60 picture",
-     "In-between frames shows Smooth 60's pictures; Capture only keeps the "
+    {"title.gfx_s60_mode", "Graphics debug", "60 FPS picture",
+     "In-between frames shows the 60 FPS pictures; Capture only keeps the "
      "game's own picture and only counts. This session only; the mod's Mode "
-     "option is the starting value. Needs Smooth 60 on in the launcher's Mods.",
+     "option is the starting value. Needs 60 FPS on in the launcher's Mods.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60ModeChoices, 2, nullptr},
-    {"title.gfx_s60_timing", "Graphics debug", "Smooth 60 timing",
+    {"title.gfx_s60_timing", "Graphics debug", "60 FPS timing",
      "In-between first: the in-between replaces the game's present and the "
      "game's frame shows one vblank later. Game frame first: the game's frame "
      "shows at once and the in-between on the repeated vblank. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60TimingChoices, 2, nullptr},
-    {"title.gfx_s60_point", "Graphics debug", "Smooth 60 in-between at",
-     "Halfway is normal Smooth 60. Older or Newer frame draws that end of the "
+    {"title.gfx_s60_point", "Graphics debug", "60 FPS in-between at",
+     "Halfway is normal 60 FPS. Older or Newer frame draws that end of the "
      "pair instead of the halfway point, so a frame record shows exactly which "
      "game frame each in-between belongs next to. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kS60PointChoices, 3, nullptr},
     {"title.gfx_record", "Graphics debug", "Record 12 frames",
      "Close the menu after pressing this: the next 12 pictures you see are "
-     "saved, in the order shown, as smooth60-record-<time>.png and .txt beside "
-     "the exe. The Smooth 60 panel shows when it is done. In game, F4 records "
+     "saved, in the order shown, as 60fps-record-<time>.png and .txt beside "
+     "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
      "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
 };

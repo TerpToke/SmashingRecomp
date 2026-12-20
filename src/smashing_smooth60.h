@@ -1,4 +1,4 @@
-// smashing_smooth60.h -- Smooth 60 (experimental), see smashing_smooth60.cpp.
+// smashing_smooth60.h -- 60 FPS (experimental), see smashing_smooth60.cpp.
 #pragma once
 #include <stdint.h>
 
@@ -88,7 +88,7 @@ typedef struct SmashingSmooth60Stats {
     uint32_t before;       // timing: 1 in-between replaces the native present, 0 on the repeat
 } SmashingSmooth60Stats;
 
-// Returns 1 and fills out when the Smooth 60 mod is active and has captured
+// Returns 1 and fills out when the 60 FPS mod is active and has captured
 // at least one frame; 0 otherwise.
 int smashing_smooth60_stats(SmashingSmooth60Stats *out);
 
