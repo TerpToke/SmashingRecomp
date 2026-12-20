@@ -75,6 +75,11 @@ typedef struct SmashingSmooth60Stats {
     uint32_t jobs_built, jobs_refused, cuts, ring_full, snapshot_refused;
     uint32_t rendered, render_failed, shown, not_ready, region_miss;
     uint32_t last_display, last_region;  // (y << 16) | x, for region misses
+    // What each native image turned out to be at its present: the older
+    // frame of the newest pair, or that pair's newer frame (its in-between
+    // is then drawn at the repeated vblank: late_render; pair_missing when
+    // that pair did not exist yet).
+    uint32_t after_older, after_newer, late_render, pair_missing;
 } SmashingSmooth60Stats;
 
 // Returns 1 and fills out when the Smooth 60 mod is active and has captured

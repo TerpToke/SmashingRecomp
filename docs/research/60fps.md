@@ -228,3 +228,18 @@ in both frames keep the GTE-grid arithmetic. Materials take the native
 filter rule. The overlay's `native:` and `corners` lines show which case a
 run is in, and `edge:` lines report the frame's clip, offsets, fill and any
 thin primitive along the edge (for the red border on the map).
+
+### Which pair goes after which image (20 December 2026)
+
+After the corner/filter fix Cam saw still things perfect and moving things
+(Eliza, the map pins) jittering: the signature of an in-between from the
+wrong pair, half a frame behind. Every overlay screenshot so far showed the
+newest job's buffer differing from the buffer just presented, which the
+"flip(n) shows n-1" model cannot produce. The provider used to take the
+newest job whose older frame lives in the displayed buffer; with double
+buffering the pair one step older matches that buffer too, and the old rule
+accepted it. It now decides from what the image is: if the newest pair's
+older frame lives in the displayed buffer, that pair goes next; if its newer
+frame does, the image is frame n and pair (n, n+1) is drawn at the repeated
+vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
+`image = older / newer` counts say which case the game is in.
