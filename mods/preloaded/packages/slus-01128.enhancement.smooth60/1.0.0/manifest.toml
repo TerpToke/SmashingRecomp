@@ -1,0 +1,35 @@
+format_version = 5
+id = "slus-01128.enhancement.smooth60"
+version = "1.0.0"
+name = "60 FPS (experimental)"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "smooth60"
+name = "60 FPS (experimental)"
+description = "Shows an in-between picture on the second vblank of every frame, so 3D characters move at 60 FPS while the game itself still runs at 30. Development build: F10 > Graphics debug has its readouts, a timing switch and a frame recorder."
+group = "Visual"
+default_enabled = false
+
+[[option]]
+feature = "smooth60"
+id = "mode"
+label = "Mode"
+type = "choice"
+default = "smooth"
+
+[[option.choice]]
+value = "smooth"
+label = "In-between frames (60 FPS)"
+
+[[option.choice]]
+value = "capture"
+label = "Capture only (counts, picture unchanged)"
+
+[[plugin]]
+feature = "smooth60"
+id = "slus-01128.enhancement.smooth60"

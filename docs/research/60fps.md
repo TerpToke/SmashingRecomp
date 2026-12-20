@@ -1,6 +1,6 @@
 # 60 FPS: research note
 
-Status: static analysis complete; no runtime test yet.
+Status: static analysis complete, including the draw path (20 December 2026); no runtime test yet.
 Source: `SLUS_011.28` from the USA disc (text loads at `0x80010000`, gp = `0x80095870`).
 Date: 14 December 2026.
 
@@ -103,3 +103,215 @@ somewhere and should be revisited before building anything on it.
    transforms with stable per-object matrices, which interpolation needs, or
    build screen-space primitives directly, which interpolation cannot use.
 3. Decide go or no-go from step 2 before writing any provider code.
+
+## Draw path findings (20 December 2026)
+
+Step 2 above, done from the retail executable. Verdict: **go** for a title
+scene provider. This game is close to the best case for geometry
+interpolation.
+
+- **Fixed lens for the whole game.** `SetGeomScreen(0x1b8)` and
+  `SetGeomOffset(256, 120)` are called once, at `0x8001347c`/`0x80013488`
+  during init, and nowhere else. Focal length and centre never change, so the
+  provider's camera projection is a constant.
+- **Painted backdrops, fixed camera.** Rooms and mini-games are painted
+  512x240 backdrops (see widescreen.md: two textured rectangles) with 3D
+  characters on top. Where the camera does not move, the backdrop is the same
+  in both frames of a pair and needs no interpolation. Only the 3D layer moves.
+- **Characters are skeletal hierarchies with explicit per-node matrices.**
+  `0x800196ac` is a recursive node renderer (it calls itself at
+  `0x800199f4`). Each node carries its local transform at `+0x1c`, which
+  `0x8001a720` composes with the parent matrix; `+0x44` points at the node's
+  mesh and `+0x08` is a node type. The root call `0x8001961c` starts from an
+  identity matrix, so node matrices are already in camera space. Identity for
+  interpolation is explicit: object slot plus node index. Nothing has to be
+  inferred from the screen.
+- **Objects have draw callbacks.** Object init near `0x8001e4b4` stores a
+  draw function pointer at object `+0x38` (`0x8001e2e4`, which reaches the
+  node renderer), a table entry from `0x80062288` at `+0x3c`, and scale
+  `0x800` at `+0x4c`. Walking the active object list and their node trees
+  gives the provider its object set.
+- **The 3D engine is small.** The main executable has four RTPT sites
+  (`0x800113d4`, `0x800116e4` in one renderer family and `0x80019e8c`,
+  `0x8001a45c` in the node renderer) and uses PsyQ `CompMatrix` /
+  `SetRotMatrix` / `SetTransMatrix` (`0x8003c190`, `0x8003c2f0`,
+  `0x8003c320`). There are few paths to cover.
+
+## Open questions before code
+
+1. The provider redraws the whole in-between frame from triangles. The
+   painted backdrop, the HUD and any 2D sprites (the arrow markers in the
+   maze, the beetle) have to be supplied too, as static quads in draw order.
+   How the framework expects a 2D layer to be fed has to be settled first.
+2. Mesh format: the node mesh at `+0x44` (vertex list, primitive list,
+   texture page and CLUT per primitive) still needs decoding.
+3. Whether any level pans or scrolls its backdrop. If one does, that level
+   gets a camera cut or the native frame until scroll is modelled.
+4. What the `0x80011208` / `0x80011510` renderer family draws (the other two
+   RTPT sites).
+
+## Recommended plan
+
+1. Optional: run the dev-only `VSync(1)` experiment above to confirm the
+   fixed-step finding on screen. Never ship it.
+2. Build a provider prototype for one fixed-camera scene (the Game Select
+   room): capture node matrices and meshes at the node renderer, feed the
+   backdrop and HUD as static layers, and present the 60 FPS midpoint.
+3. Measure input-to-visible delay against native (upstream's budget is at
+   most 16.67 ms added) and check every level for scenes that need a cut.
+4. Ship as an opt-in setting, off by default, in this repository's `src/`.
+   No upstream change is expected unless the 2D-layer question needs one.
+
+## In-between renderer (20 December 2026)
+
+Built in `src/smashing_smooth60.cpp`, mod `slus-01128.enhancement.smooth60`,
+feature `smooth60` (off by default; option `mode` = `smooth` or `capture`).
+Not yet run on hardware when this was written.
+
+- **Pairing.** `flip(n)` is entered with OT n complete, before its `VSync(2)`;
+  it then shows frame n-1. So at `flip(n)` the mod builds midpoint(n-1, n).
+  Nodes pair by explicit identity: object address, mesh (primitive array),
+  occurrence of that mesh within the object, and vertex count.
+- **Pose.** Each node matrix is split into rotation x per-axis scale (a
+  negative determinant keeps its sign on one axis); rotation is slerped,
+  scale, translation and local (morphed) vertices are blended linearly. A
+  matrix with shear falls back to a linear blend.
+- **Projection.** Same arithmetic as the GTE: rounded 16.16 `H/SZ`, truncated
+  SX/SY, H = 440, offset (256, 120). Every tagged corner is first re-projected
+  with frame n's own pose and must match the packet within one pixel. The
+  stored form (SX or 512-SX) is learned from the first unambiguous packet and
+  then enforced; any mismatch rejects the frame.
+- **Replay.** OT n is replayed in order: tagged 3D triangles at midpoint
+  positions, everything else (polygons, sprites, full-screen fills, E1/E2/E6
+  state) as it is in frame n. Lines, flipped rectangles, partial fills and
+  VRAM transfers in the OT reject the frame for now.
+- **Presentation.** A VRAM snapshot is requested at `flip(n)`
+  (`psx_presentation_gpu_snapshot_async`, render-thread ordered). The provider
+  draws the midpoint at the native present of frame n-1 (matched by the
+  drawing offset that frame used) and selects it on the repeated present that
+  follows, if the GPU has finished it. Otherwise the ordinary frame shows.
+- **Cuts.** Fewer than half of the nodes paired, or the camera matrix at
+  `0x800c9510` turning more than 30 degrees or moving more than 2048 units in
+  one step, keeps the ordinary frame. These are guard values, not measured.
+- **Cost readout.** The Full performance overlay shows host time in the
+  capture hooks and in the flip work, per frame and as average/max.
+
+Open: the initial E1 texture page for sprites drawn before any E1 packet comes
+from the GPU state at flip (the overlay counts such sprites as `e1?`);
+untagged polygons (shadows, effects) stay at frame n's position.
+
+### Matching the native renderer (20 December 2026)
+
+Residual jitter on things that barely move (the postcards, the map's stars,
+Eliza idling) means the in-between disagreed with the native frames around
+it, not that the motion was wrong. Two ways the native renderer departs from
+the packet's whole pixels, both invisible to the first in-between version:
+
+- PGXP geometry correction. With it on, gpu.c looks every vertex word up
+  (`pgxp_get_precise_vertex`). In the release build there is no dataflow
+  tier, only the position cache, which is keyed by the packet's integer
+  screen position and keeps the first fraction ever recorded there for the
+  whole session. This game stores 512-SX / 240-SY, so the cache entry a
+  packet finds belongs to whatever vertex once projected to the mirrored
+  point: a stable but unrelated fraction. Sub-pixel in-betweens computed from
+  the real projection (32a6680) disagreed with that more, which is why they
+  looked worse.
+- The texture filter. Native draws filter textured primitives by the
+  renderer's mode (stable only for corners drawn sub-pixel); the replay was
+  always nearest.
+
+The in-between now asks the same lookup for frame n's corners at flip(n),
+stores each corner's offset from our exact projection, and blends the two
+frames' offsets when either frame drew it off the grid (static corners then
+land exactly where both native frames put them). Corners drawn on the grid
+in both frames keep the GTE-grid arithmetic. Materials take the native
+filter rule. The overlay's `native:` and `corners` lines show which case a
+run is in, and `edge:` lines report the frame's clip, offsets, fill and any
+thin primitive along the edge (for the red border on the map).
+
+### Which pair goes after which image (20 December 2026)
+
+After the corner/filter fix Cam saw still things perfect and moving things
+(Eliza, the map pins) jittering: the signature of an in-between from the
+wrong pair, half a frame behind. Every overlay screenshot so far showed the
+newest job's buffer differing from the buffer just presented, which the
+"flip(n) shows n-1" model cannot produce. The provider used to take the
+newest job whose older frame lives in the displayed buffer; with double
+buffering the pair one step older matches that buffer too, and the old rule
+accepted it. It now decides from what the image is: if the newest pair's
+older frame lives in the displayed buffer, that pair goes next; if its newer
+frame does, the image is frame n and pair (n, n+1) is drawn at the repeated
+vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
+`image = older / newer` counts say which case the game is in.
+
+## Graphics debug page and frame recorder (20 December 2026)
+
+The timing argument went back and forth on inference twice, so the next step
+records what is actually shown. F10 > Graphics debug holds the 60 FPS
+switches (picture, timing; session only), a "60 FPS panel" that moves all
+readouts out of the performance overlay, and "Record 12 frames". The recorder
+uses the runtime's display-sequence capture, which now grabs every composed
+present on the GL owner's thread (it used to need the render thread) and labels
+it game (0), provider in-between (1) or display-rate in-between (2): psxrecomp
+claude/project-thread-vawq8v. It writes a contact sheet and a .txt with the
+time between images and each image's mean difference to the one and two before
+it; an in-between from the wrong pair shows as a d1 larger than half the
+neighbouring game frames' d2.
+
+Title menu and memory card at 30 FPS with "in-between first": nothing there is
+smoothed (no paired 3D), so the native present goes out as is and the repeated
+vblank, identical, is skipped by the runtime (present_vram_impl skip path).
+"Game frame first" returned an in-between on the repeat, which counted as a
+present. The counter changed, not the picture.
+
+### Idle edge shimmer: the in-between was not the GTE (20 December 2026)
+
+Cam's first 12-frame record (Game Select, Eliza standing still) showed clean
+pacing, but every in-between differed from the native frames along some of
+Eliza's edges (glasses, braid tips, backpack, an arm). Two causes, both in the
+grid path that places most corners ("grid 1003" of 1038):
+
+- The blended pose was not either endpoint even when both were equal. The
+  game's 4.12 matrices are only nearly orthonormal, and the quaternion round
+  trip (non-unit quaternion, rebuilt matrix) moved entries by up to half a
+  4.12 unit.
+- The "same arithmetic as the GTE" projected unquantized doubles, with no
+  MAC >> 12 truncation and a rounded divide instead of the UNR reciprocal.
+
+A desk test over random game-like matrices and vertices put 13% of corners a
+pixel off native with identical frames. Now the blend turns each endpoint's
+own matrix (exact at alpha 0, 1 and for an unmoved node), and grid corners
+run bit-exact RTPS on the blended pose quantized to the registers the game
+loads (4.12 rotation, integer translation, int16 vertex), with the same UNR
+divide as psxrecomp's gte.cpp. The desk test: 0 of 60,000 corners off for
+identical frames and at both endpoints. The panel's `corners` line adds
+`off N`: frame-n corners whose packet is not our bit-exact RTPS (should be 0;
+anything else means the game projected those corners some other way).
+
+### Walking record: which pair goes with which image (20 December 2026)
+
+Cam's first walking record (Game Select, timing in-between first) after the
+bit-exact fix: in-between 2 is pixel-identical to game images 5 and 7 (which
+are identical to each other: the game held a frame). An in-between of two
+different frames can't equal a game frame, so in-between 2 was the pair
+(image 5, image 7): about two game frames ahead of the images around it. The
+rest of the sheet is consistent with that (each in-between is nearest the
+game images three to five slots later), but a walk cycle can repeat poses, so
+this is strong evidence, not proof. To settle it, Graphics debug > "60 FPS
+in-between at" draws the older or newer end of the pair instead of halfway.
+Endpoints are bit-exact now, so with "Newer frame" each in-between must equal
+a game image exactly, and its slot offset is the lag. Correct timing means
+in-between s equals game image s+1.
+
+Settled by the "Newer frame" record (Cam, 07:22 UTC): in-betweens 0, 2, 4, 6
+equal game images 5 (=3, a held frame), 7, 9, 11 pixel for pixel, every time
+five slots later. The image at a native present is the frame captured two
+flips before the newest pair. The provider now shows pair (newest - 2), and
+job seqs count flips (a flip without a pair leaves a gap) so the distance is
+in frames. Constant `kImageLag` in smashing_smooth60.cpp. Expected record
+with "Newer frame" after this: in-between s equals game image s+1.
+
+Proof (Cam, F4 hotkey, straight walk, "Newer frame", 07:38 UTC): every
+in-between equals the game image right after it (0 pixels over 4 levels,
+max 2 of 255, all six pairs). The ordering is right, and Cam reports
+Halfway walking feels good.

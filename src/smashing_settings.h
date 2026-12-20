@@ -24,3 +24,8 @@ const char *smashing_discord_app_id(void);  // "" when presence is unavailable
 enum { SMASHING_OVERLAY_OFF = 0, SMASHING_OVERLAY_COMPACT = 1, SMASHING_OVERLAY_FULL = 2 };
 int  smashing_overlay_mode(void);
 void smashing_set_overlay_mode(int mode);   // saves smashing.ini
+
+// 60 FPS debug panel (F10 > Graphics debug): its own window with every
+// 60 FPS readout, apart from the performance overlay. Default off.
+int  smashing_debug_panel(void);
+void smashing_set_debug_panel(int on);      // saves smashing.ini
