@@ -1477,11 +1477,8 @@ void read_mode() {
     if (psx_mod_option_value(kPackageId, kFeatureId, "mode", value, sizeof value))
         smooth = std::strcmp(value, "capture") != 0;
     g_smooth.store(smooth, std::memory_order_relaxed);
-    char timing[32] = {0};
-    int before = 1;
-    if (psx_mod_option_value(kPackageId, kFeatureId, "timing", timing, sizeof timing))
-        before = std::strcmp(timing, "after") != 0;
-    g_before.store(before, std::memory_order_relaxed);
+    // Timing has no mod option: it is a session switch on the Graphics debug
+    // page (F10), starting at "in-between first".
 }
 
 void on_activate() {
@@ -1514,10 +1511,6 @@ int on_option_changed(const char *option_id, const char *value) {
     if (!option_id || !value) return 0;
     if (std::strcmp(option_id, "mode") == 0) {
         g_smooth.store(std::strcmp(value, "capture") != 0, std::memory_order_relaxed);
-        return 1;
-    }
-    if (std::strcmp(option_id, "timing") == 0) {
-        g_before.store(std::strcmp(value, "after") != 0, std::memory_order_relaxed);
         return 1;
     }
     return 0;
@@ -1561,4 +1554,14 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
     out->last_region = (uint32_t)g_last_region.load(std::memory_order_relaxed);
     out->stored_form = (uint32_t)g_form;
     return g_stats.frames != 0;
+}
+
+int smashing_smooth60_running(void) { return g_active.load(std::memory_order_relaxed); }
+int smashing_smooth60_mode(void) { return g_smooth.load(std::memory_order_relaxed) ? 0 : 1; }
+void smashing_smooth60_set_mode(int mode) {
+    g_smooth.store(mode == 0, std::memory_order_relaxed);
+}
+int smashing_smooth60_timing(void) { return g_before.load(std::memory_order_relaxed) ? 0 : 1; }
+void smashing_smooth60_set_timing(int timing) {
+    g_before.store(timing == 0, std::memory_order_relaxed);
 }
