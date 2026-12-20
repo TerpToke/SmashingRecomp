@@ -12,6 +12,7 @@
 // (#E8C810) and outline olive, water teal for on-budget, ember for over.
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
+#include "smashing_smooth60.h"
 
 #if defined(__has_include)
 #if __has_include("imgui.h") && __has_include("execution_counts.h") && \
@@ -485,6 +486,26 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
                       g.present_ms_per_s, g.disc_ms_per_s, g.other_ms_per_s);
         const double busiest = std::max(g.present_ms_per_s, std::max(g.disc_ms_per_s, g.other_ms_per_s));
         text(sm, busiest > 250.0 ? kEmber : kText, buf);
+    }
+    SmashingSmooth60Stats sm60;
+    if (smashing_smooth60_stats(&sm60)) {
+        // Smooth 60 capture stage: every 3D triangle must be tagged (untagged
+        // polys are either 2D layers or a draw path not yet covered).
+        ImGui::Dummy(ImVec2(0, 4 * g_scale));
+        label(sm, "SMOOTH 60 CAPTURE");
+        std::snprintf(buf, sizeof buf, "obj %u  nodes %u  verts %u (welded %u)",
+                      sm60.objects, sm60.nodes, sm60.verts, sm60.welded);
+        text(sm, kText, buf);
+        std::snprintf(buf, sizeof buf, "tagged %u  in OT %u  polys %u/%u untagged",
+                      sm60.tags, sm60.tags_in_ot, sm60.ot_poly_untagged,
+                      sm60.ot_poly_tagged + sm60.ot_poly_untagged);
+        text(sm, sm60.tags_in_ot == sm60.tags ? kText : kEmber, buf);
+        std::snprintf(buf, sizeof buf, "sprites %u  lines %u  env %u  other %u",
+                      sm60.ot_sprites, sm60.ot_lines, sm60.ot_env, sm60.ot_other);
+        text(sm, kMuted, buf);
+        std::snprintf(buf, sizeof buf, "errors: walk %u  prim %u",
+                      sm60.ot_walk_errors, sm60.prim_errors);
+        text(sm, (sm60.ot_walk_errors || sm60.prim_errors) ? kEmber : kMuted, buf);
     }
     end_panel();
 }

@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.enhancement.smooth60"
+version = "1.0.0"
+name = "Smooth 60 (experimental)"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "capture"
+name = "Smooth 60 capture (development)"
+description = "Development stage of the 60 FPS mode. Reads how each frame is drawn and shows the counts on the performance overlay. Does not change the picture or the game."
+group = "Visual"
+default_enabled = false
+
+[[plugin]]
+feature = "capture"
+id = "slus-01128.enhancement.smooth60"
