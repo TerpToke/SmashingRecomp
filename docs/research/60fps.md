@@ -302,3 +302,11 @@ in-between at" draws the older or newer end of the pair instead of halfway.
 Endpoints are bit-exact now, so with "Newer frame" each in-between must equal
 a game image exactly, and its slot offset is the lag. Correct timing means
 in-between s equals game image s+1.
+
+Settled by the "Newer frame" record (Cam, 07:22 UTC): in-betweens 0, 2, 4, 6
+equal game images 5 (=3, a held frame), 7, 9, 11 pixel for pixel, every time
+five slots later. The image at a native present is the frame captured two
+flips before the newest pair. The provider now shows pair (newest - 2), and
+job seqs count flips (a flip without a pair leaves a gap) so the distance is
+in frames. Constant `kImageLag` in smashing_smooth60.cpp. Expected record
+with "Newer frame" after this: in-between s equals game image s+1.
