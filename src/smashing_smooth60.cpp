@@ -181,6 +181,7 @@ std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
 std::atomic<int> g_active{0};
 std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
+std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 
 // Counters touched by the GL owner (provider / snapshot callback).
@@ -530,6 +531,36 @@ int provide(void *, int display_x, int display_y, int width, int height,
         if (!repeated) g_pres.target_seq = 0;
         g_interlaced.fetch_add(1, std::memory_order_relaxed);
         return 0;
+    }
+    if (g_before.load(std::memory_order_relaxed)) {
+        // Timing "before": the native image after flip(n) is frame n (Cam's
+        // runs, 20 Dec: idle improved and walking jittered when pair n was
+        // shown after it, i.e. half a frame behind). Pair (n-1, n) can only
+        // sit in order BEFORE frame n, so it replaces the native present and
+        // frame n is seen on the repeated vblank: one vblank of latency,
+        // every image in order.
+        if (repeated) return 0;
+        ++g_pres.native_id;
+        g_pres.target_seq = 0;
+        g_last_display.store((display_y << 16) | (display_x & 0xFFFF), std::memory_order_relaxed);
+        Job *newest = nullptr;
+        for (Job &j : g_jobs)
+            if (j.state.load(std::memory_order_acquire) == JOB_READY && (!newest || j.seq > newest->seq))
+                newest = &j;
+        if (!newest) return 0;
+        g_last_region.store((newest->region_y << 16) | (newest->region_x & 0xFFFF), std::memory_order_relaxed);
+        for (Job &j : g_jobs)
+            if (j.state.load(std::memory_order_acquire) == JOB_READY && j.seq < newest->seq) release_job(j);
+        // The newest pair's newer frame must be the one this present shows.
+        if (newest->prev_x != display_x || newest->prev_y != display_y) {
+            g_region_miss.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        g_after_older.fetch_add(1, std::memory_order_relaxed);
+        if (newest->seq == g_pres.rendered_seq || !render_job(*newest, display_x, display_y)) return 0;
+        crop[0] = 0; crop[1] = 0; crop[2] = width; crop[3] = height;
+        g_shown.fetch_add(1, std::memory_order_relaxed);
+        return 1;
     }
     if (!repeated) {
         ++g_pres.native_id;
@@ -1446,6 +1477,11 @@ void read_mode() {
     if (psx_mod_option_value(kPackageId, kFeatureId, "mode", value, sizeof value))
         smooth = std::strcmp(value, "capture") != 0;
     g_smooth.store(smooth, std::memory_order_relaxed);
+    char timing[32] = {0};
+    int before = 1;
+    if (psx_mod_option_value(kPackageId, kFeatureId, "timing", timing, sizeof timing))
+        before = std::strcmp(timing, "after") != 0;
+    g_before.store(before, std::memory_order_relaxed);
 }
 
 void on_activate() {
@@ -1475,9 +1511,16 @@ void on_savestate() {
 }
 
 int on_option_changed(const char *option_id, const char *value) {
-    if (!option_id || std::strcmp(option_id, "mode") != 0 || !value) return 0;
-    g_smooth.store(std::strcmp(value, "capture") != 0, std::memory_order_relaxed);
-    return 1;
+    if (!option_id || !value) return 0;
+    if (std::strcmp(option_id, "mode") == 0) {
+        g_smooth.store(std::strcmp(value, "capture") != 0, std::memory_order_relaxed);
+        return 1;
+    }
+    if (std::strcmp(option_id, "timing") == 0) {
+        g_before.store(std::strcmp(value, "after") != 0, std::memory_order_relaxed);
+        return 1;
+    }
+    return 0;
 }
 
 PSX_MOD_CONSTRUCTOR(smashing_smooth60_register) {
@@ -1512,6 +1555,7 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
     out->late_render = g_late_render.load(std::memory_order_relaxed);
     out->pair_missing = g_pair_missing.load(std::memory_order_relaxed);
     out->interlaced = g_interlaced.load(std::memory_order_relaxed);
+    out->before = (uint32_t)g_before.load(std::memory_order_relaxed);
     out->snapshot_refused = g_snapshot_refused.load(std::memory_order_relaxed);
     out->last_display = (uint32_t)g_last_display.load(std::memory_order_relaxed);
     out->last_region = (uint32_t)g_last_region.load(std::memory_order_relaxed);

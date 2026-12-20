@@ -30,6 +30,21 @@ label = "In-between frames (60 FPS)"
 value = "capture"
 label = "Capture only (counts, picture unchanged)"
 
+[[option]]
+feature = "smooth60"
+id = "timing"
+label = "Timing"
+type = "choice"
+default = "before"
+
+[[option.choice]]
+value = "before"
+label = "In-between first, game frame one vblank later"
+
+[[option.choice]]
+value = "after"
+label = "Game frame first, in-between on the repeat"
+
 [[plugin]]
 feature = "smooth60"
 id = "slus-01128.enhancement.smooth60"
