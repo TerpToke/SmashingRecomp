@@ -212,8 +212,8 @@ Not yet run on hardware when this was written.
   then enforced; any mismatch rejects the frame.
 - **Replay.** OT n is replayed in order: tagged 3D triangles at midpoint
   positions, everything else (polygons, sprites, full-screen fills, E1/E2/E6
-  state) as it is in frame n. Lines, flipped rectangles, partial fills and
-  VRAM transfers in the OT reject the frame for now.
+  state) as it is in frame n. Polylines, flipped rectangles, partial fills
+  and most VRAM transfers in the OT reject the frame for now.
 - **Presentation.** A VRAM snapshot is requested at `flip(n)`
   (`psx_presentation_gpu_snapshot_async`, render-thread ordered). The provider
   draws the midpoint at the native present of frame n-1 (matched by the
@@ -477,3 +477,20 @@ Still open:
   By the PS1's own stepping it is right for a sprite drawn 1:1, and about one
   texel off for a stretched 3D triangle that happens to be level. Not changed
   here: 60 FPS leaves the game's own images alone.
+
+## Rain kept a whole level at 30 (21 December 2026)
+
+Cam saw Grin and Capybara It listed at 30 FPS. It is the only level that turns
+on the game's rain (`0x80026ab4` sets it up, `0x80026a80` sets how much,
+`0x80026c80` draws it): 50 drops, each a semi-transparent single line. The
+replay refused any frame with a line in it, so the level never got an
+in-between.
+
+Single lines are now replayed with the native renderer's own shape
+(`line_to_quad`, a quad one PS1 pixel thick). The drops stay at frame n's
+positions, like sprites, so the rain itself still moves at 30. Polylines still
+reject the frame.
+
+Desk test (moving 3D plus 50 lines, 120 frames): in-betweens built 0 of 119
+before, 119 of 119 now, and every line corner is within 0.00002 pixels of the
+renderer's own.
