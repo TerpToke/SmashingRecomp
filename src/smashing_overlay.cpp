@@ -355,6 +355,14 @@ void draw_compact(int width, ImFont *sm, ImFont *bg) {
 
 void label(ImFont *sm, const char *s) { text(sm, kMuted, s); }
 
+// Two tiles share a row: the cursor ends below the right one, so move it
+// below the left one too when that is taller (VIDEO with a GPU name line).
+void below_tiles(float left_bottom) {
+    const ImVec2 c = ImGui::GetCursorScreenPos();
+    const float y = left_bottom + ImGui::GetStyle().ItemSpacing.y;
+    if (y > c.y) ImGui::SetCursorScreenPos(ImVec2(c.x, y));
+}
+
 void draw_full(int width, ImFont *sm, ImFont *bg) {
     begin_panel("##smashing-perf-full", width, 18 * g_scale, 16 * g_scale);
     const float col_w = 140 * g_scale;
@@ -432,6 +440,7 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     std::snprintf(buf, sizeof buf, "interp %.1f%%", g.interp_share * 100.0);
     text(sm, g.interp_share >= 0.01 ? kEmber : kMuted, buf);
     ImGui::EndGroup();
+    float row_bottom = ImGui::GetItemRectMax().y;
 
     ImGui::SetCursorPos(ImVec2(tx + tile_w, ty));
     ImGui::BeginGroup();
@@ -439,6 +448,7 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     text(bg, kGold, g.level ? g.level : "-");
     text(sm, kMuted, g.level ? "GAME.BAF overlay" : "none matched");
     ImGui::EndGroup();
+    below_tiles(row_bottom);
 
     ImGui::Dummy(ImVec2(0, 4 * g_scale));
     const float ty2 = ImGui::GetCursorPosY();
@@ -456,6 +466,7 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         text(sm, kMuted, "-");
     }
     ImGui::EndGroup();
+    row_bottom = ImGui::GetItemRectMax().y;
     ImGui::SetCursorPos(ImVec2(tx + tile_w, ty2));
     ImGui::BeginGroup();
     label(sm, "EMULATION");
@@ -473,6 +484,7 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         text(sm, kMuted, buf);
     }
     ImGui::EndGroup();
+    below_tiles(row_bottom);
     if (g.have_waits) {
         // A wait costs real time the game needed: over ~2% of each second
         // (20 ms/s) shows up as stutter and crackle.
