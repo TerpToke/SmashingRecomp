@@ -13,6 +13,15 @@ All notable changes to Smashing are recorded here. The format follows
   A change takes effect the next time Smashing starts. The performance
   overlay's Full view now names the GPU drawing the game, so you can see
   which one it is.
+- Level select. Open the in-game menu (F10), go to Level select, pick a
+  country, and press any chapter, part or golf hole: the menu closes and the
+  game takes you there, the same way its own maps and doors do. This game
+  doesn't forgive much, so if a level has you stuck, you can now carry on.
+  Your progress and memory card stay as they are. It's on by default and can
+  be turned off under Extras in the launcher's Mods.
+- Two levels the developers left on the disc are in the list too, under
+  Golf test levels: a flat grid with a sky-high camera, and a greybox golf
+  hole with a bunker, a pond and a flag. Both are still playable.
 
 ## [0.3.2] - 2026-12-20
 

@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.extras.levelselect"
+version = "1.0.0"
+name = "Level select"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "level_select"
+name = "Level select"
+description = "Jump to any chapter, part or golf hole from the in-game menu (F10 > Level select), sorted by country. The game loads it the way its own maps and doors do. Your progress and memory card are not changed. Also lists the maps, the Comvee and two golf test levels the developers left on the disc."
+group = "Extras"
+default_enabled = true
+
+[[plugin]]
+feature = "level_select"
+id = "slus-01128.extras.levelselect"
