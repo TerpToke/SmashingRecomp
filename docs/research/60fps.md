@@ -1,8 +1,33 @@
 # 60 FPS: research note
 
-Status: static analysis complete, including the draw path (20 December 2026); no runtime test yet.
+Status: shipped in v0.4.0 as the experimental, opt-in **60 FPS** mod
+(`slus-01128.enhancement.smooth60`, `src/smashing_smooth60.cpp`). The sections
+below are the research log in the order it happened; the summary just below
+says how the finished mode works.
 Source: `SLUS_011.28` from the USA disc (text loads at `0x80010000`, gp = `0x80095870`).
 Date: 14 December 2026.
+
+## How the shipped mode works (v0.4.0)
+
+- Game logic stays at 30. Nothing in the game's own code is changed.
+- Six hooks on the ordering-table link sites (in `0x80017EA8`) tag every 3D
+  packet with its object, mesh, node and triangle. On Game Select: 332 of 332
+  triangles tagged, about 13 µs a frame.
+- At each flip, nodes are paired with the previous frame's by identity
+  (counted per object and mesh across the whole frame, so an object drawn
+  several times pairs correctly; anything ambiguous is not interpolated).
+- Each node matrix is split into rotation and scale; rotations are slerped,
+  quantised back to GTE registers, and corners re-projected bit-exactly
+  (RTPS with the GTE's own truncation and reciprocal divide; lens read live
+  from the GTE, H = 192).
+- 2D packets (backdrops, HUD, sprites) are replayed exactly as the game drew
+  them. The in-between is shown on the vblank the game would have repeated.
+- Safety net: every tagged corner must re-project within a pixel of where the
+  game put it, or the original frame is shown. Camera cuts and unknown draw
+  paths fall back this way.
+- Pairing follows the frame actually on screen (both "two back" and "one
+  back" are tested), so heavy levels where the flip hook lands after the
+  vblank still pair correctly.
 
 ## Short answer
 
