@@ -445,3 +445,35 @@ frames by 0.75 pixel or more:
 |---|---|---|
 | whole-pixel corners | 157 | 0 |
 | anchored corners | 0 | 0 |
+
+### The pulse: texture steps per half
+
+With the corners fixed, Cam still saw one half of a turtle jitter and later the
+other. The renderer adds a one-texel step to a triangle whose texture runs
+backwards along an axis that is exactly level on whole pixels (`gpu_uv.h`,
+written for flipped sprites). Each half of a flat piece is judged separately.
+
+The in-between judged this from its own fractional corners, rounded down. That
+gives shapes neither game frame had, so one half could step alone in a single
+in-between. Now both game frames are judged from their own whole-pixel corners,
+and the in-between takes the blend, as its corners do.
+
+Desk test (a textured quad that slides, bobs, turns and changes depth, three
+speeds, about 357 quads each), counting quads whose halves disagree in the
+in-between although they agree in both game frames:
+
+| | near, slow | middle | far, fast |
+|---|---|---|---|
+| judged from in-between corners | 11 | 3 | 7 |
+| blended from both game frames | 0 | 0 | 0 |
+
+Still open:
+
+- In Cam's 18:07 record the lower half of two turtles sits about 0.2 pixels
+  nearer the next game image in every in-between. The desk test doesn't
+  reproduce that, so this fix may not cover it.
+- The same step happens in the game images: the halves of the test quads often
+  disagree there too. It comes from the PC renderer, not from the game's data.
+  By the PS1's own stepping it is right for a sprite drawn 1:1, and about one
+  texel off for a stretched 3D triangle that happens to be level. Not changed
+  here: 60 FPS leaves the game's own images alone.
