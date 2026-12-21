@@ -79,7 +79,7 @@ specific to this game so other ports can use them.
 | Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
 | `CHANGELOG.md` and release notes | Done | |
 | First public GitHub release | Done | v0.2.0 |
-| QuiverLauncher catalog listing | Next | No public submission form; request through the Quiver Discord. Art ready in `art/quiver/` |
+| QuiverLauncher catalog listing | Done | Listed in [QuiverLauncher](https://github.com/tgeorgiadis/quiver-launcher)'s catalog. Art in `art/quiver/` |
 
 ### v0.3 — The expedition launcher
 
