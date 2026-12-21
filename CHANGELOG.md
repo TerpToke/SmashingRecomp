@@ -6,6 +6,14 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A GPU choice in the game menu (F10 > Smashing > GPU) for PCs with two
+  graphics chips: Auto, Dedicated or Integrated. Auto uses the dedicated GPU,
+  unless you already picked one for Smashing in Windows' graphics settings.
+  A change takes effect the next time Smashing starts. The performance
+  overlay's Full view now names the GPU drawing the game, so you can see
+  which one it is.
+
 ## [0.3.2] - 2026-12-20
 
 ### Changed

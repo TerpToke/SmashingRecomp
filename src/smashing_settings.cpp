@@ -24,6 +24,8 @@ namespace {
 std::atomic<int> g_discord{0};
 std::atomic<int> g_overlay{0};
 std::atomic<int> g_debug_panel{0};
+std::atomic<int> g_gpu{0};
+std::atomic<int> g_gpu_written{-1};
 std::once_flag g_loaded;
 std::mutex g_save_lock;
 
@@ -68,6 +70,10 @@ void load() {
             g_overlay = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (std::sscanf(line, " debug_panel = %d", &v) == 1)
             g_debug_panel = v ? 1 : 0;
+        else if (std::sscanf(line, " gpu = %d", &v) == 1)
+            g_gpu = v < 0 ? 0 : (v > 2 ? 0 : v);
+        else if (std::sscanf(line, " gpu_pref_written = %d", &v) == 1)
+            g_gpu_written = v < -1 ? -1 : (v > 9 ? -1 : v);
     }
     std::fclose(f);
 }
@@ -87,6 +93,10 @@ void save() {
     std::fprintf(f, "overlay = %d\n", g_overlay.load());
     std::fprintf(f, "; 60 FPS debug panel (F10 > Graphics debug): 0 off, 1 on\n");
     std::fprintf(f, "debug_panel = %d\n", g_debug_panel.load());
+    std::fprintf(f, "; GPU: 0 auto (dedicated), 1 dedicated, 2 integrated; next start\n");
+    std::fprintf(f, "gpu = %d\n", g_gpu.load());
+    std::fprintf(f, "; Windows GpuPreference Smashing last wrote for this exe (-1 none)\n");
+    std::fprintf(f, "gpu_pref_written = %d\n", g_gpu_written.load());
     std::fclose(f);
 }
 
@@ -122,6 +132,28 @@ int smashing_debug_panel(void) {
 void smashing_set_debug_panel(int on) {
     ensure_loaded();
     g_debug_panel = on ? 1 : 0;
+    save();
+}
+
+int smashing_gpu_choice(void) {
+    ensure_loaded();
+    return g_gpu.load();
+}
+
+void smashing_set_gpu_choice(int choice) {
+    ensure_loaded();
+    g_gpu = choice < 0 || choice > 2 ? 0 : choice;
+    save();
+}
+
+int smashing_gpu_pref_written(void) {
+    ensure_loaded();
+    return g_gpu_written.load();
+}
+
+void smashing_set_gpu_pref_written(int pref) {
+    ensure_loaded();
+    g_gpu_written = pref;
     save();
 }
 
