@@ -467,16 +467,20 @@ in-between although they agree in both game frames:
 | judged from in-between corners | 11 | 3 | 7 |
 | blended from both game frames | 0 | 0 | 0 |
 
-Still open:
+What is left:
 
-- In Cam's 18:07 record the lower half of two turtles sits about 0.2 pixels
-  nearer the next game image in every in-between. The desk test doesn't
-  reproduce that, so this fix may not cover it.
 - The same step happens in the game images: the halves of the test quads often
   disagree there too. It comes from the PC renderer, not from the game's data.
   By the PS1's own stepping it is right for a sprite drawn 1:1, and about one
-  texel off for a stretched 3D triangle that happens to be level. Not changed
-  here: 60 FPS leaves the game's own images alone.
+  texel off for a stretched 3D triangle that happens to be level.
+- Cam's 18:53 record measured on two shells: every in-between sits halfway
+  between its game images in both halves, within 0.01 pixel. The game images
+  themselves jump. The upper half of the middle turtle goes 0.5, 2.7, 3.3, 2.3,
+  3.3, 5.6 (backwards once) while its lower half moves steadily. That is more
+  than whole-pixel corners explain, and fits the renderer's texel step.
+- An earlier reading, the lower halves leading by 0.2 pixels in the 18:07
+  record, came from crops that included the wake. Disregard it.
+- Not changed here: 60 FPS leaves the game's own images alone.
 
 ## Rain kept a whole level at 30 (21 December 2026)
 
