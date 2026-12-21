@@ -8,12 +8,15 @@ statement of intent, not a schedule; priorities may change.
 ## Where we are
 
 The game is finished in the way that matters most: it is playable from the
-first chapter to the last, from your own disc, at the original speed. Six days after the first playtest build, Smashing has a
-launcher of its own, a map that remembers your expedition, the game's own
-postcards pinned to it, and updates that arrive when you ask for them.
+first chapter to the last, from your own disc, at the original speed. Eight days
+after the first playtest build, Smashing has a launcher of its own, a map that
+remembers your expedition, the game's own postcards pinned to it, updates that
+arrive when you ask for them, a 60 FPS mode that leaves the game's own timing
+alone, and a level select built on the game's own level-change code.
 
-What's left is polish, reach and sharing. Polish: a "What's new" panel,
-per-level checks against the original, nicer cutscenes. Reach: Linux, the
+What's left is polish, reach and sharing. Polish: 60 FPS out of experimental,
+remastered cutscenes, a "What's new" panel, per-level checks against the
+original. Reach: Linux, the
 Steam Deck, more installers. Sharing: packaging the pieces that aren't
 specific to this game so other ports can use them.
 
@@ -123,13 +126,18 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | Item | Status | Notes |
 |---|---|---|
 | 60 FPS mode (experimental, opt-in) | Done | In-between pictures from the game's own 3D, checked against each real frame; the game logic stays at 30. See [docs/research/60fps.md](docs/research/60fps.md) |
-| Level select in the in-game menu | Done | Every chapter, part and golf hole, by country, plus two developer golf test levels found on the disc. On by default; turn it off in the Mods tab |
+| Level select in the in-game menu | Done | Every chapter, part and golf hole, by country, through the game's own level-change routine. On by default; turn it off in the Mods tab. See [docs/research/levels.md](docs/research/levels.md) |
+| All 46 levels in the game's table named | Done | Chapters, country maps, the Comvee, the title menu, and two developer golf test levels (14 GEYX, 15 GEYZ) found on the disc |
+| The game's password system documented | Done | Four symbols A to P are numbers 0 to 15; `PPPP` unlocks every chapter without the finished flag |
 | GPU choice: Auto, Dedicated or Integrated | Done | F10 → Smashing → GPU; the Full overlay names the GPU drawing the game |
 
 ### Next
 
 | Item | Status | Notes |
 |---|---|---|
+| 60 FPS out of experimental | Next | More levels, scrolling scenes and camera cuts, wider testing |
+| Remastered cutscenes (optional, upscaled) | Research | psxrecomp already swaps in HD frames from a pack, matched to the game's own video; needs a pack builder and a player setting. Audio, timing and skips stay the game's |
+| Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |
 
@@ -157,7 +165,7 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | 16:9 widescreen | Shelved | Backgrounds are painted at 512 pixels wide and the 3D scenery stops at the same edges, so there is nothing to show in the extra space. See [docs/research/widescreen.md](docs/research/widescreen.md) |
 | HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
 | Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
-| HD cutscene replacement | Research | |
+| HD cutscene replacement | Research | See "Remastered cutscenes" under Next |
 
 ### Frame rate and performance
 
