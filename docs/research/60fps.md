@@ -15,8 +15,9 @@ Date: 14 December 2026.
   triangles tagged, about 13 µs a frame.
 - At each flip, nodes are paired with the previous frame's by identity: the
   game entity being drawn, its model, then the mesh within it. Anything
-  ambiguous is not interpolated, and neither is a log, floe, turtle or
-  crocodile on the frame the game moves it across the river (see "Melting ice").
+  ambiguous is not interpolated, and neither is a log, floe, turtle, crocodile,
+  the Nile bird or a Raven fish on the frame the game puts it at a new place
+  (see "Melting ice").
 - Each node matrix is split into rotation and scale; rotations are slerped,
   quantised back to GTE registers, and corners re-projected bit-exactly
   (RTPS with the GTE's own truncation and reciprocal divide; lens read live
@@ -371,26 +372,46 @@ next update clears it). Correct pairing alone still draws that one in-between
 mid-river, because it is the same entity in both frames. The Nile's turtles
 and crocodiles run the same code (`0x801f97f4`, `0x801f9820`). While the flag
 is set the walk now keeps frame n's position. The 60 FPS panel counts these as
-`crossed`. The kinds are recognised by their update and release routines,
+`placed`. The kinds are recognised by their update and release routines,
 which the mode table at `0x8006226c` gives to those four kinds only.
 
 The first version of this fix (PR 27) guessed instead: it held anything whose
 corners moved more than 6 pixels and 4 times their recent steps, in every
 level. Those numbers were picked, not measured, and are gone.
 
-What is not covered: other things that a level puts straight at a new place
-while they stay visible (the fish in Raven Lunatics restart at the river's edge
-this way) are blended for one in-between, as in v0.4.0. No signal shared by all
-levels marks those writes; each would need its own rule, if one is ever seen.
+### The bird on the Nile
+
+With the guess gone, Cam saw a very small artifact on the bird over the Nile
+(the game calls it `vulture`). When it has flown past its end marker, its
+update (`0x801f8420`) sets state (+0x5e) 2. The next update takes that state,
+puts the bird at a random x at the start of the flight while it stays visible,
+and sets state 3. The in-between drew it halfway back across the map. v0.4.0
+did the same; the guess in PR 27 happened to hide it.
+
+The fish in Raven Lunatics (`0x801f8630`) start over at the river's edge the
+same way: from states 1, 6, 7 and 8 into state 2, always with a new position
+(the only other ways into state 2, from 4 and 5, leave the fish where it is).
+
+So the rule is no longer only the river flag. A table lists the four update
+routines, each with its own sign: the flag, or the state change. All four also
+start over when Eliza enters another part of the level (level state +3), which
+each one compares for itself. The panel counts all of these as `placed`.
+
+All fifteen level overlays were searched for position writes. The rest are
+moves along a path, snaps to a marker once the thing is already near it,
+things placed while hidden, things placed on another entity, or one-off
+scripted placements (some in Night and Savannah). The last kind isn't covered.
 
 Desk test (five things sharing one model, a mesh and a whole entity blinking,
-the river crossing, an animation that restarts), run through the real hooks:
+crossings, a bird and a fish starting over, a new level part), run through the
+real hooks:
 
-| | toward a neighbour | mid-river |
+| | toward a neighbour | halfway to a new place |
 |---|---|---|
 | v0.4.0 | 29 | 4 |
 | entity pairing only | 0 | 4 |
-| entity pairing and the river flag | 0 | 0 |
+| entity pairing and the river flag | 0 | 2 |
+| entity pairing and the `placed` rules | 0 | 0 |
 
 That the melt animation hides meshes is inferred from the code, not read from
 the model data, which is only on the disc.

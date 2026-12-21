@@ -11,6 +11,8 @@ All notable changes to Smashing are recorded here. The format follows
   melts or freezes again, or when one leaves one side of the river and comes
   back on the other. The in-between pictures mixed up floes that look alike.
   The Nile's turtles and crocodiles cross the same way and get the same fix.
+- 60 FPS: the bird over the Nile and the fish in Raven Lunatics no longer flash
+  halfway across the picture when the game sends them back to their start.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The

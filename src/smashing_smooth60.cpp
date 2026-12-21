@@ -67,6 +67,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -111,18 +112,36 @@ constexpr uint32_t kEntityDrawReturn = 0x8001E39Cu;
 constexpr uint32_t kModelTable = 0x800C8AF8u;
 constexpr uint32_t kEntityModelIndex = 0x2Cu;
 
-// Raven Lunatics' logs and floes, and the turtles and crocodiles on the Nile,
-// leave one side of the river and re-enter at the other. The update routine
-// that puts them there sets entity +0xaf in the same step and clears it on the
-// next one, so while it is set the thing did not travel from where it was and
-// has no halfway position. Entities of those kinds are recognised by their own
-// update (+0x30) and release (+0x3c) routines, which no other kind shares.
+// Some things are put straight at a new place while they stay visible. Such a
+// thing did not travel there, so it has no halfway position. The game says when
+// it happens, and each kind below has its own sign, read from its update code:
+//   flag   set in the update that does it, cleared by the next one (logs, floes,
+//          turtles and crocodiles leaving one side of the river for the other)
+//   states the update that does it always goes from one of `from` to `to`, and
+//          no other update does (the bird starting its next flight, a fish
+//          starting over at the river's edge)
+// They all start over as well when Eliza enters another part of the level
+// (level state +3), which each kind checks for in its own update.
+// A kind is recognised by its update (+0x30) and release (+0x3c) routines,
+// which no other kind shares.
 constexpr uint32_t kEntityUpdate = 0x30u;
 constexpr uint32_t kEntityRelease = 0x3Cu;
+constexpr uint32_t kEntityState = 0x5Eu;
 constexpr uint32_t kEntityCrossed = 0xAFu;
-constexpr struct { uint32_t update, release; } kRiverKinds[] = {
-    {0x801F9540u, 0x801F9E18u},   // RAVEN: log, iceberg
-    {0x801F8B40u, 0x801F99A0u},   // NILE: turtle, croc
+constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
+constexpr uint32_t kLevelPart = 3u;
+struct PlacedKind {
+    uint32_t update, release;
+    uint32_t flag;           // entity offset of the flag, 0: goes by state
+    uint32_t from;           // bit n: state n
+    uint32_t to;
+};
+constexpr PlacedKind kPlacedKinds[] = {
+    {0x801F9540u, 0x801F9E18u, kEntityCrossed, 0, 0},              // RAVEN: log, iceberg
+    {0x801F8B40u, 0x801F99A0u, kEntityCrossed, 0, 0},              // NILE: turtle, croc
+    {0x801F8420u, 0x801F8854u, 0, 1u << 0 | 1u << 2, 3},           // NILE: vulture
+    {0x801F8630u, 0x801F93FCu, 0,                                  // RAVEN: fish, fishrescue
+     1u << 1 | 1u << 6 | 1u << 7 | 1u << 8, 2},
 };
 
 enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
@@ -143,7 +162,10 @@ struct Walk {
     uint32_t object;         // the model
     uint32_t entity;         // the game entity it was drawn for (0: not known)
     uint32_t ordinal;        // earlier walks this frame with the same object and entity
-    bool crossed;            // just put on the other side of the river (kEntityCrossed)
+    int32_t kind;            // index into kPlacedKinds (-1: none of them)
+    uint32_t state;          // of those kinds: entity state after this frame's update,
+    uint32_t part;           //   level part it ran in,
+    bool flagged;            //   and whether its flag was set
 };
 
 struct Node {
@@ -250,18 +272,39 @@ uint32_t drawn_entity(const CPUState *cpu, uint32_t model) {
     return e;
 }
 
-bool entity_crossed(uint32_t e) {
-    for (const auto &k : kRiverKinds)
-        if (rd32(e + kEntityUpdate) == k.update && rd32(e + kEntityRelease) == k.release)
-            return ((rd32(e + (kEntityCrossed & ~3u)) >> ((kEntityCrossed & 3u) * 8)) & 0xFFu) != 0;
-    return false;
+uint32_t rd8(uint32_t a) { return (rd32(a & ~3u) >> ((a & 3u) * 8)) & 0xFFu; }
+
+// The draw runs right after the entity's update, so this is what that saw.
+void read_placed(Walk &w) {
+    w.kind = -1;
+    if (!w.entity) return;
+    const uint32_t update = rd32(w.entity + kEntityUpdate);
+    const uint32_t release = rd32(w.entity + kEntityRelease);
+    for (size_t i = 0; i < std::size(kPlacedKinds); ++i) {
+        const PlacedKind &k = kPlacedKinds[i];
+        if (update != k.update || release != k.release) continue;
+        w.kind = (int32_t)i;
+        w.state = rd8(w.entity + kEntityState) | rd8(w.entity + kEntityState + 1) << 8;
+        w.flagged = k.flag && rd8(w.entity + k.flag) != 0;
+        const uint32_t level = rd32(kLevelStatePtr);
+        w.part = level >= 0x80000000u && level < 0x80200000u ? rd8(level + kLevelPart) : 0;
+        return;
+    }
+}
+
+// True when the game put this thing at a new place since the frame before.
+bool was_placed(const Walk &prev, const Walk &cur) {
+    if (cur.kind < 0 || prev.kind != cur.kind) return false;
+    if (cur.flagged || prev.part != cur.part) return true;
+    const PlacedKind &k = kPlacedKinds[cur.kind];
+    return !k.flag && cur.state == k.to && prev.state < 32 && (k.from >> prev.state & 1u);
 }
 
 void begin_walk(uint32_t object, uint32_t entity) {
     Walk w{};
     w.object = object;
     w.entity = entity;
-    w.crossed = entity && entity_crossed(entity);
+    read_placed(w);
     for (const Walk &o : g_cap.building.walks)
         if (o.object == object && o.entity == entity) ++w.ordinal;
     g_cap.building.walks.push_back(w);
@@ -1231,10 +1274,15 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         ++st.cuts;
         return false;
     }
-    // A thing that was just put on the other side of the river stays at frame n.
-    for (const Walk &w : cur.walks) st.crossed += w.crossed;
+    // A thing the game just put at a new place stays at frame n.
+    std::vector<uint8_t> placed(cur.walks.size(), 0);
+    for (size_t i = 0; i < cur.walks.size(); ++i) {
+        const int32_t w = walk_match[i];
+        placed[i] = w >= 0 && was_placed(prev.walks[w], cur.walks[i]);
+        st.placed += placed[i];
+    }
     for (size_t i = 0; i < cur.nodes.size(); ++i)
-        if (cur.walks[cur.nodes[i].walk].crossed) match[i] = -1;
+        if (placed[cur.nodes[i].walk]) match[i] = -1;
 
     Midpoint mp;
     MidpointCounts mc;

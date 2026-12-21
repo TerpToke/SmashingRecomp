@@ -533,8 +533,8 @@ void draw_smooth60_panel(int width, ImFont *sm) {
         // either 2D layers or a draw path not yet covered).
         label(sm, sm60.smooth ? (sm60.before ? "60 FPS  in-between first" : "60 FPS  game frame first")
                               : "60 FPS  capture only");
-        std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u, crossed %u)  verts %u (welded %u)",
-                      sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous, sm60.crossed,
+        std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u, placed %u)  verts %u (welded %u)",
+                      sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous, sm60.placed,
                       sm60.verts, sm60.welded);
         text(sm, sm60.nodes_ambiguous ? kEmber : kText, buf);
         std::snprintf(buf, sizeof buf, "tagged %u  in OT %u  polys %u/%u untagged",
