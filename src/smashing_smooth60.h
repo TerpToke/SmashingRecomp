@@ -64,6 +64,7 @@ typedef struct SmashingSmooth60Stats {
     uint32_t smooth;                    // mode: 1 in-betweens, 0 capture only
     uint32_t nodes_matched;             // nodes paired with the previous frame
     uint32_t nodes_ambiguous;           // identity not unique: left unpaired
+    uint32_t jumped;                    // things that jumped: kept at frame n
     uint32_t interpolated, held;        // 3D packets moved to the midpoint / kept
     uint32_t verify_fail, verify_mirror, verify_direct;
     uint32_t unsupported;               // packets the replay cannot draw
