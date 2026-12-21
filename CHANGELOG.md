@@ -6,7 +6,16 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
 ### Added
+- 60 FPS (experimental). Turn it on in the launcher's Mods tab, and
+  the 3D characters and objects move at 60 FPS while the game itself still
+  runs at its own 30, so its timing, physics and difficulty are exactly as
+  they were. Each in-between picture is made from the game's own frames on
+  either side of it, and is only shown when every 3D point checks out against
+  the game's own frame; when one doesn't, you see the original frame instead.
+  Off unless you turn it on.
 - A GPU choice in the game menu (F10 > Smashing > GPU) for PCs with two
   graphics chips: Auto, Dedicated or Integrated. Auto uses the dedicated GPU,
   unless you already picked one for Smashing in Windows' graphics settings.
@@ -159,7 +168,8 @@ The first public release.
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.3.2...HEAD
+[Unreleased]: ../../compare/v0.4.0...HEAD
+[0.4.0]: ../../releases/tag/v0.4.0
 [0.3.2]: ../../releases/tag/v0.3.2
 [0.3.1]: ../../releases/tag/v0.3.1
 [0.3.0]: ../../releases/tag/v0.3.0

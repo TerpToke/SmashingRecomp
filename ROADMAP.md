@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 19 December 2026*
+*Last updated: 21 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
@@ -115,6 +115,17 @@ the Controls and Memory Cards tabs.
 | Fuller Controls and Memory Cards tabs | Done | Both cards side by side with every save, the Thornberrys save marked with its chapter count; a bigger controller card with the in-game hotkeys under it |
 | Release packaging keeps its CMake cache on Windows | Done | Developer-facing: a path-spelling mismatch made the packager wipe and rebuild from scratch |
 
+### v0.4.0 — 60 FPS and a level select
+
+**0.4.0** (released 21 December 2026) made the game move at 60 FPS without
+changing how it plays, and opened every level to anyone who gets stuck.
+
+| Item | Status | Notes |
+|---|---|---|
+| 60 FPS mode (experimental, opt-in) | Done | In-between pictures from the game's own 3D, checked against each real frame; the game logic stays at 30. See [docs/research/60fps.md](docs/research/60fps.md) |
+| Level select in the in-game menu | Done | Every chapter, part and golf hole, by country, plus two developer golf test levels found on the disc. On by default; turn it off in the Mods tab |
+| GPU choice: Auto, Dedicated or Integrated | Done | F10 → Smashing → GPU; the Full overlay names the GPU drawing the game |
+
 ### Next
 
 | Item | Status | Notes |
@@ -152,7 +163,7 @@ the Controls and Memory Cards tabs.
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS mode | Research | Limiter found: one `VSync(2)` in the flip routine. Game logic is fixed-step, so unlocking doubles game speed; the viable route is psxrecomp geometry interpolation with a title scene provider. See [docs/research/60fps.md](docs/research/60fps.md). |
+| 60 FPS mode | Built | Experimental, opt-in since v0.4.0. In-between pictures from the game's own 3D; game logic stays fixed-step at 30. Next: out of experimental. See [docs/research/60fps.md](docs/research/60fps.md). |
 | Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
 | Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
 | Cached disc verification for unchanged discs | Done | Checked once per file and remembered. v0.3.2 |
@@ -167,7 +178,8 @@ the Controls and Memory Cards tabs.
 | Fast-forward hotkey | Planned | |
 | Option to skip boot and intro videos | Planned | |
 | Controller prompts matching the connected pad | Planned | |
-| Optional cheat and debug mods | Research | Level select, unlimited lives |
+| Level select | Done | v0.4.0 |
+| Optional cheat mods | Research | Unlimited lives |
 | Achievements | Research | |
 
 ### Accessibility
