@@ -135,10 +135,12 @@ Step 2 above, done from the retail executable. Verdict: **go** for a title
 scene provider. This game is close to the best case for geometry
 interpolation.
 
-- **Fixed lens for the whole game.** `SetGeomScreen(0x1b8)` and
-  `SetGeomOffset(256, 120)` are called once, at `0x8001347c`/`0x80013488`
-  during init, and nowhere else. Focal length and centre never change, so the
-  provider's camera projection is a constant.
+- **Two lenses.** `SetGeomScreen(0x1b8)` and `SetGeomOffset(256, 120)` are
+  called at `0x8001347c`/`0x80013488` during init, and the centre never
+  changes. The focal length does: the MENU.BIN overlay sets 192 in the Comvee
+  and 440 elsewhere through `0x8001afc0` (see levels.md). The shipped mode
+  reads the lens live from the GTE. (Corrected 21 December 2026; this first
+  said the lens was fixed for the whole game.)
 - **Painted backdrops, fixed camera.** Rooms and mini-games are painted
   512x240 backdrops (see widescreen.md: two textured rectangles) with 3D
   characters on top. Where the camera does not move, the backdrop is the same

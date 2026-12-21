@@ -20,8 +20,19 @@
 //
 // At the entry of 0x8001D2D0, when a jump is queued and no change is already
 // under way, the hook calls go_to_level(id, 1) as a guest call; the game's
-// own frame code then does the whole load the same frame. Nothing here
-// writes game RAM.
+// own frame code then does the whole load the same frame.
+//
+// First it puts the lens back, as the game does. The Comvee (level 44) is
+// drawn with a wide lens, H = 192; everything else uses 440. Loading a level
+// doesn't set the lens: the Comvee's own exit (0x801F7604 in MENU.BIN) calls
+// set_lens(440) right before go_to_level. Without that, a jump out of the
+// Comvee draws the next level's 3D at 44% size, bunched up around the middle
+// of a full-size backdrop. Levels run by MENU.BIN, the Comvee included, set
+// their own lens when they start, so resetting it is right for every target.
+//
+//   0x8001AFC0  set_lens(h): keeps h at 0x800C94E0, then SetGeomScreen(h)
+//
+// Nothing here writes game RAM itself; both calls are the game's own code.
 #include "smashing_levelselect.h"
 
 #include "cpu_state.h"
@@ -129,9 +140,11 @@ namespace {
 
 constexpr const char *kPluginId = "slus-01128.extras.levelselect";
 constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
+constexpr uint32_t kFnSetLens = 0x8001AFC0u;
 constexpr uint32_t kFnGoToLevel = 0x8001B7C0u;
 constexpr uint32_t kFnFrameLevelChange = 0x8001D2D0u;
 constexpr uint32_t kEntryNormal = 1;
+constexpr uint32_t kLensNormal = 440;  // 0x1B8, the lens set at boot
 
 std::atomic<int> g_enabled{0};
 std::atomic<int> g_pending{-1};
@@ -144,6 +157,7 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
     // A change the game already started finishes first; ours waits a frame.
     if (psx_mod_read_word(state + 0x18) & 3u) return;
     if (!g_pending.compare_exchange_strong(level, -1)) return;  // re-picked meanwhile
+    psx_mod_call_guest(cpu, kFnSetLens, cpu->gpr[31], kLensNormal, 0, 0, 0);
     psx_mod_call_guest(cpu, kFnGoToLevel, cpu->gpr[31], (uint32_t)level,
                        kEntryNormal, 0, 0);
 }
