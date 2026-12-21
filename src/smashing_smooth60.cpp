@@ -1113,14 +1113,17 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     if (Z * 2 <= h) return false;     // past the GTE's near limit
 
     // Anchor to where the renderer actually drew this corner in the two
-    // native frames around the in-between. When either frame drew it off the
-    // whole-pixel grid (PGXP geometry correction), the in-between carries
-    // the blend of both frames' offsets from the exact projection: a corner
-    // that does not move then lands exactly where both native frames put it.
+    // native frames around the in-between: the blend of both frames' offsets
+    // from the exact projection. A corner that does not move then lands
+    // exactly where both native frames put it (the GTE's whole pixel, or off
+    // it with PGXP geometry correction), and one that moves lands between
+    // its two native positions. Rounding the in-between to whole pixels
+    // instead splits things that move less than a pixel a frame: some corners
+    // of one flat piece round forward and the others back.
     static const NativeCorner kNone;
     const NativeCorner &nc = owner < mp.cur->native.size() ? mp.cur->native[owner] : kNone;
     const NativeCorner &np = prev_index < mp.prev->native.size() ? mp.prev->native[prev_index] : kNone;
-    if (nc.kind == NAT_PRECISE || np.kind == NAT_PRECISE) {
+    if (nc.kind != NAT_UNKNOWN || np.kind != NAT_UNKNOWN) {
         double ex, ey;
         if (!exact_xy(cn, X, Y, Z, mirror, ex, ey)) return false;
         double dx, dy;
@@ -1131,18 +1134,18 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
             const NativeCorner &k = nc.kind != NAT_UNKNOWN ? nc : np;
             dx = k.dx; dy = k.dy;
         }
-        px = ex + dx;
-        py = ey + dy;
+        // To the renderer's own 16.16, so that float noise cannot move an
+        // unmoved corner across a pixel edge.
+        px = std::round((ex + dx) * 65536.0) / 65536.0;
+        py = std::round((ey + dy) * 65536.0) / 65536.0;
         ++mc.anchored;
         return true;
     }
 
-    // Both native frames draw this corner on the packet's whole pixel. The
-    // in-between is what the GTE itself would produce if the game had fed
-    // it the blended pose: matrix and vertex quantized to the registers the
-    // game loads (4.12 rotation, integer translation, int16 vertex), then
-    // RTPS bit for bit. A node that did not move then lands on exactly the
-    // native frames' pixels; one that moves stays on their pixel grid.
+    // Neither frame's position is known. The in-between is what the GTE
+    // itself would produce if the game had fed it the blended pose: matrix
+    // and vertex quantized to the registers the game loads (4.12 rotation,
+    // integer translation, int16 vertex), then RTPS bit for bit.
     int32_t rot[9], trans[3];
     for (int i = 0; i < 9; ++i) rot[i] = (int32_t)std::lround(p.r[i] * 4096.0);
     for (int i = 0; i < 3; ++i) trans[i] = (int32_t)std::lround(p.t[i]);
