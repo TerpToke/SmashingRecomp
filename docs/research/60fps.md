@@ -13,9 +13,10 @@ Date: 14 December 2026.
 - Six hooks on the ordering-table link sites (in `0x80017EA8`) tag every 3D
   packet with its object, mesh, node and triangle. On Game Select: 332 of 332
   triangles tagged, about 13 µs a frame.
-- At each flip, nodes are paired with the previous frame's by identity
-  (counted per object and mesh across the whole frame, so an object drawn
-  several times pairs correctly; anything ambiguous is not interpolated).
+- At each flip, nodes are paired with the previous frame's by identity: the
+  game entity being drawn, its model, then the mesh within it. Anything
+  ambiguous is not interpolated, and neither is a thing that jumped (see
+  "Melting ice").
 - Each node matrix is split into rotation and scale; rotations are slerped,
   quantised back to GTE registers, and corners re-projected bit-exactly
   (RTPS with the GTE's own truncation and reciprocal divide; lens read live
@@ -342,3 +343,34 @@ Proof (Cam, F4 hotkey, straight walk, "Newer frame", 07:38 UTC): every
 in-between equals the game image right after it (0 pixels over 4 levels,
 max 2 of 255, all six pairs). The ordering is right, and Cam reports
 Halfway walking feels good.
+
+## Melting ice: identical things swapped partners (21 December 2026)
+
+Cam saw the ice floes in Raven Lunatics artifact when they melt and
+resolidify, and the logs a little too. Read from the retail code:
+
+- Every entity is drawn by `0x8001e2e4` (s1 = entity). It poses the model at
+  `0x800c8af8[entity +0x2c]` and walks it with `0x8001961c`, whose only caller
+  in the main executable it is. All floes share one model, so the "object"
+  the pairing used is the same for every floe.
+- `0x800196ac` skips a node's mesh when the model's visibility table says so
+  for the current animation frame. A floe in another animation can therefore
+  draw a different set of meshes.
+
+Nodes were told apart by "how many times this mesh was drawn this frame". When
+one floe hid or showed a mesh, that count shifted for every floe drawn after
+it, so for one in-between those floes were drawn halfway to their neighbour.
+Pairing now starts from the entity. Walks with no known entity pair by draw
+order, and only while their number stays the same.
+
+The logs and floes also re-enter at the other bank (`0x801f9c8c` sets their x
+to the far marker in one step). The in-between drew them mid-river. A walk
+whose corners jump more than 6 pixels, and more than 4 times their recent
+steps, now keeps frame n's position for that one in-between. The limits are
+chosen, not measured. The 60 FPS panel counts them as `jumped`.
+
+Desk test (five things sharing one model, a mesh and a whole entity blinking,
+wrap at the edge, an animation that restarts), run through the real hooks:
+before, 29 triangles drawn toward a neighbour and 4 mid-river; after, none.
+That the melt animation hides meshes is inferred from the code, not read from
+the model data, which is only on the disc.

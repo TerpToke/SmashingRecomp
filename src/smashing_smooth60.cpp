@@ -104,7 +104,23 @@ constexpr double kCutCameraDegrees = 30.0;
 constexpr double kCutCameraMove = 2048.0;
 constexpr double kCutMinMatchedNodes = 0.5;
 
-enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S3 = 19 };
+// Jump guard, per drawn thing: when any of its corners moves further on screen
+// than kJumpPixels and more than kJumpRatio times what it moved in recent
+// steps, it did not travel there. It was put there (a log that leaves one
+// side of the river re-enters at the other) or its animation restarted, and a
+// halfway position would be one the game never passes through. It then keeps
+// frame n's position for that one in-between. Chosen values, not measured.
+constexpr int32_t kJumpPixels = 6;
+constexpr int32_t kJumpRatio = 4;
+
+// 0x8001e2e4 draws one game entity (s1): it poses the entity's model, which
+// every entity of that kind shares, and walks it with the call that returns
+// here. The model pointer comes from a table indexed by entity +0x2c.
+constexpr uint32_t kEntityDrawReturn = 0x8001E39Cu;
+constexpr uint32_t kModelTable = 0x800C8AF8u;
+constexpr uint32_t kEntityModelIndex = 0x2Cu;
+
+enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
 
 // ---------------------------------------------------------------------------
 // Scene capture (emulation thread)
@@ -115,12 +131,25 @@ struct Vert {
     uint8_t weld;        // byte 7: weld slot
     int32_t owner;       // index of the vertex whose screen position this one uses
     uint32_t node;       // index into Scene::nodes
+    int16_t sx, sy;      // projected with the node's own matrix
+    bool on;             // in front of the near limit (sx, sy usable)
+};
+
+// One walk of a model's node tree: one drawn thing.
+struct Walk {
+    uint32_t object;         // the model
+    uint32_t entity;         // the game entity it was drawn for (0: not known)
+    uint32_t ordinal;        // earlier walks this frame with the same object and entity
+    // Furthest any corner moved on screen in recent steps, halving each frame:
+    // animations that hold a pose for a frame or two alternate 0 and a step.
+    int32_t recent = 0;
 };
 
 struct Node {
     uint32_t object;
+    uint32_t walk;           // index into Scene::walks
     uint32_t index;          // order within the object's tree walk
-    uint32_t occurrence;     // how many earlier nodes of this object used the same prims
+    uint32_t occurrence;     // how many earlier nodes of this walk used the same prims
     int32_t rot[9];          // GTE rotation, 4.12 fixed
     int32_t trans[3];        // GTE translation
     int64_t h, ofx, ofy;     // GTE H (unsigned 16) and OFX/OFY (16.16)
@@ -147,6 +176,7 @@ struct NativeCorner {
 };
 
 struct Scene {
+    std::vector<Walk> walks;
     std::vector<Node> nodes;
     std::vector<Vert> verts;
     std::vector<NativeCorner> native;          // per vertex (owners only)
@@ -154,7 +184,7 @@ struct Scene {
     int16_t cam_rot[9];
     int32_t cam_trans[3];
     bool valid = false;
-    void clear() { nodes.clear(); verts.clear(); native.clear(); tags.clear(); valid = false; }
+    void clear() { walks.clear(); nodes.clear(); verts.clear(); native.clear(); tags.clear(); valid = false; }
 };
 
 struct Capture {
@@ -162,11 +192,11 @@ struct Capture {
     Scene prev;               // the previous frame's scene (frame n-1)
     uint32_t object = 0;
     uint32_t node_counter = 0;
-    // (object, mesh) -> nodes seen so far this frame. Counted over the whole
-    // frame, not per tree walk: the game walks one object several times per
-    // frame (the five postcards, the map's stars), and a per-walk count gave
-    // every walk the same identity, pairing them all with the first.
-    std::unordered_map<uint64_t, uint32_t> prims_seen;
+    // Mesh -> nodes of the current walk that used it. Counted per walk: which
+    // meshes a walk draws depends on its animation frame, so a count over the
+    // whole frame shifts for everything drawn later when one of several
+    // identical things (the ice floes) shows or hides a mesh.
+    std::unordered_map<uint32_t, uint32_t> prims_seen;
     int32_t weld[256];
     int32_t current_node = -1;   // node whose primitives are being drawn
     uint32_t objects = 0;
@@ -209,6 +239,26 @@ void reset_welds() {
     for (int32_t &w : g_cap.weld) w = -1;
 }
 
+// The entity being drawn, when the walk comes from the entity draw routine.
+uint32_t drawn_entity(const CPUState *cpu, uint32_t model) {
+    const uint32_t e = cpu->gpr[R_S1];
+    if (cpu->gpr[R_RA] != kEntityDrawReturn || (e & 3) || e < 0x80000000u || e >= 0x80200000u)
+        return 0;
+    const uint32_t index = rd32(e + kEntityModelIndex);
+    if (index >= 0x1000u || rd32(kModelTable + index * 4) != model) return 0;
+    return e;
+}
+
+void begin_walk(uint32_t object, uint32_t entity) {
+    Walk w{};
+    w.object = object;
+    w.entity = entity;
+    for (const Walk &o : g_cap.building.walks)
+        if (o.object == object && o.entity == entity) ++w.ordinal;
+    g_cap.building.walks.push_back(w);
+    g_cap.prims_seen.clear();
+}
+
 void on_object_root(CPUState *cpu, uint32_t) {
     HookTimer t;
     g_active.store(1, std::memory_order_relaxed);
@@ -216,8 +266,12 @@ void on_object_root(CPUState *cpu, uint32_t) {
     g_cap.node_counter = 0;
     g_cap.current_node = -1;
     ++g_cap.objects;
+    begin_walk(g_cap.object, drawn_entity(cpu, g_cap.object));
     reset_welds();
 }
+
+bool gte_rtps(const int32_t *rot, const int32_t *trans, const Node &n, int32_t vx, int32_t vy,
+              int32_t vz, int32_t &sx, int32_t &sy);
 
 void capture_node(CPUState *cpu, bool morph) {
     Scene &s = g_cap.building;
@@ -226,6 +280,8 @@ void capture_node(CPUState *cpu, bool morph) {
     if (count == 0 || count >= kMaxVerts) { ++g_cap.prim_errors; return; }
     Node n{};
     n.object = g_cap.object;
+    if (s.walks.empty()) begin_walk(g_cap.object, 0);
+    n.walk = (uint32_t)s.walks.size() - 1;
     n.index = g_cap.node_counter++;
     // Rotation: ctrl 0..4 pack R11 R12 / R13 R21 / R22 R23 / R31 R32 / R33.
     uint32_t packed[5];
@@ -267,6 +323,10 @@ void capture_node(CPUState *cpu, bool morph) {
             int32_t &slot = g_cap.weld[v.weld];
             if (slot < 0) slot = self; else v.owner = slot;
         }
+        int32_t sx = 0, sy = 0;
+        v.on = gte_rtps(n.rot, n.trans, n, v.x, v.y, v.z, sx, sy);
+        v.sx = (int16_t)sx;
+        v.sy = (int16_t)sy;
         s.verts.push_back(v);
     }
     s.nodes.push_back(n);
@@ -284,7 +344,7 @@ void on_node_prims(CPUState *cpu, uint32_t) {
     Node &n = s.nodes.back();
     n.prims = cpu->gpr[R_A3];   // 0x80017ea8 walks s3 = a3 in 20-byte steps
     n.prim_count = cpu->gpr[R_A2] & 0xFFFFu;
-    n.occurrence = g_cap.prims_seen[((uint64_t)n.object << 32) | n.prims]++;
+    n.occurrence = g_cap.prims_seen[n.prims]++;
     g_cap.current_node = (int32_t)s.nodes.size() - 1;
 }
 
@@ -1051,9 +1111,32 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     return true;
 }
 
-uint64_t node_key(const Node &n) {
-    return ((uint64_t)(n.object & 0x1FFFFFu)) | ((uint64_t)(n.prims & 0x1FFFFFu) << 21) |
-           ((uint64_t)(n.occurrence & 0x3FFu) << 42) | ((uint64_t)(n.vert_count & 0xFFu) << 52);
+// A node's identity within the frame, given the index its walk pairs under.
+uint64_t node_key(const Node &n, uint32_t walk) {
+    return ((uint64_t)(n.prims & 0x1FFFFFu)) | ((uint64_t)(n.occurrence & 0x3FFu) << 21) |
+           ((uint64_t)(n.vert_count & 0xFFu) << 31) | ((uint64_t)walk << 39);
+}
+
+// Pairs each walk of cur with the walk of prev that drew the same thing, or -1.
+// Things that share an identity (one entity drawn several times, or walks with
+// no known entity) are told apart by draw order only, which says nothing once
+// their number changes: they pair only while it stays the same.
+std::vector<int32_t> match_walks(const Scene &prev, const Scene &cur) {
+    auto same = [](const Walk &a, const Walk &b) { return a.object == b.object && a.entity == b.entity; };
+    std::vector<int32_t> out(cur.walks.size(), -1);
+    for (size_t i = 0; i < cur.walks.size(); ++i) {
+        const Walk &w = cur.walks[i];
+        uint32_t now = 0, before = 0;
+        int32_t at = -1;
+        for (const Walk &o : cur.walks) now += same(o, w);
+        for (size_t k = 0; k < prev.walks.size(); ++k)
+            if (same(prev.walks[k], w)) {
+                ++before;
+                if (prev.walks[k].ordinal == w.ordinal) at = (int32_t)k;
+            }
+        if (now == before) out[i] = at;
+    }
+    return out;
 }
 
 void read_camera(Scene &s) {
@@ -1110,22 +1193,63 @@ void note_edge(Replay &r, FrameCounters &fc, uint32_t op, double x0, double y0, 
     }
 }
 
+// Measures how far each walk moved on screen since prev and unpairs the ones
+// that jumped (see kJumpPixels). The whole walk is held, never single nodes,
+// so a character cannot come apart. Returns how many were held.
+uint32_t hold_jumps(const Scene &prev, Scene &cur, const std::vector<int32_t> &walk_match,
+                    std::vector<int32_t> &match) {
+    std::vector<int32_t> step(cur.walks.size(), 0);
+    for (size_t i = 0; i < cur.nodes.size(); ++i) {
+        if (match[i] < 0) continue;
+        const Node &n = cur.nodes[i], &p = prev.nodes[(size_t)match[i]];
+        int32_t &far = step[n.walk];
+        for (uint32_t k = 0; k < n.vert_count; ++k) {
+            const Vert &a = prev.verts[p.first_vert + k], &b = cur.verts[n.first_vert + k];
+            if (a.on && b.on) far = std::max({far, std::abs(b.sx - a.sx), std::abs(b.sy - a.sy)});
+        }
+    }
+    std::vector<uint8_t> held(cur.walks.size(), 0);
+    uint32_t count = 0;
+    for (size_t i = 0; i < cur.walks.size(); ++i) {
+        if (walk_match[i] < 0) continue;
+        const int32_t before = prev.walks[(size_t)walk_match[i]].recent;
+        held[i] = step[i] > kJumpPixels && step[i] > before * kJumpRatio;
+        count += held[i];
+        // A jump counts as fast motion, but not at its full size: something
+        // that really did start moving that fast is smoothed from the next
+        // step on, and a second jump soon after is still seen as one.
+        const int32_t moved = held[i] ? std::min(step[i], kJumpRatio * std::max(before, kJumpPixels)) : step[i];
+        cur.walks[i].recent = std::max(moved, before / 2);
+    }
+    for (size_t i = 0; i < cur.nodes.size(); ++i)
+        if (held[cur.nodes[i].walk]) match[i] = -1;
+    return count;
+}
+
 bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                SmashingSmooth60Stats &st) {
-    // Pair nodes by explicit identity: object, mesh (prims), occurrence, size.
+    // Pair nodes by explicit identity: the thing drawn (entity and model),
+    // then mesh (prims), occurrence within it, and size.
     // An identity that is not unique in either frame pairs nothing.
     constexpr uint32_t kAmbiguous = 0xFFFFFFFFu;
+    const std::vector<int32_t> walk_match = match_walks(prev, cur);
+    constexpr uint32_t kNoWalk = 0xFFFFFFu;
+    auto cur_key = [&](const Node &n) {
+        const int32_t w = walk_match[n.walk];
+        return node_key(n, w < 0 ? kNoWalk : (uint32_t)w);
+    };
     std::unordered_map<uint64_t, uint32_t> prev_index, cur_count;
     prev_index.reserve(prev.nodes.size() * 2);
     for (uint32_t i = 0; i < prev.nodes.size(); ++i) {
-        auto ins = prev_index.emplace(node_key(prev.nodes[i]), i);
+        auto ins = prev_index.emplace(node_key(prev.nodes[i], prev.nodes[i].walk), i);
         if (!ins.second) ins.first->second = kAmbiguous;
     }
-    for (const Node &n : cur.nodes) ++cur_count[node_key(n)];
+    for (const Node &n : cur.nodes) ++cur_count[cur_key(n)];
     std::vector<int32_t> match(cur.nodes.size(), -1);
     uint32_t matched = 0;
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
-        const uint64_t key = node_key(cur.nodes[i]);
+        if (walk_match[cur.nodes[i].walk] < 0) continue;
+        const uint64_t key = cur_key(cur.nodes[i]);
         auto it = prev_index.find(key);
         if (it == prev_index.end()) continue;
         if (it->second == kAmbiguous || cur_count[key] != 1) { ++st.nodes_ambiguous; continue; }
@@ -1138,6 +1262,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         ++st.cuts;
         return false;
     }
+    st.jumped = hold_jumps(prev, cur, walk_match, match);
 
     Midpoint mp;
     MidpointCounts mc;
