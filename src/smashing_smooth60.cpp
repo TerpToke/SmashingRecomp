@@ -196,6 +196,7 @@ enum { NAT_UNKNOWN = 0, NAT_INTEGER, NAT_PRECISE };
 struct NativeCorner {
     uint8_t kind = NAT_UNKNOWN;
     float dx = 0, dy = 0;    // native position - exact projection (native pixels)
+    int32_t x = 0, y = 0;    // the packet's own whole pixel
 };
 
 struct Scene {
@@ -856,7 +857,7 @@ PsxPresentationMaterial material(const Replay &r, bool textured, bool raw, bool 
 }
 
 void push_tri(Replay &r, uint32_t mat, const double *x, const double *y,
-              const int *u, const int *v, const uint32_t *col) {
+              const int *u, const int *v, const uint32_t *col, double du = 0, double dv = 0) {
     PsxPresentationTriangle t{};
     t.identity = r.tris->size();
     t.resource = mat;
@@ -864,7 +865,7 @@ void push_tri(Replay &r, uint32_t mat, const double *x, const double *y,
     for (int i = 0; i < 3; ++i) {
         PsxPresentationDrawVertex &d = t.vertices[i];
         d.x = x[i]; d.y = y[i]; d.reciprocal_z = 1.0;
-        d.uv[0] = (float)u[i]; d.uv[1] = (float)v[i];
+        d.uv[0] = (float)(u[i] + du); d.uv[1] = (float)(v[i] + dv);
         d.color[0] = (float)(col[i] & 0xFF) / 255.0f;
         d.color[1] = (float)((col[i] >> 8) & 0xFF) / 255.0f;
         d.color[2] = (float)((col[i] >> 16) & 0xFF) / 255.0f;
@@ -987,17 +988,44 @@ bool decode_poly(const uint32_t *w, uint32_t count, PolyWords &p) {
     return true;
 }
 
-// Sampling bounds and center-sample compensation for one triangle, from the
-// game's own (frame n) screen positions.
-void tri_uv(const int32_t *xs, const int32_t *ys, int *us, int *vs, int lim[4]) {
+// How the native renderer samples one triangle's texture, given the whole-pixel
+// corners the game drew it with: sampling bounds, and the texel step it adds
+// along an axis the texture runs backwards on (center-sample compensation).
+struct TriUv {
+    double du = 0, dv = 0;
+    int lim[4] = {0, 0, 255, 255};
+};
+
+TriUv native_tri_uv(const int32_t *xs, const int32_t *ys, const int *us, const int *vs) {
+    TriUv t;
 #ifdef SMOOTH60_SHARED_UV
     const int x[3] = {xs[0], xs[1], xs[2]}, y[3] = {ys[0], ys[1], ys[2]};
-    psx_uv_tri_center_sample(x, y, us, vs, 0, lim);
+    int u[3] = {us[0], us[1], us[2]}, v[3] = {vs[0], vs[1], vs[2]};
+    psx_uv_tri_center_sample(x, y, u, v, 0, t.lim);
+    t.du = u[0] - us[0];   // the same step on all three corners
+    t.dv = v[0] - vs[0];
 #else
     (void)xs; (void)ys;
-    lim[0] = std::min({us[0], us[1], us[2]}); lim[2] = std::max({us[0], us[1], us[2]});
-    lim[1] = std::min({vs[0], vs[1], vs[2]}); lim[3] = std::max({vs[0], vs[1], vs[2]});
+    t.lim[0] = std::min({us[0], us[1], us[2]}); t.lim[2] = std::max({us[0], us[1], us[2]});
+    t.lim[1] = std::min({vs[0], vs[1], vs[2]}); t.lim[3] = std::max({vs[0], vs[1], vs[2]});
 #endif
+    return t;
+}
+
+// The in-between's sampling lies between its two native frames', as its
+// corners do. The compensation applies only to a triangle whose texture axis
+// is exactly level on whole pixels, so it cannot be worked out from the
+// in-between's own fractional corners: that steps one half of a flat piece by
+// up to a texel in every in-between, though neither native frame does.
+TriUv blend_tri_uv(const TriUv &prev, const TriUv &cur, double alpha) {
+    TriUv t;
+    t.du = (1 - alpha) * prev.du + alpha * cur.du;
+    t.dv = (1 - alpha) * prev.dv + alpha * cur.dv;
+    for (int i = 0; i < 2; ++i) {
+        t.lim[i] = std::min(prev.lim[i], cur.lim[i]);
+        t.lim[i + 2] = std::max(prev.lim[i + 2], cur.lim[i + 2]);
+    }
+    return t;
 }
 
 // Diagnostics for a tagged packet that failed the check: which nearby
@@ -1088,6 +1116,16 @@ bool exact_vertex_xy(const Scene &s, uint32_t owner, bool mirror, double &px, do
         c[r] = (double)n.trans[r] + (n.rot[r * 3] * (double)v.x + n.rot[r * 3 + 1] * (double)v.y +
                                      n.rot[r * 3 + 2] * (double)v.z) / 4096.0;
     return exact_xy(n, c[0], c[1], c[2], mirror, px, py);
+}
+
+// Where the game drew vertex `owner` in the previous frame, or null.
+const NativeCorner *prev_corner(const Midpoint &mp, uint32_t owner) {
+    const uint32_t ni = mp.cur->verts[owner].node;
+    const int32_t pi = (*mp.match)[ni];
+    if (pi < 0) return nullptr;
+    const size_t i = mp.prev->nodes[(size_t)pi].first_vert + (owner - mp.cur->nodes[ni].first_vert);
+    if (i >= mp.prev->native.size() || mp.prev->native[i].kind == NAT_UNKNOWN) return nullptr;
+    return &mp.prev->native[i];
 }
 
 struct MidpointCounts { uint32_t anchored = 0, gte_grid = 0; };
@@ -1374,6 +1412,8 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     double fx[4], fy[4];
                     for (int i = 0; i < p.n; ++i) { fx[i] = p.x[i]; fy[i] = p.y[i]; }
                     bool precise = false;   // the renderer draws a corner sub-pixel
+                    bool have_prev = false; // the game's previous corners are known
+                    int32_t prev_x[3], prev_y[3];
                     if (tagged != cur.tags.end() && p.n == 3) {
                         // Regenerate this 3D packet's corners from the blended pose.
                         const Tag &tg = tagged->second;
@@ -1429,13 +1469,20 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                     ncr.kind = src != PGXP_SRC_NATIVE ? NAT_PRECISE : NAT_INTEGER;
                                     ncr.dx = (float)(x16 / 65536.0 - ex);
                                     ncr.dy = (float)(y16 / 65536.0 - ey);
+                                    ncr.x = p.x[i]; ncr.y = p.y[i];
                                 }
                             }
                             double mx[3], my[3];
                             bool ok = true;
                             for (int i = 0; i < 3 && ok; ++i) ok = midpoint_xy(mp, owner[i], mirror, mx[i], my[i], mc);
                             if (ok) {
-                                for (int i = 0; i < 3; ++i) { fx[i] = mx[i]; fy[i] = my[i]; }
+                                have_prev = true;
+                                for (int i = 0; i < 3; ++i) {
+                                    fx[i] = mx[i]; fy[i] = my[i];
+                                    const NativeCorner *pc = prev_corner(mp, owner[i]);
+                                    if (pc) { prev_x[i] = pc->x; prev_y[i] = pc->y; }
+                                    else have_prev = false;
+                                }
                                 ++fc.interpolated;
                             } else {
                                 ++fc.held;
@@ -1448,22 +1495,16 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     const int tris = p.n == 4 ? 2 : 1;
                     for (int t = 0; t < tris; ++t) {
                         const int a = t, b = t + 1, c = t + 2;   // PS1 quads: (0,1,2), (1,2,3)
-                        int32_t xs[3] = {p.x[a], p.x[b], p.x[c]}, ys[3] = {p.y[a], p.y[b], p.y[c]};
-                        int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
-                        int lim[4] = {0, 0, 255, 255};
-                        // Center-sample compensation follows the triangle's
-                        // own shape, as each native frame's does: for a
-                        // moved triangle, its in-between corners.
-                        if (fx[a] != p.x[a] || fx[b] != p.x[b] || fx[c] != p.x[c] ||
-                            fy[a] != p.y[a] || fy[b] != p.y[b] || fy[c] != p.y[c]) {
-                            const int32_t idx[3] = {a, b, c};
-                            for (int q = 0; q < 3; ++q) {
-                                xs[q] = (int32_t)std::floor(fx[idx[q]]);
-                                ys[q] = (int32_t)std::floor(fy[idx[q]]);
-                            }
+                        const int32_t xs[3] = {p.x[a], p.x[b], p.x[c]}, ys[3] = {p.y[a], p.y[b], p.y[c]};
+                        const int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
+                        TriUv uv;
+                        if (tex) {
+                            uv = native_tri_uv(xs, ys, us, vs);
+                            // Only a tagged triangle has previous corners (a, b, c = 0, 1, 2).
+                            if (have_prev)
+                                uv = blend_tri_uv(native_tri_uv(prev_x, prev_y, us, vs), uv, mp.alpha);
                         }
-                        if (tex) tri_uv(xs, ys, us, vs, lim);
-                        PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, lim);
+                        PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, uv.lim);
                         if (tex) pm.filter = native_filter(filter_mode, precise);
                         const uint32_t mat = push_material(r, pm);
                         const double tx[3] = {fx[a], fx[b], fx[c]}, ty[3] = {fy[a], fy[b], fy[c]};
@@ -1471,7 +1512,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                   std::max({tx[0], tx[1], tx[2]}), std::max({ty[0], ty[1], ty[2]}),
                                   p.col[a], semi ? (int)((page >> 5) & 3) : -1);
                         const uint32_t col[3] = {p.col[a], p.col[b], p.col[c]};
-                        push_tri(r, mat, tx, ty, us, vs, col);
+                        push_tri(r, mat, tx, ty, us, vs, col, uv.du, uv.dv);
                     }
                 } else if (op >= 0x60 && op < 0x80) {
                     const bool tex = op & 4, raw = op & 1, semi = op & 2;

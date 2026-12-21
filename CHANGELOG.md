@@ -16,6 +16,8 @@ All notable changes to Smashing are recorded here. The format follows
 - 60 FPS: slow things, like the Nile's turtles, no longer flicker as if split
   along a diagonal. The in-between pictures rounded each corner to a whole
   PlayStation pixel, and now place it between the two game frames.
+  Their textures also follow the two game frames, so one half no longer shifts
+  on its own.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
