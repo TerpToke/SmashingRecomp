@@ -253,7 +253,8 @@ The in-between now asks the same lookup for frame n's corners at flip(n),
 stores each corner's offset from our exact projection, and blends the two
 frames' offsets when either frame drew it off the grid (static corners then
 land exactly where both native frames put them). Corners drawn on the grid
-in both frames keep the GTE-grid arithmetic. Materials take the native
+in both frames kept the GTE-grid arithmetic until 21 December (see "Slow
+turtles"). Materials take the native
 filter rule. The overlay's `native:` and `corners` lines show which case a
 run is in, and `edge:` lines report the frame's clip, offsets, fill and any
 thin primitive along the edge (for the red border on the map).
@@ -415,3 +416,32 @@ real hooks:
 
 That the melt animation hides meshes is inferred from the code, not read from
 the model data, which is only on the disc.
+
+## Slow turtles: split along the diagonal (21 December 2026)
+
+Cam saw the turtles on the Nile flicker "like the model is split diagonally".
+Two F4 records show it: a turtle's shell is one flat piece of two triangles,
+and in several in-betweens one triangle is already where the next game image
+has it while the other is not.
+
+The turtles there move less than one PS1 pixel per game frame. In-between
+corners drawn on the grid in both frames were rounded to whole pixels, so there
+was no halfway position: each corner went to one side or the other by its own
+fraction.
+
+In-between corners now use the anchoring that off-grid corners already had:
+the exact projection of the blended pose plus the blend of both frames' offsets
+(drawn position minus exact projection). An unmoved corner still lands exactly
+on the native pixel, and a moving one lands between its two native positions.
+This isn't the reverted sub-pixel attempt (32a6680), which used the exact
+projection without the offsets, so it disagreed with the native frames even for
+things that stood still. The panel's `grid` count should now be about 0.
+
+Desk test (one quad sliding, one turning, one still, 714 triangles through
+the real hooks), "split" = one triangle's corners land unevenly between the two
+frames by 0.75 pixel or more:
+
+| | split | still corners off |
+|---|---|---|
+| whole-pixel corners | 157 | 0 |
+| anchored corners | 0 | 0 |
