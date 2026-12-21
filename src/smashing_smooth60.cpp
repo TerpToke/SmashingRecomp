@@ -237,6 +237,7 @@ std::atomic<int> g_active{0};     // 3D objects captured this session
 std::atomic<int> g_enabled{0};    // feature on (activated) this session
 std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
 std::atomic<int> g_point{0};      // debug: in-between at 0 halfway, 1 older frame, 2 newer frame
+std::atomic<int> g_steady{1};     // game pictures draw 3D corners between whole pixels too
 std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 
@@ -1636,6 +1637,78 @@ Job *free_job() {
     return nullptr;
 }
 
+// The runtime's PGXP settings from before steady corners took them over.
+struct SavedPgxp { bool taken = false; int geometry = 0, fallback = 0; float tolerance = 0; };
+SavedPgxp g_saved_pgxp;
+
+// Steady corners need the renderer to accept a position per corner, and only
+// ours: its position cache would hand this game's mirrored corners fractions
+// that belong to other vertices, and its clamp would mix exact and whole-pixel
+// corners in one triangle.
+void take_pgxp(bool want) {
+    if (want == g_saved_pgxp.taken) return;
+    if (want) {
+        g_saved_pgxp = {true, gte_geometry_correction_enabled(), pgxp_position_fallback(), pgxp_tolerance()};
+        pgxp_set_position_fallback(0);
+        pgxp_set_tolerance(-1.0f);
+        gte_geometry_correction_set(1);
+    } else {
+        gte_geometry_correction_set(g_saved_pgxp.geometry);
+        pgxp_set_tolerance(g_saved_pgxp.tolerance);
+        pgxp_set_position_fallback(g_saved_pgxp.fallback);
+        g_saved_pgxp = {};
+    }
+}
+
+// Gives the renderer the exact position of every tagged corner of frame n,
+// before the game draws it later in this flip. The game itself only stores
+// whole pixels, so the corners of a slow flat piece step at different moments
+// and the piece bends. The GTE drops the fraction and the game then stores
+// 512-SX, so whole pixels sit half a pixel off the exact position on average;
+// adding that half keeps everything where the game has it.
+uint32_t place_corners(const Scene &s) {
+    pgxp_invalidate_all();   // last frame's positions: packets reuse addresses
+    uint32_t placed = 0, words[16];
+    for (const auto &[addr, tag] : s.tags) {
+        const uint32_t len = rd32(addr) >> 24;
+        const Node &n = s.nodes[tag.node];
+        for (uint32_t k = 0; k < len;) {
+            const uint32_t op = rd32(addr + 4 + k * 4) >> 24;
+            if (op == 0x00 || op == 0x01 || op == 0x1F) { ++k; continue; }
+            const int cnt = gpu_gp0_command_word_count((uint8_t)op);
+            if (cnt <= 0 || cnt > 16 || k + (uint32_t)cnt > len) break;
+            const uint32_t cmd = addr + 4 + k * 4;
+            k += (uint32_t)cnt;
+            if (op < 0x20 || op >= 0x40) continue;
+            for (int i = 0; i < cnt; ++i) words[i] = rd32(cmd + (uint32_t)i * 4);
+            PolyWords p;
+            if (!decode_poly(words, (uint32_t)cnt, p) || p.n != 3) continue;
+            uint32_t owner[3];
+            bool direct = g_form != FORM_MIRROR, mirror = g_form != FORM_DIRECT;
+            for (int i = 0; i < 3; ++i) {
+                owner[i] = (uint32_t)s.verts[n.first_vert + tag.v[i]].owner;
+                const Vert &v = s.verts[owner[i]];
+                int32_t sx, sy;
+                gte_project(s.nodes[v.node], v, sx, sy);
+                direct = direct && std::abs(p.x[i] - sx) <= 1 && std::abs(p.y[i] - sy) <= 1;
+                mirror = mirror && std::abs(p.x[i] - (512 - sx)) <= 1 && std::abs(p.y[i] - (240 - sy)) <= 1;
+            }
+            if (direct == mirror) continue;   // not this vertex, or the stored form is not known yet
+            const double half = mirror ? 0.5 : -0.5;
+            for (int i = 0; i < 3; ++i) {
+                double x, y;
+                if (!exact_vertex_xy(s, owner[i], mirror, x, y)) continue;
+                x += half; y += half;
+                if (std::fabs(x - p.x[i]) >= 1.0 || std::fabs(y - p.y[i]) >= 1.0) continue;
+                placed += (uint32_t)pgxp_set_word_position(cmd + p.xy_word[i] * 4, words[p.xy_word[i]],
+                                                           (int32_t)std::lround(x * 65536.0),
+                                                           (int32_t)std::lround(y * 65536.0));
+            }
+        }
+    }
+    return placed;
+}
+
 void on_flip(CPUState *, uint32_t) {
     const int64_t start = now_ns();
     // Every flip counts, built or not: the provider finds the pair for an
@@ -1653,6 +1726,10 @@ void on_flip(CPUState *, uint32_t) {
     st.tags = (uint32_t)s.tags.size();
     st.prim_errors = g_cap.prim_errors;
     count_ot(s, st);
+
+    const bool steady = g_steady.load(std::memory_order_relaxed) && g_smooth.load(std::memory_order_relaxed);
+    take_pgxp(steady);
+    const uint32_t steady_corners = steady ? place_corners(s) : 0;
 
     FrameCounters fc;
     if (g_smooth.load(std::memory_order_relaxed) && g_cap.prev.valid && !s.tags.empty() &&
@@ -1687,6 +1764,7 @@ void on_flip(CPUState *, uint32_t) {
     std::memcpy(st.lens, g_lens, sizeof st.lens);
     st.diag = fc.diag;
     st.native = fc.native;
+    st.native.steady = steady_corners;
     st.edge = fc.edge;
     {
         // Textured triangles the renderer drew perspective-correct since the
@@ -1755,6 +1833,7 @@ void on_activate() {
 }
 
 void on_session_reset() {
+    g_saved_pgxp = {};   // the next session arms PGXP from its own settings
     psx_presentation_gpu_set_provider(nullptr, nullptr);
     for (Job &j : g_jobs) {
         if (j.state.load(std::memory_order_acquire) == JOB_READY) release_job(j);
@@ -1836,4 +1915,8 @@ void smashing_smooth60_set_point(int point) { g_point.store(point, std::memory_o
 int smashing_smooth60_timing(void) { return g_before.load(std::memory_order_relaxed) ? 0 : 1; }
 void smashing_smooth60_set_timing(int timing) {
     g_before.store(timing == 0, std::memory_order_relaxed);
+}
+int smashing_smooth60_corners(void) { return g_steady.load(std::memory_order_relaxed) ? 0 : 1; }
+void smashing_smooth60_set_corners(int corners) {
+    g_steady.store(corners == 0, std::memory_order_relaxed);
 }

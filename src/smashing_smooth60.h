@@ -23,6 +23,7 @@ typedef struct SmashingSmooth60Native {
     uint32_t fallback, dataflow;   // drawn off the packet's integer by PGXP (by tier)
     uint32_t subpixel;             // of those, with a nonzero fraction
     uint32_t anchored, gte_grid;   // in-between corners: native-anchored / GTE grid
+    uint32_t steady;               // frame n's corners given to the renderer off the whole pixel
     uint32_t grid_off;             // corners whose packet is not frame n's bit-exact RTPS
     uint32_t persp_armed, persp_attempts;  // textured tris drawn perspective-correct
 } SmashingSmooth60Native;
@@ -103,3 +104,5 @@ int  smashing_smooth60_point(void);            // debug: 0 halfway, 1 older fram
 void smashing_smooth60_set_point(int point);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first
 void smashing_smooth60_set_timing(int timing);
+int  smashing_smooth60_corners(void);          // 0 steady (between whole pixels), 1 whole pixels (as the game stores them)
+void smashing_smooth60_set_corners(int corners);
