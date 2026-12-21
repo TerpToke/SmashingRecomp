@@ -8,7 +8,8 @@
 //    psx_menu_host.h and recomp-ui's docs/RUNTIME_UI.md give for a title that
 //    wants the full menu.
 // 2. Add a "Smashing" page with our own rows (recomp-ui title rows,
-//    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status;
+//    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status,
+//    GPU (smashing_gpu.cpp);
 //    and a "Graphics debug" page: 60 FPS panel, picture and timing
 //    switches, and the frame recorder (smashing_gfxdebug.cpp).
 //    The overlay draws through the title HUD hooks in the same recomp-ui
@@ -29,6 +30,7 @@
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
 #include "smashing_gfxdebug.h"
+#include "smashing_gpu.h"
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
@@ -36,8 +38,9 @@
 namespace {
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD };
+enum { ROW_OVERLAY, ROW_DISCORD, ROW_GPU, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
+const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
 const char *const kS60ModeChoices[] = {"In-between frames", "Capture only"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
@@ -51,6 +54,12 @@ const RecompRuntimeUiItem kRows[] = {
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
+    {"title.gpu", "Smashing", "GPU",
+     "Which graphics chip draws the game on a PC that has two. Auto uses the "
+     "dedicated GPU, unless you picked one for Smashing in Windows' graphics "
+     "settings. Takes effect the next time Smashing starts. The performance "
+     "overlay's Full view names the GPU in use.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kGpuChoices, 3, nullptr},
     // Graphics debug: 60 FPS development switches and the frame recorder.
     {"title.gfx_panel", "Graphics debug", "60 FPS panel",
      "Every 60 FPS readout in its own window on the left, apart from the "
@@ -82,6 +91,7 @@ const RecompRuntimeUiItem kRows[] = {
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &kRows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
     if (item == &kRows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
+    if (item == &kRows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
     if (item == &kRows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
     if (item == &kRows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
@@ -91,6 +101,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &kRows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
     if (item == &kRows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
+    if (item == &kRows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
     if (item == &kRows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
     if (item == &kRows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
     if (item == &kRows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
