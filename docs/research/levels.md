@@ -35,6 +35,14 @@ All 46 have been named and checked by loading each one.
   `0x8001D2D0` sees the flag and loads the level through `0x8001CCB4`.
   `0x8001CB3C` starts a level; the boot code calls it with 35 (TITL).
 
+Loading a level does not set the camera lens. `set_lens(h)` at `0x8001AFC0`
+stores the lens at `0x800C94E0` and tail-calls `SetGeomScreen`. Only the
+MENU.BIN overlay calls it: 192 for the Comvee (level 44), 440 for the other
+levels it runs. When you leave the Comvee, it calls `set_lens(440)` right before
+`go_to_level` (`0x801F7604`). Anything that jumps out of the Comvee another
+way has to do the same, or the next level's 3D is drawn at 192/440 = 44%
+size around the screen centre, over a full-size backdrop.
+
 The level select hooks that per-frame check and asks for a level change the
 same way an exit would, so the game loads it through its own code. Progress
 and the memory card are not written.

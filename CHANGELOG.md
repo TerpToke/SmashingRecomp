@@ -6,6 +6,13 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Level select: picking a level while inside the Comvee (the Game Select
+  room) no longer shrinks everything 3D toward the middle of the picture. In
+  Raven Lunatics that put Eliza in the water instead of on the shore. The
+  Comvee uses a wider camera lens than the levels do, and the jump now
+  switches it back first, the way the game does when you leave by the map.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added
