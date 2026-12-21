@@ -61,7 +61,7 @@ you've visited.
 | **Latest release** | [v0.4.0](../../releases/tag/v0.4.0), 21 December 2026 |
 | **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
-| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
+| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips, and [QuiverLauncher](https://github.com/tgeorgiadis/quiver-launcher)'s catalog |
 
 ## Requirements
 
