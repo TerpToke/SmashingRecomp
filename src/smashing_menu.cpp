@@ -11,7 +11,9 @@
 //    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status,
 //    GPU (smashing_gpu.cpp);
 //    and a "Graphics debug" page: 60 FPS panel, picture and timing
-//    switches, and the frame recorder (smashing_gfxdebug.cpp).
+//    switches, and the frame recorder (smashing_gfxdebug.cpp); and a
+//    "Level select" page with a folder per country, one row per level
+//    (smashing_levelselect.cpp, mod "Level select").
 //    The overlay draws through the title HUD hooks in the same recomp-ui
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without that change the page
 //    is simply absent and everything else still works.
@@ -31,6 +33,7 @@
 #include "recomp_ui_psx_menu.h"
 #include "smashing_gfxdebug.h"
 #include "smashing_gpu.h"
+#include "smashing_levelselect.h"
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
@@ -38,7 +41,8 @@
 namespace {
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_OVERLAY, ROW_DISCORD, ROW_GPU, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD };
+enum { ROW_OVERLAY, ROW_DISCORD, ROW_GPU, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+       ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
 const char *const kS60ModeChoices[] = {"In-between frames", "Capture only"};
@@ -88,36 +92,70 @@ const RecompRuntimeUiItem kRows[] = {
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
 };
 
+// The fixed rows, then one Level select row per level (smashing_level_entries
+// order). Built once, before the window opens; the menu keeps pointers into it.
+RecompRuntimeUiItem g_rows[ROW_FIXED_COUNT + SMASHING_LEVEL_COUNT];
+constexpr size_t kRowCount = sizeof g_rows / sizeof g_rows[0];
+static_assert(kRowCount <= RECOMP_UI_PSX_MENU_MAX_TITLE_ROWS,
+              "recomp-ui would drop rows: the Level select needs its 96-row cap");
+
+void build_rows() {
+    static_assert(sizeof kRows / sizeof kRows[0] == ROW_FIXED_COUNT, "row enum");
+    for (size_t i = 0; i < ROW_FIXED_COUNT; ++i) g_rows[i] = kRows[i];
+    for (size_t i = 0; i < SMASHING_LEVEL_COUNT; ++i) {
+        const SmashingLevelEntry &e = smashing_level_entries[i];
+        g_rows[ROW_FIXED_COUNT + i] = RecompRuntimeUiItem{
+            e.key, e.section, e.label, e.description,
+            RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr};
+    }
+}
+
+// The level a Level select row sends the game to, or -1 for any other row.
+int level_of(const RecompRuntimeUiItem *item) {
+    if (item < &g_rows[ROW_FIXED_COUNT] || item >= g_rows + kRowCount) return -1;
+    return smashing_level_entries[item - &g_rows[ROW_FIXED_COUNT]].id;
+}
+
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
-    if (item == &kRows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
-    if (item == &kRows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
-    if (item == &kRows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
-    if (item == &kRows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
-    if (item == &kRows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
-    if (item == &kRows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
-    if (item == &kRows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
+    if (item == &g_rows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
+    if (item == &g_rows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
+    if (item == &g_rows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
+    if (item == &g_rows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
+    if (item == &g_rows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
+    if (item == &g_rows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
+    if (item == &g_rows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
-    if (item == &kRows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
-    if (item == &kRows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
-    if (item == &kRows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
-    if (item == &kRows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
-    if (item == &kRows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
-    if (item == &kRows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
-    if (item == &kRows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
+    if (item == &g_rows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
+    if (item == &g_rows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
+    if (item == &g_rows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
+    if (item == &g_rows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
+    if (item == &g_rows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
+    if (item == &g_rows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
+    if (item == &g_rows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
     return 0;
 }
 int row_run(void *, const RecompRuntimeUiItem *item) {
-    if (item == &kRows[ROW_RECORD]) return smashing_record_start();
+    if (item == &g_rows[ROW_RECORD]) return smashing_record_start();
+    const int level = level_of(item);
+    if (level >= 0) {
+        if (!smashing_levelselect_go(level)) return 0;
+#if defined(RECOMP_UI_PSX_TITLE_ACTION_CLOSE)
+        return RECOMP_UI_PSX_TITLE_ACTION_CLOSE;  // straight back to the game
+#else
+        return 1;
+#endif
+    }
     return 0;
 }
 int row_enabled(void *, const RecompRuntimeUiItem *item) {
     // No application ID built in: the row shows, greyed out.
-    if (item == &kRows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
-    if (item == &kRows[ROW_S60_MODE] || item == &kRows[ROW_S60_TIMING] ||
-        item == &kRows[ROW_S60_POINT])
+    if (item == &g_rows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
+    if (item == &g_rows[ROW_S60_MODE] || item == &g_rows[ROW_S60_TIMING] ||
+        item == &g_rows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
+    if (level_of(item) >= 0) return smashing_levelselect_enabled();
     return 1;
 }
 
@@ -128,7 +166,7 @@ void hud_draw(void *, int w, int h) { smashing_overlay_hud_draw(w, h); }
 #endif
 
 const RecompUiPsxTitleRows kTitleRows = {
-    kRows, sizeof kRows / sizeof kRows[0], nullptr,
+    g_rows, kRowCount, nullptr,
     row_get, row_set, row_run, row_enabled,
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_HUD)
     hud_setup, hud_active, hud_draw,
@@ -140,6 +178,7 @@ struct SmashingMenu {
     SmashingMenu() {
         psx_menu_set_provider(recomp_ui_psx_menu_provider());
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
+        build_rows();
         recomp_ui_psx_menu_set_title_rows(&kTitleRows);
 #endif
     }
