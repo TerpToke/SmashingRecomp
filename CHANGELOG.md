@@ -13,10 +13,9 @@ All notable changes to Smashing are recorded here. The format follows
   The Nile's turtles and crocodiles cross the same way and get the same fix.
 - 60 FPS: the bird over the Nile and the fish in Raven Lunatics no longer flash
   halfway across the picture when the game sends them back to their start.
-- 60 FPS: slow things, like the Nile's turtles, no longer flicker or pulse as
-  if split along a diagonal. While 60 FPS is on, 3D is placed exactly instead
-  of being rounded to whole PlayStation pixels, in the game's own pictures too.
-  With 60 FPS off, the picture is the same as before.
+- 60 FPS: slow things, like the Nile's turtles, no longer flicker as if split
+  along a diagonal. The in-between pictures rounded each corner to a whole
+  PlayStation pixel, and now place it between the two game frames.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The

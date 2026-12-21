@@ -445,33 +445,3 @@ frames by 0.75 pixel or more:
 |---|---|---|
 | whole-pixel corners | 157 | 0 |
 | anchored corners | 0 | 0 |
-
-### The pulse that was left: the game's own pictures bend
-
-With the split gone Cam still saw a pulse: the head half of a turtle jitters,
-then about a second later the bottom half. Their record shows it in the game
-images themselves: the front turtle moves about 1.8 pixels per game image, but
-its upper half moves only 1.3 between two of them, and its lower half between
-the next two. The game stores whole pixels, so the corners of a slow flat piece
-step at different moments. In-betweens halfway between bent pictures bend too.
-
-PGXP exists for this but doesn't reach this game: release builds leave its
-instruction hooks out (`-DPSX_PGXP_VARIANT=OFF`), and without them only the
-position cache is left, which hands 512-SX corners fractions of unrelated
-vertices (see "Matching the native renderer"). The 60 FPS capture already knows
-which vertex each packet corner came from, so at each flip, before the game
-draws frame n, `place_corners` gives the renderer the exact projection of every
-tagged corner (`pgxp_set_word_position`, new in psxrecomp). The position cache
-and its half-pixel clamp are off while this runs. Whole pixels sit half a pixel
-off the exact position on average (SX is truncated, then mirrored); the exact
-position carries that half so nothing shifts against the backdrop. In-betweens
-follow by the same per-corner lookup as before.
-
-Only with 60 FPS on, never in Capture only. F10 > Graphics debug > "60 FPS 3D
-corners" switches back to whole pixels live. Things the capture doesn't see
-(2D, shadows) stay on whole pixels.
-
-Desk test, the same scene with the real pgxp.cpp, over 236 triangle steps of
-the sliding quad: whole pixels bend it by half a pixel or more in 192 (up to
-1 pixel), steady corners in none (at most 0.01), and the mean position differs
-by 0.02 pixel.
