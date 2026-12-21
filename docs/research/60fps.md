@@ -15,8 +15,8 @@ Date: 14 December 2026.
   triangles tagged, about 13 µs a frame.
 - At each flip, nodes are paired with the previous frame's by identity: the
   game entity being drawn, its model, then the mesh within it. Anything
-  ambiguous is not interpolated, and neither is a thing that jumped (see
-  "Melting ice").
+  ambiguous is not interpolated, and neither is a log, floe, turtle or
+  crocodile on the frame the game moves it across the river (see "Melting ice").
 - Each node matrix is split into rotation and scale; rotations are slerped,
   quantised back to GTE registers, and corners re-projected bit-exactly
   (RTPS with the GTE's own truncation and reciprocal divide; lens read live
@@ -363,14 +363,34 @@ it, so for one in-between those floes were drawn halfway to their neighbour.
 Pairing now starts from the entity. Walks with no known entity pair by draw
 order, and only while their number stays the same.
 
-The logs and floes also re-enter at the other bank (`0x801f9c8c` sets their x
-to the far marker in one step). The in-between drew them mid-river. A walk
-whose corners jump more than 6 pixels, and more than 4 times their recent
-steps, now keeps frame n's position for that one in-between. The limits are
-chosen, not measured. The 60 FPS panel counts them as `jumped`.
+The logs also share one model, so the same mix-up reached them.
+
+Separately, logs and floes re-enter at the other bank: `0x801f9c8c` sets their
+x to the far marker in one step, and sets entity +0xaf at the same moment (the
+next update clears it). Correct pairing alone still draws that one in-between
+mid-river, because it is the same entity in both frames. The Nile's turtles
+and crocodiles run the same code (`0x801f97f4`, `0x801f9820`). While the flag
+is set the walk now keeps frame n's position. The 60 FPS panel counts these as
+`crossed`. The kinds are recognised by their update and release routines,
+which the mode table at `0x8006226c` gives to those four kinds only.
+
+The first version of this fix (PR 27) guessed instead: it held anything whose
+corners moved more than 6 pixels and 4 times their recent steps, in every
+level. Those numbers were picked, not measured, and are gone.
+
+What is not covered: other things that a level puts straight at a new place
+while they stay visible (the fish in Raven Lunatics restart at the river's edge
+this way) are blended for one in-between, as in v0.4.0. No signal shared by all
+levels marks those writes; each would need its own rule, if one is ever seen.
 
 Desk test (five things sharing one model, a mesh and a whole entity blinking,
-wrap at the edge, an animation that restarts), run through the real hooks:
-before, 29 triangles drawn toward a neighbour and 4 mid-river; after, none.
+the river crossing, an animation that restarts), run through the real hooks:
+
+| | toward a neighbour | mid-river |
+|---|---|---|
+| v0.4.0 | 29 | 4 |
+| entity pairing only | 0 | 4 |
+| entity pairing and the river flag | 0 | 0 |
+
 That the melt animation hides meshes is inferred from the code, not read from
 the model data, which is only on the disc.
