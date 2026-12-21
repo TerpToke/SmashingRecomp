@@ -7,6 +7,9 @@ All notable changes to Smashing are recorded here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- 60 FPS: ice floes and logs in Raven Lunatics no longer flicker when a floe
+  melts or freezes again, or when one leaves one side of the river and comes
+  back on the other. The in-between pictures mixed up floes that look alike.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
