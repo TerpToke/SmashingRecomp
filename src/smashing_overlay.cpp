@@ -586,8 +586,8 @@ void draw_smooth60_panel(int width, ImFont *sm) {
                           n.geometry ? "on" : "off", n.texture_correction ? "on" : "off",
                           n.persp_armed, n.persp_attempts, kFilter[n.filter < 4 ? n.filter : 0]);
             text(sm, n.persp_armed ? kEmber : kText, buf);
-            std::snprintf(buf, sizeof buf, "corners %u  pgxp %u (cache %u, flow %u, sub-px %u, steady %u)  anchored %u  grid %u  off %u",
-                          n.corners, n.fallback + n.dataflow, n.fallback, n.dataflow, n.subpixel, n.steady,
+            std::snprintf(buf, sizeof buf, "corners %u  pgxp %u (cache %u, flow %u, sub-px %u)  anchored %u  grid %u  off %u",
+                          n.corners, n.fallback + n.dataflow, n.fallback, n.dataflow, n.subpixel,
                           n.anchored, n.gte_grid, n.grid_off);
             text(sm, n.subpixel ? kEmber : kText, buf);
             const SmashingSmooth60Edge &e = sm60.edge;
