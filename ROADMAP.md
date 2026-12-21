@@ -131,6 +131,16 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | The game's password system documented | Done | Four symbols A to P are numbers 0 to 15; `PPPP` unlocks every chapter without the finished flag |
 | GPU choice: Auto, Dedicated or Integrated | Done | F10 → Smashing → GPU; the Full overlay names the GPU drawing the game |
 
+### v0.4.1 — Steadier 60 FPS and level select
+
+**0.4.1** (released 21 December 2026) fixes two problems found while playing
+0.4.0.
+
+| Item | Status | Notes |
+|---|---|---|
+| Ice and logs in Raven Lunatics no longer flicker at 60 FPS | Done | Identical floes are now told apart by the game's own object for each one, and a jump across the river isn't blended. See [docs/research/60fps.md](docs/research/60fps.md) |
+| Level select from the Game Select room draws levels at the right size | Done | The Comvee's wider camera lens is switched back before the jump |
+
 ### Next
 
 | Item | Status | Notes |
