@@ -498,8 +498,11 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     if (smashing_smooth60_stats(&sm60)) {
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
         label(sm, sm60.smooth ? "60 FPS" : "60 FPS CAPTURE");
-        std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u  refused %u  verify fail %u",
-                      sm60.shown, sm60.rendered, sm60.jobs_built, sm60.jobs_refused, sm60.verify_fail);
+        // Two lines: on one, the panel's width clipped the verify count.
+        std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u",
+                      sm60.shown, sm60.rendered, sm60.jobs_built);
+        text(sm, kText, buf);
+        std::snprintf(buf, sizeof buf, "refused %u  verify fail %u", sm60.jobs_refused, sm60.verify_fail);
         text(sm, sm60.verify_fail ? kEmber : kText, buf);
         if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > 60 FPS panel");
     }
