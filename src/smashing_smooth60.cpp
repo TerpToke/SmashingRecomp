@@ -104,21 +104,26 @@ constexpr double kCutCameraDegrees = 30.0;
 constexpr double kCutCameraMove = 2048.0;
 constexpr double kCutMinMatchedNodes = 0.5;
 
-// Jump guard, per drawn thing: when any of its corners moves further on screen
-// than kJumpPixels and more than kJumpRatio times what it moved in recent
-// steps, it did not travel there. It was put there (a log that leaves one
-// side of the river re-enters at the other) or its animation restarted, and a
-// halfway position would be one the game never passes through. It then keeps
-// frame n's position for that one in-between. Chosen values, not measured.
-constexpr int32_t kJumpPixels = 6;
-constexpr int32_t kJumpRatio = 4;
-
 // 0x8001e2e4 draws one game entity (s1): it poses the entity's model, which
 // every entity of that kind shares, and walks it with the call that returns
 // here. The model pointer comes from a table indexed by entity +0x2c.
 constexpr uint32_t kEntityDrawReturn = 0x8001E39Cu;
 constexpr uint32_t kModelTable = 0x800C8AF8u;
 constexpr uint32_t kEntityModelIndex = 0x2Cu;
+
+// Raven Lunatics' logs and floes, and the turtles and crocodiles on the Nile,
+// leave one side of the river and re-enter at the other. The update routine
+// that puts them there sets entity +0xaf in the same step and clears it on the
+// next one, so while it is set the thing did not travel from where it was and
+// has no halfway position. Entities of those kinds are recognised by their own
+// update (+0x30) and release (+0x3c) routines, which no other kind shares.
+constexpr uint32_t kEntityUpdate = 0x30u;
+constexpr uint32_t kEntityRelease = 0x3Cu;
+constexpr uint32_t kEntityCrossed = 0xAFu;
+constexpr struct { uint32_t update, release; } kRiverKinds[] = {
+    {0x801F9540u, 0x801F9E18u},   // RAVEN: log, iceberg
+    {0x801F8B40u, 0x801F99A0u},   // NILE: turtle, croc
+};
 
 enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
 
@@ -131,8 +136,6 @@ struct Vert {
     uint8_t weld;        // byte 7: weld slot
     int32_t owner;       // index of the vertex whose screen position this one uses
     uint32_t node;       // index into Scene::nodes
-    int16_t sx, sy;      // projected with the node's own matrix
-    bool on;             // in front of the near limit (sx, sy usable)
 };
 
 // One walk of a model's node tree: one drawn thing.
@@ -140,9 +143,7 @@ struct Walk {
     uint32_t object;         // the model
     uint32_t entity;         // the game entity it was drawn for (0: not known)
     uint32_t ordinal;        // earlier walks this frame with the same object and entity
-    // Furthest any corner moved on screen in recent steps, halving each frame:
-    // animations that hold a pose for a frame or two alternate 0 and a step.
-    int32_t recent = 0;
+    bool crossed;            // just put on the other side of the river (kEntityCrossed)
 };
 
 struct Node {
@@ -249,10 +250,18 @@ uint32_t drawn_entity(const CPUState *cpu, uint32_t model) {
     return e;
 }
 
+bool entity_crossed(uint32_t e) {
+    for (const auto &k : kRiverKinds)
+        if (rd32(e + kEntityUpdate) == k.update && rd32(e + kEntityRelease) == k.release)
+            return ((rd32(e + (kEntityCrossed & ~3u)) >> ((kEntityCrossed & 3u) * 8)) & 0xFFu) != 0;
+    return false;
+}
+
 void begin_walk(uint32_t object, uint32_t entity) {
     Walk w{};
     w.object = object;
     w.entity = entity;
+    w.crossed = entity && entity_crossed(entity);
     for (const Walk &o : g_cap.building.walks)
         if (o.object == object && o.entity == entity) ++w.ordinal;
     g_cap.building.walks.push_back(w);
@@ -269,9 +278,6 @@ void on_object_root(CPUState *cpu, uint32_t) {
     begin_walk(g_cap.object, drawn_entity(cpu, g_cap.object));
     reset_welds();
 }
-
-bool gte_rtps(const int32_t *rot, const int32_t *trans, const Node &n, int32_t vx, int32_t vy,
-              int32_t vz, int32_t &sx, int32_t &sy);
 
 void capture_node(CPUState *cpu, bool morph) {
     Scene &s = g_cap.building;
@@ -323,10 +329,6 @@ void capture_node(CPUState *cpu, bool morph) {
             int32_t &slot = g_cap.weld[v.weld];
             if (slot < 0) slot = self; else v.owner = slot;
         }
-        int32_t sx = 0, sy = 0;
-        v.on = gte_rtps(n.rot, n.trans, n, v.x, v.y, v.z, sx, sy);
-        v.sx = (int16_t)sx;
-        v.sy = (int16_t)sy;
         s.verts.push_back(v);
     }
     s.nodes.push_back(n);
@@ -1193,39 +1195,6 @@ void note_edge(Replay &r, FrameCounters &fc, uint32_t op, double x0, double y0, 
     }
 }
 
-// Measures how far each walk moved on screen since prev and unpairs the ones
-// that jumped (see kJumpPixels). The whole walk is held, never single nodes,
-// so a character cannot come apart. Returns how many were held.
-uint32_t hold_jumps(const Scene &prev, Scene &cur, const std::vector<int32_t> &walk_match,
-                    std::vector<int32_t> &match) {
-    std::vector<int32_t> step(cur.walks.size(), 0);
-    for (size_t i = 0; i < cur.nodes.size(); ++i) {
-        if (match[i] < 0) continue;
-        const Node &n = cur.nodes[i], &p = prev.nodes[(size_t)match[i]];
-        int32_t &far = step[n.walk];
-        for (uint32_t k = 0; k < n.vert_count; ++k) {
-            const Vert &a = prev.verts[p.first_vert + k], &b = cur.verts[n.first_vert + k];
-            if (a.on && b.on) far = std::max({far, std::abs(b.sx - a.sx), std::abs(b.sy - a.sy)});
-        }
-    }
-    std::vector<uint8_t> held(cur.walks.size(), 0);
-    uint32_t count = 0;
-    for (size_t i = 0; i < cur.walks.size(); ++i) {
-        if (walk_match[i] < 0) continue;
-        const int32_t before = prev.walks[(size_t)walk_match[i]].recent;
-        held[i] = step[i] > kJumpPixels && step[i] > before * kJumpRatio;
-        count += held[i];
-        // A jump counts as fast motion, but not at its full size: something
-        // that really did start moving that fast is smoothed from the next
-        // step on, and a second jump soon after is still seen as one.
-        const int32_t moved = held[i] ? std::min(step[i], kJumpRatio * std::max(before, kJumpPixels)) : step[i];
-        cur.walks[i].recent = std::max(moved, before / 2);
-    }
-    for (size_t i = 0; i < cur.nodes.size(); ++i)
-        if (held[cur.nodes[i].walk]) match[i] = -1;
-    return count;
-}
-
 bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                SmashingSmooth60Stats &st) {
     // Pair nodes by explicit identity: the thing drawn (entity and model),
@@ -1262,7 +1231,10 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         ++st.cuts;
         return false;
     }
-    st.jumped = hold_jumps(prev, cur, walk_match, match);
+    // A thing that was just put on the other side of the river stays at frame n.
+    for (const Walk &w : cur.walks) st.crossed += w.crossed;
+    for (size_t i = 0; i < cur.nodes.size(); ++i)
+        if (cur.walks[cur.nodes[i].walk].crossed) match[i] = -1;
 
     Midpoint mp;
     MidpointCounts mc;
