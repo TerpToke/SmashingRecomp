@@ -59,9 +59,9 @@ you've visited.
 | | |
 |---|---|
 | **Latest release** | [v0.4.0](../../releases/tag/v0.4.0), 21 December 2026 |
-| **Game** | Complete and playable from start to finish |
+| **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
-| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
+| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips, and [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing) |
 
 ## Requirements
 
@@ -150,7 +150,8 @@ new version's folder before you play.
   30 FPS timing
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
   part or golf hole, plus two golf test levels the developers left on the
-  disc. Your save isn't touched. Turn it off in the **Mods** tab
+  disc. It goes through the game's own level-change code, so your save isn't
+  touched. Turn it off in the **Mods** tab
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
@@ -202,13 +203,30 @@ Postcards appear for chapters you've finished, so a fresh save has an empty
 map. They come from your disc each time the launcher starts, whether it is a
 `.cue`/`.bin`, `.iso` or `.chd`.
 
+**I'm stuck on a level.**
+Press **F10**, open **Level select**, and jump to the next chapter or part.
+Or type the password **PPPP** on the title menu's Password screen: it's the
+game's own password system, and PPPP unlocks every chapter without marking
+the game as finished. How both work is in
+[docs/research/levels.md](docs/research/levels.md).
+
+**What are the golf test levels?**
+Two levels left on the disc that we haven't found a way into in normal play:
+a bare grid with a sky-high camera where Eliza can still hit a ball, and a
+greybox golf hole with a bunker, a pond and a flag. They look like the
+developers' test rooms for the golf game, and the level select lists them
+under *Golf test levels*.
+
 **Why does the game run at 30 FPS?**
 That is the original game's design: it renders one frame for every two screen
 refreshes, and its game logic advances one step per frame, so simply
 unlocking it would make everything run at double speed. Smashing keeps that.
 The experimental **60 FPS** mod (the launcher's Mods tab) adds an in-between picture
 on every other refresh instead, so the game still runs at its own 30 FPS
-underneath. How it works is in [docs/research/60fps.md](docs/research/60fps.md).
+underneath. Each in-between is built from the game's own 3D, projected with
+the same arithmetic as the PlayStation's geometry chip, and checked against
+the real frames first; if it doesn't line up, you see the original frame.
+How it works is in [docs/research/60fps.md](docs/research/60fps.md).
 
 **Is there a widescreen mode?**
 Not yet, and probably not soon. It was built and tried: the game's
@@ -243,7 +261,10 @@ and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
 level select for anyone stuck on a hard level, and a GPU choice. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
-- **Quality:** HD texture packs and better cutscene presentation
+- **Cutscenes:** an optional remastered (upscaled) version of the game's
+  videos, with the original sound and timing; the swap-in hook already exists
+- **Picture:** a choice between the whole frame the game draws (a little more
+  of the world map) and the game's own display window; HD texture packs
 - **Performance:** 60 FPS out of experimental, per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
 - **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
