@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.3.2-f2872b" alt="Release: v0.3.2">
+  <img src="https://img.shields.io/badge/release-v0.4.0-f2872b" alt="Release: v0.4.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -58,7 +58,7 @@ you've visited.
 
 | | |
 |---|---|
-| **Latest release** | [v0.3.2](../../releases/tag/v0.3.2), 20 December 2026 |
+| **Latest release** | [v0.4.0](../../releases/tag/v0.4.0), 21 December 2026 |
 | **Game** | Complete and playable from start to finish |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
 | **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
@@ -100,8 +100,8 @@ is the `.bin` on its own without its `.cue`.
 **Installing through DecompBuddy?** DecompBuddy asks for one disc file and, by
 default, moves it into the game's `Game Files` folder. Give it the `.bin` (or
 a `.chd`), then select that file in Smashing's launcher. If you give it the
-`.cue`, only the `.cue` moves and its `.bin` stays behind. From the next
-release the launcher names the missing file instead of refusing the disc.
+`.cue`, only the `.cue` moves and its `.bin` stays behind, and the launcher
+names the missing file instead of refusing the disc.
 
 ### Staying up to date
 
@@ -145,11 +145,18 @@ new version's folder before you play.
 
 **Play**
 - Original 30 FPS game speed and timing
+- 60 FPS (experimental, off until you turn it on in the launcher's **Mods** tab):
+  in-between pictures so the 3D moves at 60 while the game keeps its own
+  30 FPS timing
+- Level select: **F10 → Level select**, sorted by country, for any chapter,
+  part or golf hole, plus two golf test levels the developers left on the
+  disc. Your save isn't touched. Turn it off in the **Mods** tab
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
-  dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins)
+  dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
+  **F10 → Smashing → GPU** lets you choose Auto, Dedicated or Integrated
 
 **Extras**
 - Performance overlay (Compact or Full, with a frame-time graph and the
@@ -195,12 +202,13 @@ Postcards appear for chapters you've finished, so a fresh save has an empty
 map. They come from your disc each time the launcher starts, whether it is a
 `.cue`/`.bin`, `.iso` or `.chd`.
 
-**Why 30 FPS?**
+**Why does the game run at 30 FPS?**
 That is the original game's design: it renders one frame for every two screen
 refreshes, and its game logic advances one step per frame, so simply
-unlocking it would make everything run at double speed. Smashing preserves
-the original. A real 60 FPS mode would need generated in-between frames, and
-it is being [researched](docs/research/60fps.md).
+unlocking it would make everything run at double speed. Smashing keeps that.
+The experimental **60 FPS** mod (the launcher's Mods tab) adds an in-between picture
+on every other refresh instead, so the game still runs at its own 30 FPS
+underneath. How it works is in [docs/research/60fps.md](docs/research/60fps.md).
 
 **Is there a widescreen mode?**
 Not yet, and probably not soon. It was built and tried: the game's
@@ -231,11 +239,12 @@ with the game's own postcards pinned to it. **0.3.1** tidied the window and
 added opt-in updates, so it's the last version you need to download by hand.
 **0.3.2** made discs friendlier: postcards from `.chd`, a disc check that
 runs once instead of every start, plain messages when a file goes missing,
-and fuller Controls and Memory Cards tabs. After that:
+and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
+level select for anyone stuck on a hard level, and a GPU choice. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Quality:** HD texture packs and better cutscene presentation
-- **Performance:** a 60 FPS investigation, per-level baselines, Linux and Steam Deck
+- **Performance:** 60 FPS out of experimental, per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
 - **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
   brand-asset generator, packaged for any psxrecomp game
