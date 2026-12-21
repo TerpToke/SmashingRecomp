@@ -952,6 +952,43 @@ bool copy_rect(Replay &r, const uint32_t *w, FrameCounters &fc) {
     return true;
 }
 
+// A single line (GP0 0x40-0x47 flat, 0x50-0x57 shaded) as the native renderer
+// draws it above 1x: a quad one native pixel thick, one pixel per step along
+// the longer axis, with both end pixels covered (line_to_quad in
+// gpu_gl_renderer.c). It stays at frame n's position, like a sprite.
+void replay_line(Replay &r, const uint32_t *w) {
+    const uint32_t op = w[0] >> 24;
+    const bool shaded = op & 0x10, semi = op & 2;
+    const uint32_t v0 = w[1], v1 = w[shaded ? 3 : 2];
+    const int32_t ix0 = sext11(v0 & 0xFFFFu), iy0 = sext11(v0 >> 16);
+    const int32_t ix1 = sext11(v1 & 0xFFFFu), iy1 = sext11(v1 >> 16);
+    // The GPU itself skips a line longer than this.
+    if (std::abs(ix1 - ix0) >= 1024 || std::abs(iy1 - iy0) >= 512) return;
+    const double x0 = ix0 + 0.5, y0 = iy0 + 0.5, x1 = ix1 + 0.5, y1 = iy1 + 0.5;
+    const double dx = x1 - x0, dy = y1 - y0;
+    double ex, ey, nx = 0, ny = 0;   // half a pixel along, and across
+    if (std::fabs(dx) >= std::fabs(dy)) {
+        ex = dx < 0 ? -0.5 : 0.5;
+        ey = dx != 0 ? ex * dy / dx : 0.0;
+        ny = 0.5;
+    } else {
+        ey = dy < 0 ? -0.5 : 0.5;
+        ex = ey * dx / dy;
+        nx = 0.5;
+    }
+    const double ax = x0 - ex, ay = y0 - ey, bx = x1 + ex, by = y1 + ey;
+    const uint32_t c0 = w[0] & 0xF8F8F8u, c1 = shaded ? w[2] & 0xF8F8F8u : c0;
+    const int none[4] = {0, 0, 0, 0}, zuv[3] = {0, 0, 0};
+    const bool dither = shaded && ((r.e1 >> 9) & 1);
+    const uint32_t mat = push_material(r, material(r, false, false, semi, r.e1, 0, dither, none));
+    { const double tx[3] = {ax - nx, bx - nx, ax + nx}, ty[3] = {ay - ny, by - ny, ay + ny};
+      const uint32_t col[3] = {c0, c1, c0};
+      push_tri(r, mat, tx, ty, zuv, zuv, col); }
+    { const double tx[3] = {bx - nx, ax + nx, bx + nx}, ty[3] = {by - ny, ay + ny, by + ny};
+      const uint32_t col[3] = {c1, c0, c1};
+      push_tri(r, mat, tx, ty, zuv, zuv, col); }
+}
+
 struct PolyWords {
     int n;
     uint32_t xy_word[4];   // index of each corner's position word in the command
@@ -1601,8 +1638,10 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     }
                 } else if (op == 0xE3 || op == 0xE4) {
                     // Drawing area: the frame's own buffer setup.
+                } else if (op >= 0x40 && op < 0x60 && !(op & 8)) {
+                    replay_line(r, words);
                 } else if (op >= 0x40 && op < 0x60) {
-                    ++fc.lines;
+                    ++fc.lines;   // polylines
                 } else {
                     if (!fc.unsupported_op) fc.unsupported_op = op | 0x100u;
                     ++fc.unsupported;

@@ -18,6 +18,8 @@ All notable changes to Smashing are recorded here. The format follows
   PlayStation pixel, and now place it between the two game frames.
   Their textures also follow the two game frames, so one half no longer shifts
   on its own.
+- 60 FPS: Grin and Capybara It now runs at 60. Its rain kept the whole level at
+  30.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
