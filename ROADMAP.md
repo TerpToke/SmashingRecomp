@@ -143,7 +143,7 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | 3D textures no longer jump by a texel | Done | A PC renderer bug, with 60 FPS on or off; closer to the PlayStation. Fixed in psxrecomp |
 | Level select from the Game Select room draws levels at the right size | Done | The Comvee's wider camera lens is switched back before the jump |
 | Level select opens the Sphinx's throne room on the right camera | Done | Sphinx Jinx, part 7. See [docs/research/levels.md](docs/research/levels.md) |
-| One-off scripted moves in the Night and Savannah levels | Planned | Can still blur for a single in-between picture |
+| One-off scripted moves at 60 FPS, in every level | Built | No longer blur for an in-between picture. Found in the game's code. The build had a general pass in game, not a check of each moment. See [docs/research/60fps.md](docs/research/60fps.md) |
 
 ### Next
 
