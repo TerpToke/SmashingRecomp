@@ -15,8 +15,7 @@ arrive when you ask for them, a 60 FPS mode that leaves the game's own timing
 alone, and a level select built on the game's own level-change code.
 
 What's left is polish, reach and sharing. Polish: 60 FPS out of experimental,
-remastered cutscenes, a "What's new" panel, per-level checks against the
-original. Reach: Linux, the
+a "What's new" panel, per-level checks against the original. Reach: Linux, the
 Steam Deck, more installers. Sharing: packaging the pieces that aren't
 specific to this game so other ports can use them.
 
@@ -151,7 +150,6 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | Item | Status | Notes |
 |---|---|---|
 | 60 FPS out of experimental | Next | More levels, scrolling scenes and camera cuts, wider testing |
-| Remastered cutscenes (optional, upscaled) | Research | psxrecomp already swaps in HD frames from a pack, matched to the game's own video; needs a pack builder and a player setting. Audio, timing and skips stay the game's |
 | Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |
@@ -180,7 +178,6 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | 16:9 widescreen | Shelved | Backgrounds are painted at 512 pixels wide and the 3D scenery stops at the same edges, so there is nothing to show in the extra space. See [docs/research/widescreen.md](docs/research/widescreen.md) |
 | HD texture pack support | Planned | Framework support exists; requires a texture pack and dumping guide |
 | Improved cutscene presentation | Planned | Filtering and scaling presets for full-motion video |
-| HD cutscene replacement | Research | See "Remastered cutscenes" under Next |
 
 ### Frame rate and performance
 
