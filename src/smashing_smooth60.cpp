@@ -142,6 +142,27 @@ constexpr PlacedKind kPlacedKinds[] = {
      1u << 1 | 1u << 6 | 1u << 7 | 1u << 8, 2},
 };
 
+// The game builds its camera matrix as a rotation whose screen-x row is
+// multiplied by 0x1999 (0x8001ace8), because a 512-wide picture has narrow
+// pixels. That stretch is not part of any pose and is taken out before one is
+// split into rotation and scale.
+constexpr double kScreenStretch = 0x1999 / 4096.0;
+
+// The root node's local matrix (a PsyQ MATRIX) is the entity's place and
+// heading in the world; 0x8001e028 writes it just before the walk.
+constexpr uint32_t kModelRoot = 0x10u;
+constexpr uint32_t kNodeLocal = 0x1Cu;
+
+// Entity heading, 4096 = a full turn. The game turns things in two ways. A
+// smooth turn adds up to a fixed step each update (the last argument of
+// 0x8001fc74 and 0x8001fdac); the fastest smooth one is 0x190. A sudden one
+// writes the new heading whole: Eliza facing where the d-pad points
+// (0x801f7660 in MENU.BIN, the same code in the levels), which is at least one
+// eighth of a turn, 0x200. No fixed step in the game lies between the two.
+// Characters that face someone in steps of 0x200 count as sudden too.
+constexpr uint32_t kEntityHeading = 0x5Cu;
+constexpr int32_t kFastestSmoothTurn = 0x190;
+
 enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
 
 // ---------------------------------------------------------------------------
@@ -164,6 +185,10 @@ struct Walk {
     uint32_t state;          // of those kinds: entity state after this frame's update,
     uint32_t part;           //   level part it ran in,
     bool flagged;            //   and whether its flag was set
+    int32_t heading;         // entity heading (0 without an entity)
+    int32_t root[12];        // the root's world matrix: 4.12 rotation, then translation
+    int32_t cam[12];         // the camera it is drawn with, same layout
+    bool facing;             // the model always faces the camera (model flag 1)
 };
 
 struct Node {
@@ -299,11 +324,31 @@ bool was_placed(const Walk &prev, const Walk &cur) {
     return !k.flag && cur.state == k.to && prev.state < 32 && (k.from >> prev.state & 1u);
 }
 
+// A PsyQ MATRIX in guest memory: s16 m[3][3], pad, s32 t[3].
+void read_matrix(uint32_t a, int32_t *m) {
+    for (uint32_t i = 0; i < 9; ++i) {
+        const uint32_t w = rd32(a + i / 2 * 4);
+        m[i] = (int16_t)((i & 1) ? (w >> 16) : (w & 0xFFFFu));
+    }
+    for (uint32_t i = 0; i < 3; ++i) m[9 + i] = (int32_t)rd32(a + 20 + i * 4);
+}
+
+// True when the game wrote a new heading whole instead of turning toward it.
+bool turned_at_once(const Walk &prev, const Walk &cur) {
+    if (!cur.entity) return false;
+    const int32_t d = (cur.heading - prev.heading) & 0xFFF;
+    return std::min(d, 0x1000 - d) > kFastestSmoothTurn;
+}
+
 void begin_walk(uint32_t object, uint32_t entity) {
     Walk w{};
     w.object = object;
     w.entity = entity;
     read_placed(w);
+    if (entity) w.heading = (int16_t)(rd32(entity + kEntityHeading) & 0xFFFFu);
+    read_matrix(rd32(object + kModelRoot) + kNodeLocal, w.root);
+    read_matrix(kCameraMatrix, w.cam);
+    w.facing = (rd32(object) & 1u) != 0;
     for (const Walk &o : g_cap.building.walks)
         if (o.object == object && o.entity == entity) ++w.ordinal;
     g_cap.building.walks.push_back(w);
@@ -554,6 +599,83 @@ Pose blend_pose(const Pose &a, const Pose &b, double alpha) {
     }
     for (int i = 0; i < 9; ++i) out.r[i] = a.r[i] + (b.r[i] - a.r[i]) * alpha;
     return out;
+}
+
+// a after b: the pose of something placed by b inside a.
+Pose compose(const Pose &a, const Pose &b) {
+    Pose out;
+    for (int row = 0; row < 3; ++row) {
+        for (int c = 0; c < 3; ++c)
+            out.r[row * 3 + c] = a.r[row * 3] * b.r[c] + a.r[row * 3 + 1] * b.r[3 + c] +
+                                 a.r[row * 3 + 2] * b.r[6 + c];
+        out.t[row] = a.t[row] + a.r[row * 3] * b.t[0] + a.r[row * 3 + 1] * b.t[1] +
+                     a.r[row * 3 + 2] * b.t[2];
+    }
+    return out;
+}
+
+bool invert(const Pose &p, Pose &out) {
+    const double *m = p.r;
+    const double d = det3(m);
+    if (std::fabs(d) < 1e-6) return false;
+    const double inv[9] = {
+        (m[4] * m[8] - m[5] * m[7]) / d, (m[2] * m[7] - m[1] * m[8]) / d, (m[1] * m[5] - m[2] * m[4]) / d,
+        (m[5] * m[6] - m[3] * m[8]) / d, (m[0] * m[8] - m[2] * m[6]) / d, (m[2] * m[3] - m[0] * m[5]) / d,
+        (m[3] * m[7] - m[4] * m[6]) / d, (m[1] * m[6] - m[0] * m[7]) / d, (m[0] * m[4] - m[1] * m[3]) / d};
+    for (int i = 0; i < 9; ++i) out.r[i] = inv[i];
+    for (int row = 0; row < 3; ++row)
+        out.t[row] = -(inv[row * 3] * p.t[0] + inv[row * 3 + 1] * p.t[1] + inv[row * 3 + 2] * p.t[2]);
+    return true;
+}
+
+// Scales the screen-x row of a camera-space pose.
+Pose stretch_x(Pose p, double by) {
+    for (int c = 0; c < 3; ++c) p.r[c] *= by;
+    p.t[0] *= by;
+    return p;
+}
+
+Pose matrix_pose(const int32_t *m) {
+    Pose p;
+    for (int i = 0; i < 9; ++i) p.r[i] = m[i] / 4096.0;
+    for (int i = 0; i < 3; ++i) p.t[i] = m[9 + i];
+    return p;
+}
+
+// A drawn thing as a whole, in camera space without the screen stretch, and
+// its blend between two frames. The nodes blend inside it, so everything on a
+// character turns around the character; blending each node on its own in camera
+// space sends every joint along a straight line, through the middle on a turn.
+struct WalkBlend {
+    Pose to_prev, to_cur;    // camera space -> the thing's own space
+    Pose at;                 // the blended thing in camera space
+    bool turned = false;     // faces its new heading at once
+};
+
+bool blend_walk(const Walk &prev, const Walk &cur, double alpha, WalkBlend &out) {
+    auto place = [](const Walk &w) {
+        Pose p = stretch_x(compose(matrix_pose(w.cam), matrix_pose(w.root)), 1 / kScreenStretch);
+        if (w.facing)
+            for (int i = 0; i < 9; ++i) p.r[i] = i % 4 == 0;
+        return p;
+    };
+    Pose a = place(prev);
+    const Pose b = place(cur);
+    if (!invert(a, out.to_prev) || !invert(b, out.to_cur)) return false;
+    // A sudden turn has no halfway: the game never shows one, and frame n's
+    // packets only hold the faces that are visible at the new heading. The
+    // in-between has the new heading; position and limbs still blend. At
+    // alpha 0 (debug) the older frame's faces are not available either.
+    out.turned = turned_at_once(prev, cur);
+    if (out.turned) std::copy(b.r, b.r + 9, a.r);
+    out.at = blend_pose(a, b, alpha);
+    return true;
+}
+
+Pose blend_node(const WalkBlend &w, const Node &prev, const Node &cur, double alpha) {
+    const Pose a = compose(w.to_prev, stretch_x(node_pose(prev), 1 / kScreenStretch));
+    const Pose b = compose(w.to_cur, stretch_x(node_pose(cur), 1 / kScreenStretch));
+    return stretch_x(compose(w.at, blend_pose(a, b, alpha)), kScreenStretch);
 }
 
 // GTE perspective divide as the hardware computes it: the unsigned
@@ -1125,6 +1247,7 @@ struct Midpoint {
     const std::vector<int32_t> *match;   // cur node -> prev node or -1
     std::vector<Pose> poses;             // per cur node, blended
     std::vector<uint8_t> pose_ok;
+    std::vector<uint8_t> turned;         // per cur node: its thing turned at once
     double alpha = 0.5;
 };
 
@@ -1156,6 +1279,7 @@ const NativeCorner *prev_corner(const Midpoint &mp, uint32_t owner) {
     const uint32_t ni = mp.cur->verts[owner].node;
     const int32_t pi = (*mp.match)[ni];
     if (pi < 0) return nullptr;
+    if (mp.turned[ni]) return nullptr;   // drawn from another side: nothing to compare
     const size_t i = mp.prev->nodes[(size_t)pi].first_vert + (owner - mp.cur->nodes[ni].first_vert);
     if (i >= mp.prev->native.size() || mp.prev->native[i].kind == NAT_UNKNOWN) return nullptr;
     return &mp.prev->native[i];
@@ -1193,7 +1317,8 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     // of one flat piece round forward and the others back.
     static const NativeCorner kNone;
     const NativeCorner &nc = owner < mp.cur->native.size() ? mp.cur->native[owner] : kNone;
-    const NativeCorner &np = prev_index < mp.prev->native.size() ? mp.prev->native[prev_index] : kNone;
+    const NativeCorner &np = prev_index < mp.prev->native.size() && !mp.turned[ni]
+                                 ? mp.prev->native[prev_index] : kNone;
     if (nc.kind != NAT_UNKNOWN || np.kind != NAT_UNKNOWN) {
         double ex, ey;
         if (!exact_xy(cn, X, Y, Z, mirror, ex, ey)) return false;
@@ -1381,10 +1506,20 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     nat.filter = (uint32_t)filter_mode;
     mp.poses.resize(cur.nodes.size());
     mp.pose_ok.assign(cur.nodes.size(), 0);
+    mp.turned.assign(cur.nodes.size(), 0);
+    std::vector<WalkBlend> walks(cur.walks.size());
+    std::vector<uint8_t> walk_ok(cur.walks.size(), 0);
+    for (size_t i = 0; i < cur.walks.size(); ++i) {
+        if (walk_match[i] < 0 || placed[i]) continue;
+        walk_ok[i] = blend_walk(prev.walks[(size_t)walk_match[i]], cur.walks[i], mp.alpha, walks[i]);
+        st.turned += walk_ok[i] && walks[i].turned;
+    }
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
-        if (match[i] < 0) continue;
-        mp.poses[i] = blend_pose(node_pose(prev.nodes[(size_t)match[i]]), node_pose(cur.nodes[i]), mp.alpha);
+        const uint32_t w = cur.nodes[i].walk;
+        if (match[i] < 0 || !walk_ok[w]) continue;
+        mp.poses[i] = blend_node(walks[w], prev.nodes[(size_t)match[i]], cur.nodes[i], mp.alpha);
         mp.pose_ok[i] = 1;
+        mp.turned[i] = walks[w].turned;
     }
 
     GpuDrawingEnvironment env;

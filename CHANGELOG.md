@@ -24,6 +24,10 @@ All notable changes to Smashing are recorded here. The format follows
   renderer, resolution, filtering and effects. Graphics replaces Picture.
 
 ### Fixed
+- 60 FPS: Eliza no longer vanishes for one picture when you turn her around.
+  The in-between pictures squeezed anyone who turned: flat to a line on a full
+  about-face, and a little narrower on smaller turns. Turning characters now
+  keep their shape everywhere, not only in the Game Select room.
 - The launcher's map no longer shows a spare pin with no postcard, seen next
   to Colombia, Belize or Canada once their chapters were done.
 
