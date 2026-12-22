@@ -5,7 +5,7 @@ own The Wild Thornberrys: Animal Adventures disc (SLUS-01128) when prompted. No 
 image is included. OpenBIOS is bundled.
 
 Use the launcher to configure controls, settings and mods. 60 FPS is in
-Settings > Display. In game, F10 opens the game menu. Internal Resolution starts
+Settings > Display, and Best on the Play page turns it on too. In game, F10 opens the game menu. Internal Resolution starts
 at 4x on a fresh profile; its 1x through 32x choices remain subject to your
 GPU's texture and memory limits. Existing saved choices remain yours.
 

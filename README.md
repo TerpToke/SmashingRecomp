@@ -35,8 +35,8 @@
 </p>
 
 <!-- Launcher screenshot: uncomment once docs/screenshots/launcher.png exists.
-     A 1920x1080 capture of the 0.3.1 Play page: slim title strip, PLAY, the
-     memory-card saves and the map with a few postcards pinned. Keep any
+     A capture of the 0.5.0 or later Play page: slim title strip, PLAY, the
+     memory-card save, Best lit, and the map with its postcards pinned. Keep any
      disc path out of frame.
 <p align="center">
   <img src="docs/screenshots/launcher.png" alt="The Smashing launcher" width="100%">
@@ -146,12 +146,13 @@ new version's folder before you play.
 - Internal resolution from native up to 32×, starting at 4× on a new install
 - PGXP geometry correction for stable, non-wobbling 3D
 - *Faithful* and *Best* presets, plus individual control of every setting.
-  *Best* matches your display's resolution (up to 4K)
+  *Best* matches your display's resolution (up to 4K) and turns on 60 FPS;
+  *Faithful* is native resolution at the original 30
 - CRT screen models, scanlines, texture filtering, antialiasing and dithering
 
 **Play**
 - Original 30 FPS game speed and timing
-- 60 FPS (off until you turn it on in **Settings → Display**, or in game with
+- 60 FPS (off until you press **Best** or turn it on in **Settings → Display**, or in game with
   **F10 → Display → 60 FPS**): in-between pictures so the 3D moves at 60 while the game keeps its own
   30 FPS timing
 - Level select: **F10 → Level select**, sorted by country, for any chapter,

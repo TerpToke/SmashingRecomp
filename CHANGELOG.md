@@ -11,6 +11,10 @@ All notable changes to Smashing are recorded here. The format follows
   through with it. It is a display setting now, at the top of
   Settings > Display in the launcher instead of on the Mods tab. It stays off
   until you turn it on, and if you already had it on, it stays on.
+- *Best* on the Play page turns 60 FPS on along with the high resolution, and
+  *Faithful* turns it off for the original 30. Your settings stay as they are
+  until you press one. If you already use Best with 60 FPS off, the Play page
+  says so, and pressing Best again adds it.
 - 60 FPS is in the game menu too (F10 > Display > 60 FPS). It switches at
   once when 60 FPS was on as the game started; otherwise it begins the next
   time you start.
@@ -36,6 +40,8 @@ All notable changes to Smashing are recorded here. The format follows
   body on the side that turns away.
 - The launcher's map no longer shows a spare pin with no postcard, seen next
   to Colombia, Belize or Canada once their chapters were done.
+- The launcher's line under the title wraps in a smaller window instead of
+  being cut off, and is short and sweet once every country is complete.
 
 ### Removed
 - The 60 FPS "Capture only" mode, a leftover from building it. If it was
