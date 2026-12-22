@@ -16,12 +16,13 @@ of 20 bytes, each with a short name.
 | 0 to 34 | The playable chapters and their parts |
 | 14 (GEYX), 15 (GEYZ) | Golf test levels the developers left on the disc (below) |
 | 35 (TITL) | Boot logos and the intro; the boot code starts here |
-| 36 (MENU) | A menu level |
+| 36 (MENU) | The old forest crossroads for choosing a country (below) |
 | 37 to 43 | The seven country maps: AUS, BEL, CAN, COL, EGY, ICE, KEN |
 | 44 (COMV) | Inside the Comvee: the "Game Select" hub with the board of 14 photos and the world map |
 | 45 (EXT) | The title menu: logo, New Game, Load Game, Password |
 
-All 46 have been named and checked by loading each one.
+All 46 have been named. All but 36 were checked by loading each one; 36
+crashed the game until the fix described below.
 
 ## How the game changes level
 
@@ -91,6 +92,40 @@ into them has been found in normal play.
 
 Both look like the developers' test rooms for the golf game. The level select
 lists them under *Golf test levels*.
+
+## The old crossroads (level 36, MENU)
+
+Nothing in the finished game leads here, and the finished game can't load it.
+Seen on 2026-12-22, when picking it in Level select crashed the game; the rest
+of this section is read from the disc and the code.
+
+**Why it crashes.** The level places three things named `lev`, the country
+signs. The game's list of things (`0x8006226C`) has no `lev`. The lookup
+(`0x80031A00`) returns -1, and the set-up routine (`0x8001E3DC`) uses that as a
+row number without checking, so it reads the row in front of the list and calls
+address 0. The same bytes run on a PlayStation, so the original has the same
+fault. `lev` is the only name in all 46 levels that the list doesn't know.
+
+**The fix.** Level select's hook on the set-up routine recognises `lev`, fills
+in the same fields and gives the sign routines that do nothing. The signs stand
+where the level puts them and all show their first picture.
+
+**What is still there.**
+
+- Seven doors named `aus`, `bel`, `can`, `col`, `egy`, `ice` and `ken`, of the
+  same kind as every other door, so the game's own door code should lead to the
+  seven country maps.
+- Four cameras, each with its own Eliza, and the zones that switch between them.
+- Eliza's code for the maps and the Comvee (`0x801F69E0` and `0x801F7888` in
+  MENU.BIN) still checks for level 36 by number, to use the Comvee's wide lens
+  (192) on camera 1.
+- Nineteen `name` zones, numbered 1 to 7, in front of the paths. On the country
+  maps the same zones tell the sign `lev2` which place Eliza is facing.
+
+**What is gone.** The code that ran `lev`. `lev2` can't stand in for it: it
+only handles levels 37 to 43, and it expects a `room` zone that level 36 lacks.
+Without it nothing sets where the X button goes, so X takes its starting value,
+level 1 (Bamboo Baffle, part 2). Triangle goes to the Comvee, as on the maps.
 
 ## Passwords and PPPP
 

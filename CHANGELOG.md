@@ -47,6 +47,12 @@ All notable changes to Smashing are recorded here. The format follows
   `hidden-finds-log.txt` beside the exe: which finds the game used after all,
   and which levels you've covered. It stays on your PC.
 
+### Fixed
+- Level select: picking *Menu*, the old forest crossroads, crashed the game.
+  The code for its three country signs was taken out before the game shipped,
+  and the game fell over looking for it. The signs now stand there without it,
+  so the room can load.
+
 ## [0.5.0] - 2026-12-22
 
 ### Changed
