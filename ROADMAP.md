@@ -143,14 +143,25 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | 3D textures no longer jump by a texel | Done | A PC renderer bug, with 60 FPS on or off; closer to the PlayStation. Fixed in psxrecomp |
 | Level select from the Game Select room draws levels at the right size | Done | The Comvee's wider camera lens is switched back before the jump |
 | Level select opens the Sphinx's throne room on the right camera | Done | Sphinx Jinx, part 7. See [docs/research/levels.md](docs/research/levels.md) |
-| One-off scripted moves at 60 FPS, in every level | Built | No longer blur for an in-between picture. Found in the game's code. The build had a general pass in game, not a check of each moment. See [docs/research/60fps.md](docs/research/60fps.md) |
+
+### v0.5.0 — 60 FPS, out of experimental
+
+**0.5.0** (released 22 December 2026) makes 60 FPS a proper display setting,
+finishes the in-between pictures, and puts the menus in order.
+
+| Item | Status | Notes |
+|---|---|---|
+| 60 FPS out of experimental | Done | Every level and cutscene played through at 60. A display setting now: Settings → Display in the launcher, F10 → Display in game (live). Off until turned on; *Best* turns it on, *Faithful* turns it off |
+| Turning characters keep their shape at 60 FPS | Done | Eliza no longer vanishes for one picture on an about-face. See [docs/research/60fps.md](docs/research/60fps.md) |
+| One-off scripted moves at 60 FPS, in every level | Done | No longer blur for an in-between picture. Found in the game's code. The build had a general pass in game, not a check of each moment. See [docs/research/60fps.md](docs/research/60fps.md) |
+| Stepped turns move smoothly at 60 FPS | Done | The wild dogs in Savannah and the devils in Cover. Same general pass in game |
+| Menus tidied | Done | The game menu starts at Resume and uses the launcher's section names; window settings are under Display and drawing settings under Graphics, as in other emulators and ports; debug tools come last |
+| Launcher map without a spare pin, and a progress line that wraps | Done | The pin showed beside Colombia, Belize or Canada once their chapters were done |
 
 ### Next
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS out of experimental | Built | Every level and cutscene played through at 60. A display setting now: Settings → Display in the launcher, F10 → Display in game (live). Still off until turned on |
-| Menus tidied | Built | The game menu starts at Resume and uses the launcher's section names; window settings are under Display and drawing settings under Graphics, as in other emulators and ports; debug tools come last |
 | Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |

@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.4.1-f2872b" alt="Release: v0.4.1">
+  <img src="https://img.shields.io/badge/release-v0.5.0-f2872b" alt="Release: v0.5.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -64,7 +64,7 @@ you've visited.
 
 | | |
 |---|---|
-| **Latest release** | [v0.4.1](../../releases/tag/v0.4.1), 21 December 2026 |
+| **Latest release** | [v0.5.0](../../releases/tag/v0.5.0), 22 December 2026 |
 | **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
@@ -269,7 +269,9 @@ and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
 level select for anyone stuck on a hard level, and a GPU choice. **0.4.1**
 steadied them: the ice, logs and turtles hold still, Grin and Capybara It runs
 at 60 in the rain, and the level select opens every level the way the game
-does. After that:
+does. **0.5.0** takes 60 FPS out of experimental: it has a proper place in the
+display settings, *Best* turns it on, characters keep their shape when they
+turn, and the menus are in a more natural order. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Picture:** a choice between the whole frame the game draws (a little more
