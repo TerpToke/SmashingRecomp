@@ -133,13 +133,18 @@ changing how it plays, and opened every level to anyone who gets stuck.
 
 ### v0.4.1 — Steadier 60 FPS and level select
 
-**0.4.1** (released 21 December 2026) fixes two problems found while playing
-0.4.0.
+**0.4.1** (released 21 December 2026) fixes what a level-by-level check of
+0.4.0 turned up.
 
 | Item | Status | Notes |
 |---|---|---|
-| Ice and logs in Raven Lunatics no longer flicker at 60 FPS | Done | Identical floes are now told apart by the game's own object for each one, and a jump across the river isn't blended. See [docs/research/60fps.md](docs/research/60fps.md) |
+| Ice, logs, turtles and crocodiles hold still at 60 FPS | Done | Look-alike things are told apart by the game's own object for each, and river crossings and restarts follow the game's own signals. See [docs/research/60fps.md](docs/research/60fps.md) |
+| Slow-moving 3D no longer splits along a diagonal at 60 FPS | Done | In-between corners sit between the two game frames instead of on whole pixels |
+| Grin and Capybara It at 60 FPS | Done | Its rain kept the whole level at 30; the drops themselves still move at 30 |
+| 3D textures no longer jump by a texel | Done | A PC renderer bug, with 60 FPS on or off; closer to the PlayStation. Fixed in psxrecomp |
 | Level select from the Game Select room draws levels at the right size | Done | The Comvee's wider camera lens is switched back before the jump |
+| Level select opens the Sphinx's throne room on the right camera | Done | Sphinx Jinx, part 7. See [docs/research/levels.md](docs/research/levels.md) |
+| One-off scripted moves in the Night and Savannah levels | Planned | Can still blur for a single in-between picture |
 
 ### Next
 

@@ -23,7 +23,7 @@ All notable changes to Smashing are recorded here. The format follows
 - 3D textures: one half of a flat piece, like a turtle's shell, no longer jumps
   by a texel. This was the PC renderer, with 60 FPS on or off.
 - 60 FPS: Grin and Capybara It now runs at 60. Its rain kept the whole level at
-  30.
+  30. The raindrops themselves still move at 30.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
