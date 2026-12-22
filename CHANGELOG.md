@@ -8,8 +8,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ### Added
 - A Hidden Finds tab in the launcher, glowing so you can't miss it. It shows
-  characters the developers finished and left on the disc without ever putting
-  them in a level: Nigel, Marianne, and Debbie in her everyday clothes. Turn
+  characters the developers finished and left on the disc, and that we found in
+  no level: Nigel, Marianne, and Debbie in her everyday clothes. Turn
   them around, zoom in, watch the walks that were made for them, or switch to
   the PlayStation look. The models are read from your own disc when you open
   the tab, and nothing from it is copied or shipped.
@@ -21,16 +21,17 @@ All notable changes to Smashing are recorded here. The format follows
   Eliza five more ways, two of them in files called BEAR and SQUIRREL.
 - The signs for the seven countries from the old forest crossroads. Canada's
   says Vancouver Island.
-- Nine voice lines nothing in the game seems to play, ready to listen to on
+- Nine voice lines we couldn't find the game playing, ready to listen to on
   the same tab, with what is said and who says it. Five are a retired lion with
   advice for crossing the Nile, and in another Darwin gives away the secret of
   monkey gloves. They need a .cue with its .bin, or a .chd, because an .iso
   leaves them out.
-- Seven pictures the game never shows: a forest crossroads with an animal on
+- Seven pictures we couldn't find the game showing: a forest crossroads with an animal on
   every sign, two "We Win!" cards and a "We have to Start Over!".
-- A title tune and a drum loop nothing plays, put together from the notes and
-  instruments on your disc, and 50 unused sounds on pads you can press.
-- Forty moves the game never asks for, on a page of their own: a
+- A title tune and a drum loop we found nothing playing, put together from the
+  notes and instruments on your disc, and 50 more such sounds on pads you can
+  press.
+- Forty moves we couldn't find the game using, on a page of their own: a
   Tasmanian devil that rears up and howls, a tiger's walk, Darwin swinging
   hand over hand through a cave, Donnie leaping with a drum over his head, and
   Eliza tapping her foot at you.
@@ -40,12 +41,13 @@ All notable changes to Smashing are recorded here. The format follows
   itself, a room with no way in, seven animals who all share one drum, what is
   left of a cheat room, a menu that is loaded and never drawn, four more
   languages for the memory card, and lightning that never strikes.
-- A play log for checking those finds against the game itself. It's in the Mods
-  tab under Diagnostics and off until you turn it on. While you play, it notes
-  every model, move, sound, voice line, tune and picture the game uses, adds
-  that up over all your sessions, and writes the result to
-  `hidden-finds-log.txt` beside the exe: which finds the game used after all,
-  and which levels you've covered. It stays on your PC.
+- A play log, so you can help check those finds. We searched the whole game, but
+  one of them could still turn up while you play. Turn the log on in the Mods
+  tab, under Diagnostics, and just play. It writes `hidden-finds-log.txt` beside
+  the game: which finds the game used after all, how much of each level you've
+  played, and what the log caught there. It adds up over your sessions, and the
+  file ends with a link for sending it in. Nothing is sent by itself, and the
+  file holds nothing about you or your PC.
 
 ### Fixed
 - Level select: picking *Menu*, the old forest crossroads, crashed the game.

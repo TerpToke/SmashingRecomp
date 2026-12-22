@@ -15,6 +15,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# MONKEY.WDL is an older kind of file, so its checksum is the one the game showed
+# in Monkey Tales (first play log, 2026-12-22).
+MONKEY_IN_GAME = 0x099A6A24F4C018F3
+LOADING_SCREEN = 0x101C18C  # its picture in GAME.BAF, inside MAIN.WDL
 EXE_BASE, EXE_HEADER = 0x80010000, 0x800
 FILE_TABLE = 0x80064854   # name, first sector, size of every file in GAME.BAF
 LEVEL_TABLE = 0x8006176C  # 20 bytes a level: +4 its .ROM's file number, +8 its name
@@ -186,6 +190,14 @@ def main():
     signature = {name: m.signature() for name, m in models.items()}
     if len(set(signature.values())) != len(signature):
         sys.exit('two models share a signature')
+    levels = [text(word(LEVEL_TABLE + 20 * level + 8)) for level in range(46)]
+    for level in levels:                 # a level's own copy that has no file
+        rom = content[level + '.ROM']
+        for m in re.finditer(b'3DACTOR_MAX', rom):
+            own = Model(rom[m.start() - 0x10:]).signature()
+            if own not in signature.values():
+                signature[f'{level}.ROM@{m.start() - 0x10:X}'] = own
+    signature['MONKEY'] = MONKEY_IN_GAME
 
     used_poses = set()
     for name, wanted in REQUESTED.items():
@@ -238,14 +250,22 @@ def main():
         else:
             voice_rows.append((Path(f[1]).stem, int(f[2]), find('VOICE', f[0])))
 
-    views = []
-    for level in range(46):
-        rom = content[text(word(LEVEL_TABLE + 20 * level + 8)) + '.ROM']
+    # Backdrops: a chunk of kind 6 in the level's .ROM gives the view's number and
+    # where in the file its picture is. One that is a find (three win and lose
+    # cards are filed as views) is no view the player can reach.
+    views, backdrops = [], {fnv(baf[LOADING_SCREEN:LOADING_SCREEN + 64])}
+    lost = {h for h, _ in picture_rows}
+    for level in levels:
+        rom = content[level + '.ROM']
         at, seen = 0, set()
         while struct.unpack_from('<I', rom, at)[0]:
             size, kind = struct.unpack_from('<IH', rom, at)
             if kind == 6:
-                seen.add(struct.unpack_from('<I', rom, at + 8)[0])
+                view, picture = struct.unpack_from('<2I', rom, at + 8)
+                checksum = fnv(rom[picture:picture + 64])
+                if checksum not in lost:
+                    backdrops.add(checksum)
+                    seen.add(view)
             at += size
         views.append(len(seen))
 
@@ -266,6 +286,8 @@ def main():
     out += rows('KeyFind', 'kTuneFinds', [f'0x{h:016X}ull, {r}' for h, r in tune_rows])
     out += rows('KeyFind', 'kPictureFinds', [f'0x{h:016X}ull, {r}' for h, r in picture_rows])
     out += rows('VoiceFind', 'kVoiceFinds', [f'{quote(f)}, {c}, {r}' for f, c, r in voice_rows])
+    out += ['// The loading screen and the levels\' own backdrops.', 'constexpr uint64_t kBackdrops[] = {']
+    out += [f'    0x{h:016X}ull,' for h in sorted(backdrops)] + ['};', '']
     out += ['// Backdrops in each level, by level number.',
             'constexpr uint8_t kLevelViews[] = {' + ', '.join(map(str, views)) + '};']
     path = ROOT / 'src' / 'smashing_playlog_table.inc'

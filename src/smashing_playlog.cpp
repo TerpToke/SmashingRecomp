@@ -42,6 +42,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -88,7 +89,7 @@ constexpr uint32_t kFnSpawn = 0x8001E3DCu;
 constexpr uint32_t kFnSparks = 0x800121E8u;
 constexpr uint32_t kFnFrame = 0x8001D2D0u;
 
-constexpr uint32_t kLevelStatePtr = 0x8008DA88u;  // +1 level, +3 backdrop, +0x18 bits 0-1 changing
+constexpr uint32_t kLevelStatePtr = 0x8008DA88u;  // +1 level, +3 backdrop, +4 won, +0x18 bits 0-1 changing, +0x1D next level
 constexpr uint32_t kVoiceFiles = 0x80061C14u;     // first sector of each voice file
 constexpr uint32_t kSparkKinds = 0x80060784u;     // 0x68 bytes each, name at +2
 constexpr uint32_t kSparkCount = 24;
@@ -100,6 +101,7 @@ constexpr uint32_t kSoundBody = 0x800FD6A6u;
 constexpr uint32_t kBankTones = 0x820u;           // the tone table's place in a bank's header
 
 constexpr int kLevels = SMASHING_LEVEL_COUNT;
+constexpr int kFirstMenu = 35;                    // from here on: maps, menus and the intro
 constexpr uint64_t bit(int level) { return 1ull << level; }
 // Nothing in the game leads to these: two golf tests, the Sphinx room with no
 // door, and the crossroads. What is seen only there is still a hidden find.
@@ -129,6 +131,7 @@ struct Record {
 std::mutex g_lock;            // guards g_record and g_dirty
 Record g_record;
 bool g_dirty = false;
+std::atomic<bool> g_save_soon{false};   // a level opened: write it down now, in case it crashes
 
 // ---------------------------------------------------------------------------
 // Checksums, the same as tools/playlog_table.py computes from the disc
@@ -206,7 +209,7 @@ uint32_t current_pose(uint32_t model) {
 // ---------------------------------------------------------------------------
 // Where the player is (emulation thread)
 
-struct DrawnModel { std::string name; Poses poses; uint32_t mark[4]; };
+struct DrawnModel { std::string name; Poses poses; uint32_t mark[4]; int sequence = -1; };
 
 struct Visit {
     int level = -1;
@@ -289,11 +292,18 @@ void on_draw_model(CPUState *cpu, uint32_t) {
     if (found == g_visit.models.end() || std::memcmp(found->second.mark, mark, sizeof mark)) {
         if (!part_count(model)) return;
         const uint64_t sum = model_sum(model);
-        found = g_visit.models.insert_or_assign(model, DrawnModel{name_of(kModels, sum), {}, {}}).first;
+        found = g_visit.models.insert_or_assign(model, DrawnModel{name_of(kModels, sum), {}, {}, -1}).first;
         std::memcpy(found->second.mark, mark, sizeof mark);
         if (fresh('m', sum)) note("model " + found->second.name);
     }
     DrawnModel &drawn = found->second;
+    const int sequence = in_ram(psx_mod_read_word(model + 24)) ? psx_mod_read_half(model + 20) : -1;
+    if (sequence >= 0 && sequence != drawn.sequence) {
+        drawn.sequence = sequence;
+        Sum id;
+        for (char c : drawn.name) id.byte((uint8_t)c);
+        if (fresh('q', id.h + (uint64_t)sequence)) note("move " + drawn.name + " " + std::to_string(sequence));
+    }
     const uint32_t pose = current_pose(model);
     if (pose >= drawn.poses.size() || drawn.poses[pose]) return;
     drawn.poses.set(pose);
@@ -361,10 +371,23 @@ void on_sparks(CPUState *cpu, uint32_t) {
 }
 
 void on_frame(CPUState *, uint32_t) {
+    int target;
+    const bool jumping = smashing_levelselect_jumps(&target) != g_visit.jumps;
     if (!update_visit()) return;
     const uint32_t state = psx_mod_read_word(kLevelStatePtr);
-    if (psx_mod_read_word(state + 0x18) & 3u) return;  // on its way to another level
-    if (fresh('l', 0)) note("level " + std::to_string(g_visit.level));
+    if (psx_mod_read_word(state + 0x18) & 3u) {  // on its way to another level
+        // Won, a checkpoint, or on to the next part. Quitting goes to the Comvee
+        // and trying again to the same level, both without the won mark.
+        const int next = psx_mod_read_byte(state + 0x1D);
+        const bool won = psx_mod_read_half(state + 4) != 0;
+        if (!jumping && (won || (next < kFirstMenu && next != g_visit.level)) && fresh('e', 0))
+            note("end " + std::to_string(g_visit.level));
+        return;
+    }
+    if (fresh('l', 0)) {
+        note("level " + std::to_string(g_visit.level));
+        g_save_soon = true;
+    }
     const uint32_t view = psx_mod_read_byte(state + 3);
     if (fresh('b', view)) note("view " + std::to_string(g_visit.level) + " " + std::to_string(view));
 
@@ -537,9 +560,35 @@ std::vector<Finding> judge(const Record &r) {
 }
 
 std::string duration(double seconds) {
+    if (seconds < 60) return std::to_string((int)seconds) + " s";
     const long minutes = (long)(seconds / 60 + 0.5);
     if (minutes < 60) return std::to_string(minutes) + " min";
     return std::to_string(minutes / 60) + " h " + std::to_string(minutes % 60) + " min";
+}
+
+// What the log caught, the game's ordinary things included: a kind it never
+// catches proves nothing about the finds of that kind.
+struct Caught { const char *what, *one, *many; };
+constexpr Caught kCaught[] = {{"model ", "model", "models"}, {"move ", "move", "moves"},
+                              {"tone ", "sound", "sounds"}, {"voice ", "voice line", "voice lines"},
+                              {"tune ", "tune", "tunes"}, {"picture ", "picture", "pictures"}};
+
+bool known(const std::string &what) {
+    if (what.rfind("model ?", 0) == 0)  // noted before the table had it
+        return name_of(kModels, std::strtoull(what.c_str() + 7, nullptr, 16))[0] != '?';
+    if (what.rfind("picture ", 0) != 0) return what.find('?') == std::string::npos;
+    const uint64_t h = std::strtoull(what.c_str() + 8, nullptr, 16);
+    for (uint64_t k : kBackdrops) if (k == h) return true;
+    for (const KeyFind &k : kPictureFinds) if (k.key == h) return true;
+    return false;
+}
+
+struct Count { int all = 0, known = 0; };
+Count count(const Record &r, const char *what, uint64_t levels) {
+    Count n;
+    for (auto s = r.seen.lower_bound(what); s != r.seen.end() && s->first.rfind(what, 0) == 0; ++s)
+        if ((s->second.door | s->second.select) & levels) { ++n.all; n.known += known(s->first); }
+    return n;
 }
 
 std::string result_text(const Record &r) {
@@ -548,6 +597,42 @@ std::string result_text(const Record &r) {
     for (const Finding &f : finds) used += f.used != 0;
     double total = 0;
     for (double s : r.seconds) total += s;
+
+    std::ostringstream list;
+    int levels = 0, ended = 0, opened = 0, menus = 0, reached = 0;
+    std::string section;
+    for (const SmashingLevelEntry &e : smashing_level_entries) {
+        if (bit(e.id) & kNoWayIn) continue;
+        const char *slash = std::strrchr(e.section, '/');
+        const std::string here = slash ? slash + 1 : e.section;
+        if (here != section) list << here << '\n';
+        section = here;
+        const std::string id = std::to_string(e.id);
+        const auto s = r.seen.find("level " + id);
+        const bool been = s != r.seen.end(), menu = e.id >= kFirstMenu;
+        const bool door = been && s->second.door, end = r.seen.count("end " + id) != 0;
+        (menu ? menus : levels) += 1;
+        ended += !menu && end;
+        reached += menu && door;
+        opened += !menu && been && !end;
+        if (!been) {
+            list << "  [ ] " << e.label << ": not opened\n";
+            continue;
+        }
+        const int views = count(r, ("view " + id + " ").c_str(), ~0ull).all;
+        list << (end || (menu && door) ? "  [x] " : "  [-] ") << e.label << ": "
+             << (menu ? (door ? "reached by playing, " : "opened, ") : end ? "played to the end, " : "only opened, ")
+             << duration(r.seconds[e.id]) << ", " << views << " of " << (int)kLevelViews[e.id]
+             << (kLevelViews[e.id] == 1 ? " view" : " views") << (door ? "" : ", from Level select only")
+             << "\n        caught: ";
+        bool any = false;
+        for (const Caught &c : kCaught) {
+            const int n = count(r, c.what, bit(e.id)).all;
+            if (n) list << (any ? ", " : "") << n << ' ' << (n == 1 ? c.one : c.many);
+            any |= n != 0;
+        }
+        list << (any ? "\n" : "nothing\n");
+    }
 
     char when[32] = "";
     const std::time_t now = std::time(nullptr);
@@ -562,9 +647,13 @@ std::string result_text(const Record &r) {
         o << "THE GAME USED " << used << " OF THE " << finds.size() << ". These are not lost after all:\n";
         for (const Finding &f : finds)
             if (f.used) o << "  " << f.name << ": " << level_labels(f.used) << '\n';
+        o << '\n';
     } else {
-        o << "THE GAME HAS USED NONE OF THE " << finds.size() << " SO FAR.\n";
+        o << "NONE OF THE " << finds.size() << " FINDS HAS TURNED UP" << (ended < levels ? " YET" : "") << ".\n";
     }
+    o << "Levels played to the end: " << ended << " of " << levels << ". Only opened: " << opened
+      << ".\nMaps and menus reached by playing: " << reached << " of " << menus << ".\n";
+    if (ended < levels) o << "Until every level is played to the end, a find that hasn't turned up still might.\n";
 
     bool heading = false;
     for (const Finding &f : finds) {
@@ -574,38 +663,29 @@ std::string result_text(const Record &r) {
         o << "  " << f.name << ": " << level_labels(f.hidden) << '\n';
     }
 
-    std::ostringstream list;
-    int been = 0, all = 0;
-    std::string section;
-    for (const SmashingLevelEntry &e : smashing_level_entries) {
-        if (bit(e.id) & kNoWayIn) continue;
-        ++all;
-        const char *slash = std::strrchr(e.section, '/');
-        const std::string here = slash ? slash + 1 : e.section;
-        if (here != section) list << here << '\n';
-        section = here;
-        const auto s = r.seen.find("level " + std::to_string(e.id));
-        if (s == r.seen.end()) {
-            list << "  [ ] " << e.label << '\n';
-            continue;
-        }
-        ++been;
-        int views = 0;
-        const std::string prefix = "view " + std::to_string(e.id) + " ";
-        for (const auto &v : r.seen) views += v.first.rfind(prefix, 0) == 0;
-        list << "  [x] " << e.label << ": " << duration(r.seconds[e.id]) << ", " << views << " of "
-             << (int)kLevelViews[e.id] << (kLevelViews[e.id] == 1 ? " view" : " views")
-             << (s->second.door ? "" : ", from Level select only") << '\n';
+    o << "\nIS THE LOG WORKING?\n"
+         "What it caught so far, the game's ordinary things included:\n";
+    for (const Caught &c : kCaught) {
+        const Count n = count(r, c.what, ~0ull);
+        o << "  " << c.many << ": " << n.all;
+        if (!n.all) o << ". Until this is above 0, the log says nothing about lost " << c.many << '.';
+        else if (n.known < n.all) o << ", " << n.all - n.known << " of them not recognised";
+        o << '\n';
     }
-    o << "\nLEVELS PLAYED: " << been << " OF " << all << "\n" << list.str();
+
+    o << "\nLEVEL BY LEVEL\n"
+         "[x] played to the end  [-] only opened  [ ] not opened\n"
+      << list.str();
 
     o << "\nHOW TO READ THIS\n"
-         "A find the game uses is proof that it was never lost. A find it hasn't used yet is\n"
-         "only as sure as the levels ticked above, so the more of each level you play, the\n"
-         "better: finish it, lose it, stand still a while, and try the odd corners.\n"
-         "Level select loads a level just as the game does, so what you see there counts.\n"
-         "It skips what happens on the way in and between levels, so a level marked \"from\n"
-         "Level select only\" still needs one visit the normal way.\n";
+         "A find the game uses was never lost, and one catch is proof. A find that hasn't\n"
+         "turned up is only as sure as the levels played to the end above. Finish them, lose\n"
+         "them, stand still a while, and try the odd corners.\n"
+         "What a level shows counts the same when you open it from Level select. That skips\n"
+         "what happens on the way in, so each level still wants one visit the normal way.\n"
+         "\nFOUND ONE, OR FINISHED A FEW LEVELS? SEND THIS FILE\n"
+         "https://github.com/TerpToke/SmashingRecomp/issues/new?template=play_log.yml\n"
+         "It holds what you see here and nothing about you or your PC.\n";
     return o.str();
 }
 
@@ -632,9 +712,12 @@ public:
 private:
     void run() {
         std::unique_lock<std::mutex> lock(wake_lock_);
-        for (;;) {
-            const bool stopping = wake_.wait_for(lock, std::chrono::seconds(10), [this] { return stop_; });
-            save();
+        for (int seconds = 1;; ++seconds) {
+            const bool stopping = wake_.wait_for(lock, std::chrono::seconds(1), [this] { return stop_; });
+            if (stopping || g_save_soon.exchange(false) || seconds >= 10) {
+                save();
+                seconds = 0;
+            }
             if (stopping) return;
         }
     }
