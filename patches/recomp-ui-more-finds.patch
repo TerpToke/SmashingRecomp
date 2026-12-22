@@ -78,7 +78,7 @@ index e19da69..32c9b14 100644
          static bool sound_ready = false;
          if (!sound_ready) {
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f97632a..621376c 100644
+index f97632a..15adccc 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -206,7 +206,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
@@ -90,18 +90,18 @@ index f97632a..621376c 100644
          default: return true;
      }
  }
-@@ -2071,11 +2071,22 @@ void shell_draw_cards_page(LauncherModel* m, const LauncherTheme& th) {
+@@ -2071,49 +2071,126 @@ void shell_draw_cards_page(LauncherModel* m, const LauncherTheme& th) {
  }
  
  // ---- the finds page ([finds]) ---------------------------------------------------
 -// Models that sit unused on the game's disc: a list, and a stage to turn the
 -// chosen one on. They are read from the disc the player chose when the page
 -// is first opened, and kept only in memory: nothing is copied or written.
-+// What sits unused on the game's disc, in up to four lists: models to turn
-+// on a stage, pictures, sounds to play, and notes on finds with nothing to
++// What sits unused on the game's disc, in up to five lists: models to turn
++// on a stage, moves on models the game does use, pictures, sounds to play, and notes on finds with nothing to
 +// show. All but the notes are read from the disc the player chose when the page is first
 +// opened, and kept only in memory: nothing is copied or written.
-+enum { SHELL_FINDS_MODELS, SHELL_FINDS_PICTURES, SHELL_FINDS_SOUNDS, SHELL_FINDS_NOTES, SHELL_FINDS_LISTS };
++enum { SHELL_FINDS_MODELS, SHELL_FINDS_MOVES, SHELL_FINDS_PICTURES, SHELL_FINDS_SOUNDS, SHELL_FINDS_NOTES, SHELL_FINDS_LISTS };
 +struct ShellFindClip {
 +    ui_sound::Engine::Clip samples;   // null: couldn't be read
 +    int sides = 1, rate = 1;
@@ -114,11 +114,19 @@ index f97632a..621376c 100644
  struct ShellFind {
 -    PsxActor* actor = nullptr;
 +    PsxModel* actor = nullptr;
++    bool shared = false;   // an earlier find's, from the same file
      LauncherTexture thumb{};
  };
  struct ShellFinds {
-@@ -2088,11 +2099,19 @@ struct ShellFinds {
+     std::string disc;   // what they were read from; empty = none
+     ShellFind model[LAUNCHER_FINDS];
+-    int open = 0, loaded = 0;
++    int open[2] = {0, 0}, loaded[2] = {0, 0};   // the models' and the moves'
+     LauncherTexture stage{};
+     std::vector<uint8_t> pixels;
+     double drawn_at = -1.0;   // when the stage was last redrawn
      float pose = 0.0f;        // poses since the first
++    float worn = 0.0f;        // seconds of turning through its textures
      float yaw = 0.0f, pitch = 0.0f, zoom = 1.0f, rise = 0.0f;
      bool spin = true, play = true, console = false;
 +    int list = SHELL_FINDS_MODELS;
@@ -132,12 +140,21 @@ index f97632a..621376c 100644
  ShellFinds g_shell_finds;
  
  constexpr float kShellFindPitch = 0.12f;       // from a little above
++constexpr float kShellFindPitchFlat = 1.3f, kShellFindYawFlat = 3.1416f;   // the way a level's camera sees the ground
  constexpr float kShellFindPosesPerSecond = 15.0f;
++constexpr float kShellFindLookSeconds = 1.8f;  // with each texture of a sign that changes
 +constexpr int kShellFindBars = 96;             // in a sound's picture
++
++// A sign or a puddle, lying on the ground: looked at from above.
++bool shell_find_flat(PsxModel* actor, int first, int last) { return actor && psx_model_aspect(actor, first, last) > 8.0f; }
  
- void shell_finds_face_front(ShellFinds& f) {
-     f.yaw = -0.45f;
-@@ -2101,19 +2120,64 @@ void shell_finds_face_front(ShellFinds& f) {
+-void shell_finds_face_front(ShellFinds& f) {
+-    f.yaw = -0.45f;
+-    f.pitch = kShellFindPitch;
++void shell_finds_face_front(ShellFinds& f, bool flat = false) {
++    f.yaw = flat ? kShellFindYawFlat : -0.45f;
++    f.pitch = flat ? kShellFindPitchFlat : kShellFindPitch;
+     f.zoom = 1.0f;
      f.rise = 0.0f;
  }
  
@@ -167,7 +184,7 @@ index f97632a..621376c 100644
 +    f.clips = 0;
      for (ShellFind& s : f.model) {
 -        psx_actor_free(s.actor);
-+        psx_model_free(s.actor);
++        if (!s.shared) psx_model_free(s.actor);
          launcher_texture_free(&s.thumb);
          s = ShellFind();
      }
@@ -175,7 +192,8 @@ index f97632a..621376c 100644
 +    f.pictures = 0;
      launcher_texture_free(&f.stage);
      f.disc.clear();
-     f.loaded = 0;
+-    f.loaded = 0;
++    f.loaded[0] = f.loaded[1] = 0;
      f.drawn_at = -1.0;
  }
  
@@ -200,17 +218,34 @@ index f97632a..621376c 100644
 +    return c;
 +}
 +
++// A kit line with the name of the one before it adds its sounds to that one.
++bool shell_find_goes_on(const LauncherFinds* finds, int i) {
++    const LauncherFindSound* s = finds->sound;
++    return i > 0 && s[i].kind == LAUNCHER_FIND_KIT && s[i - 1].kind == LAUNCHER_FIND_KIT && strcmp(s[i].name, s[i - 1].name) == 0;
++}
++
  void shell_finds_poll(LauncherModel* m) {
      ShellFinds& f = g_shell_finds;
      const std::string disc = shell_disc_needed(m) ? std::string() : std::string(m->rom_full);
-@@ -2131,19 +2195,54 @@ void shell_finds_poll(LauncherModel* m) {
-         std::vector<uint8_t> file(e.size);
-         if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size()) continue;
+@@ -2128,36 +2205,83 @@ void shell_finds_poll(LauncherModel* m) {
+     const LauncherFinds* finds = launcher_theme_game_finds();
+     for (int i = 0; i < finds->count; ++i) {
+         const LauncherFind& e = finds->model[i];
+-        std::vector<uint8_t> file(e.size);
+-        if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size()) continue;
          ShellFind& s = f.model[i];
 -        s.actor = psx_actor_parse(file.data(), file.size());
-+        s.actor = psx_model_parse(file.data(), file.size());
++        for (int k = 0; k < i && !s.actor; ++k)   // one model can have many moves
++            if (finds->model[k].offset == e.offset && finds->model[k].size == e.size && strcmp(finds->model[k].file, e.file) == 0) s.actor = f.model[k].actor;
++        s.shared = s.actor != nullptr;
++        if (!s.actor) {
++            std::vector<uint8_t> file(e.size);
++            if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size()) continue;
++            s.actor = psx_model_parse(file.data(), file.size());
++        }
          if (!s.actor) continue;
-         ++f.loaded;
+-        ++f.loaded;
++        ++f.loaded[e.move];
          const int side = 192;   // sharp at twice the size it is shown
 -        PsxActorView v{};
 -        v.first = e.first;
@@ -218,12 +253,16 @@ index f97632a..621376c 100644
 +        v.first = v.from = v.to = e.first;
          v.last = e.last;
 -        v.from = v.to = e.first;
+-        v.yaw = -0.45f;
 +        if (e.small) {   // one pose in mid-move, as large as the tile lets it be
 +            v.first = v.last = v.from = v.to = (e.first + e.last) / 2;
 +            v.pitch = 0.3f;
 +        }
-         v.yaw = -0.45f;
++        const bool flat = shell_find_flat(s.actor, e.first, e.last);
++        v.yaw = flat ? kShellFindYawFlat : -0.45f;
++        if (flat) v.pitch = kShellFindPitchFlat;
          v.zoom = 1.0f;
++        v.texture = e.texture_last + 1;
          std::vector<uint8_t> rgba((size_t)side * side * 4u);
 -        if (psx_actor_render(s.actor, &v, rgba.data(), side, side)) s.thumb = launcher_texture_from_rgba(rgba.data(), side, side);
 -    }
@@ -231,7 +270,10 @@ index f97632a..621376c 100644
 +    }
 +    for (int i = 0; i < finds->sounds; ++i) {
 +        const LauncherFindSound& e = finds->sound[i];
-+        ShellFindClip& c = f.clip[i];
++        int into = i;
++        while (shell_find_goes_on(finds, into)) --into;
++        ShellFindClip& c = f.clip[into];
++        const bool begun = c.on_stage().samples != nullptr;
 +        PsxXaSound s;
 +        if (e.kind == LAUNCHER_FIND_CHANNEL) {
 +            if (psx_xa_read(d, e.file, e.channel, &s)) c = shell_find_clip(s);
@@ -240,11 +282,11 @@ index f97632a..621376c 100644
 +                if (psx_vab_tune(bank, d, e.file, e.seq, &s)) c = shell_find_clip(s);
 +            } else {
 +                for (int k = 0; k < psx_vab_sounds(bank); ++k)
-+                    if (psx_vab_sound(bank, k, &s)) c.pads.push_back(shell_find_clip(s));
++                    if ((!e.only || (k < 64 && (e.only >> k & 1))) && psx_vab_sound(bank, k, &s)) c.pads.push_back(shell_find_clip(s));
 +            }
 +            psx_vab_free(bank);
 +        }
-+        if (!c.on_stage().samples) continue;
++        if (begun || !c.on_stage().samples) continue;
 +        ++f.clips;
 +    }
 +    if (f.clips && !f.clip[f.clip_open].on_stage().samples)
@@ -262,9 +304,12 @@ index f97632a..621376c 100644
 +        for (int i = finds->pictures - 1; i >= 0; --i)
 +            if (f.picture[i].id) f.picture_open = i;
      psx_disc_close(d);
-     if (!f.model[f.open].actor)
+-    if (!f.model[f.open].actor)
++    for (int move = 0; move < 2; ++move)
          for (int i = finds->count - 1; i >= 0; --i)
-@@ -2152,7 +2251,7 @@ void shell_finds_poll(LauncherModel* m) {
+-            if (f.model[i].actor) f.open = i;
++            if (f.model[i].actor && finds->model[i].move == move) f.open[move] = i;
+ }
  
  // The chosen model in [a, b]: drag turns it, right-drag slides it up and
  // down, the wheel zooms, a double-click puts it back.
@@ -273,8 +318,20 @@ index f97632a..621376c 100644
      ShellFinds& f = g_shell_finds;
      ImDrawList* dl = ImGui::GetWindowDrawList();
      const ImGuiIO& io = ImGui::GetIO();
-@@ -2177,7 +2276,7 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
-     if (f.spin) f.yaw += io.DeltaTime * 0.55f;
+     const float w = b.x - a.x, h = b.y - a.y;
+     if (w < 8.0f || h < 8.0f) return;
++    const bool flat = shell_find_flat(actor, e.first, e.last);
+     ImGui::SetCursorScreenPos(a);
+     ImGui::InvisibleButton("##shell_find_stage", ImVec2(w, h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+ #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 19140
+@@ -2173,15 +2297,17 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+         f.spin = false;
+     }
+     if (hov && io.MouseWheel != 0.0f) f.zoom = std::clamp(f.zoom * std::pow(1.12f, io.MouseWheel), 0.6f, 4.0f);
+-    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) shell_finds_face_front(f);
+-    if (f.spin) f.yaw += io.DeltaTime * 0.55f;
++    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) shell_finds_face_front(f, flat);
++    if (f.spin) f.yaw = flat ? kShellFindYawFlat + 0.25f * std::sin((float)ImGui::GetTime() * 0.6f) : f.yaw + io.DeltaTime * 0.55f;   // words stay the right way up
      f.yaw = std::remainder(f.yaw, 6.2831853f);
  
 -    PsxActorView v{};
@@ -282,22 +339,32 @@ index f97632a..621376c 100644
      v.first = e.first;
      v.last = e.last;
      const int poses = e.last - e.first + 1;
-@@ -2191,12 +2290,13 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
++    const int looks = e.texture_last - e.texture_first + 1;
+     if (f.play && poses > 1) f.pose += io.DeltaTime * kShellFindPosesPerSecond;
++    if (f.play && looks > 1) f.worn = std::fmod(f.worn + io.DeltaTime, looks * kShellFindLookSeconds);
+     f.pose = std::fmod(f.pose, (float)poses);   // the last pose runs on into the first
+     const int at = std::min((int)f.pose, poses - 1);
+     v.from = e.first + at;
+@@ -2191,13 +2317,15 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
      v.pitch = f.pitch;
      v.zoom = f.zoom;
      v.rise = f.rise;
 +    v.in_place = e.in_place;
      v.console = f.console;
-     if (f.spin || (f.play && poses > 1) || held) ui_motion::mark_busy();
+-    if (f.spin || (f.play && poses > 1) || held) ui_motion::mark_busy();
++    if (e.texture_first >= 0) v.texture = 1 + e.texture_first + std::min((int)(f.worn / kShellFindLookSeconds), looks - 1);
++    if (f.spin || (f.play && (poses > 1 || looks > 1)) || held) ui_motion::mark_busy();
  
      // A pool of light on the ground under it.
      float ground[4];
 -    psx_actor_floor(actor, &v, w, h, ground);
+-    const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
 +    psx_model_floor(actor, &v, w, h, ground);
-     const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
++    const float grx = std::min(ground[2] * 1.25f, w * 0.48f), gry = std::min(std::max(ground[3] * 1.25f, px(5.0f)), h * 0.48f);
      const ImVec2 gc(a.x + ground[0], a.y + ground[1]);
      dl->PushClipRect(a, b, true);
-@@ -2215,106 +2315,249 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+     for (int i = 7; i >= 1; --i) {
+@@ -2215,111 +2343,263 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
          const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
          const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
          f.pixels.resize((size_t)tw * (size_t)tall * 4u);
@@ -323,6 +390,7 @@ index f97632a..621376c 100644
 -    shell_page_title(th, finds->kicker, shell_tab_label(SHELL_TAB_FINDS));
 -    const ImVec2 o = ImGui::GetCursorScreenPos();
 -    const float w = ImGui::GetContentRegionAvail().x;
+-    const float line = ImGui::GetTextLineHeight();
 +    ImGui::SetCursorScreenPos(a);
 +    ImGui::PushID(3000 + id);
 +    const bool pressed = ImGui::InvisibleButton("##shell_find", ImVec2(b.x - a.x, b.y - a.y), ImGuiButtonFlags_EnableNav);
@@ -333,32 +401,6 @@ index f97632a..621376c 100644
 +    if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
 +    if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
 +    return {a, b, hov, pressed};
-+}
-+
-+// Puts model `i` on the stage.
-+void shell_find_show(int i) {
-+    ShellFinds& f = g_shell_finds;
-+    if (f.open == i) return;
-+    f.open = i;
-+    f.pose = 0.0f;
-+    f.drawn_at = -1.0;
-+    shell_finds_face_front(f);
-+}
-+
-+std::string shell_find_time(float seconds) {
-+    char t[24];
-+    const int s = (int)(seconds + 0.5f);
-+    snprintf(t, sizeof t, "%d:%02d", s / 60, s % 60);
-+    return t;
-+}
-+
-+// The words under a list.
-+void shell_finds_words(const LauncherTheme& th, const char* words, ImVec2 at, float w, float bottom) {
-     const float line = ImGui::GetTextLineHeight();
-+    for (const std::string& t : shell_wrap_text(words, w, std::max(1, (int)((bottom - at.y) / line)))) {
-+        ImGui::GetWindowDrawList()->AddText(at, imcol(th.text_muted), t.c_str());
-+        at.y += line;
-+    }
 +}
  
 -    if (!f.loaded) {   // no disc, or one these can't be read from
@@ -374,6 +416,77 @@ index f97632a..621376c 100644
 -        ImGui::SetCursorScreenPos(o);
 -        ImGui::Dummy(ImVec2(w, h));
 -        return;
+-    }
++// Puts model `i` on the stage.
++void shell_find_show(int i) {
++    ShellFinds& f = g_shell_finds;
++    const LauncherFind& e = launcher_theme_game_finds()->model[i];
++    int& open = f.open[e.move];
++    if (open == i) return;
++    open = i;
++    f.pose = f.worn = 0.0f;
++    f.drawn_at = -1.0;
++    shell_finds_face_front(f, shell_find_flat(f.model[i].actor, e.first, e.last));
++}
+ 
+-    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), row_gap = px(12.0f);
+-    // A short window gets shorter rows before the page has to scroll.
+-    const float words = finds->about[0] ? line * 3.0f + px(8.0f) : 0.0f;
+-    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
+-    const float row = std::clamp((room - words) / f.loaded - row_gap, std::max(px(64.0f), line * 2.0f + px(18.0f)), px(96.0f));
+-    const float h = std::max({px(340.0f), f.loaded * (row + row_gap) + words, room});
++std::string shell_find_time(float seconds) {
++    char t[24];
++    const int s = (int)(seconds + 0.5f);
++    snprintf(t, sizeof t, "%d:%02d", s / 60, s % 60);
++    return t;
++}
+ 
+-    // The list.
+-    float y = o.y;
+-    for (int i = 0; i < finds->count; ++i) {
+-        const LauncherFind& e = finds->model[i];
+-        const ShellFind& s = f.model[i];
+-        if (!s.actor) continue;
+-        const ImVec2 a(o.x, y), b(o.x + list_w, y + row);
+-        ImGui::SetCursorScreenPos(a);
+-        ImGui::PushID(3000 + i);
+-        if (ImGui::InvisibleButton("##shell_find", ImVec2(list_w, row), ImGuiButtonFlags_EnableNav) && f.open != i) {
+-            f.open = i;
+-            f.pose = 0.0f;
+-            f.drawn_at = -1.0;
+-            shell_finds_face_front(f);
+-        }
+-        const bool on = f.open == i;
+-        const float lift = ui_motion::fade(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemFocused());
+-        ImGui::PopID();
+-        shell_card_rect(dl, th, a, b);
+-        if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
+-        if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
+-        const float side = row - px(12.0f);
+-        const ImVec2 ta(a.x + px(8.0f), a.y + px(6.0f));
+-        if (s.thumb.id) dl->AddImage(tid(s.thumb), ta, ImVec2(ta.x + side, ta.y + side));
+-        const float tx = ta.x + side + px(8.0f), ty = a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
+-        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, b.x - px(12.0f) - tx).c_str());
+-        char meta[64];
+-        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(s.actor), ui_text("triangles"));
+-        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, b.x - px(12.0f) - tx).c_str());
+-        y += row + row_gap;
++// The words under a list.
++void shell_finds_words(const LauncherTheme& th, const char* words, ImVec2 at, float w, float bottom) {
++    const float line = ImGui::GetTextLineHeight();
++    for (const std::string& t : shell_wrap_text(words, w, std::max(1, (int)((bottom - at.y) / line)))) {
++        ImGui::GetWindowDrawList()->AddText(at, imcol(th.text_muted), t.c_str());
++        at.y += line;
+     }
+-    if (finds->about[0]) {
+-        y += px(6.0f);
+-        const int fits = std::max(1, (int)((o.y + h - y) / line));
+-        for (const std::string& t : shell_wrap_text(finds->about, list_w - px(8.0f), fits)) {
+-            dl->AddText(ImVec2(o.x + px(4.0f), y), imcol(th.text_muted), t.c_str());
+-            y += line;
++}
++
 +// The theme's picture frame, if it has one. The launcher draws pictures without
 +// mipmaps, so halved copies are kept and the closest one is used: a finely
 +// carved frame stays clean at any size.
@@ -415,7 +528,7 @@ index f97632a..621376c 100644
 +                for (int j = 0; j < 3; ++j) q[j] = c[3] ? (uint8_t)(c[j] / c[3]) : at[((size_t)y * 2 * w + (size_t)x * 2) * 4u + j];
 +                q[3] = (uint8_t)(c[3] / 4);
 +            }
-+        }
+         }
 +        at.swap(half);
 +        w = hw;
 +        h = hh;
@@ -423,7 +536,11 @@ index f97632a..621376c 100644
 +    return f.count > 0;
 +}
  
--    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), row_gap = px(12.0f);
+-    // The stage: what it is along the top, the switches along the bottom.
+-    const LauncherFind& e = finds->model[f.open];
+-    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
+-    const float pad = px(22.0f);
+-    dl->AddRectFilled(sa, sb, imcol(th.background, 0.78f), px(12.0f));
 +// Where the stage goes beside the list; a frame's sides sit just outside it.
 +std::pair<ImVec2, ImVec2> shell_find_box(ImVec2 o, float w, float h, float list_w, float gap) {
 +    if (!shell_find_framed()) return {ImVec2(o.x + list_w + gap, o.y + px(6.0f)), ImVec2(o.x + w - px(6.0f), o.y + h - px(6.0f))};
@@ -485,106 +602,83 @@ index f97632a..621376c 100644
 +    // Under a frame it is square, and runs in below the sides.
 +    const float tuck = framed ? g_shell_find_frame.side * 0.5f : 0.0f;
 +    dl->AddRectFilled(ImVec2(sa.x - tuck, sa.y - tuck), ImVec2(sb.x + tuck, sb.y + tuck), imcol(th.background, 0.78f), framed ? 0.0f : px(12.0f));
-+    {   // light from above, as on a stage
-+        const float mid = (sa.x + sb.x) * 0.5f, reach = (sb.x - sa.x) * 0.5f;
-+        const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
-+        dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
-+        dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
-+    }
+     {   // light from above, as on a stage
+         const float mid = (sa.x + sb.x) * 0.5f, reach = (sb.x - sa.x) * 0.5f;
+         const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
+         dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
+         dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
+     }
+-    dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
+-    shell_corners(dl, th, sa, sb);
 +    if (framed) {
 +        shell_find_frame(dl, sa, sb);
 +    } else {
 +        dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
 +        shell_corners(dl, th, sa, sb);
 +    }
-+    float ty = sa.y + pad - px(6.0f);
+     float ty = sa.y + pad - px(6.0f);
+-    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), e.name, nullptr, 0.6f).y + px(2.0f);
+-    for (const std::string& t : shell_wrap_text(e.about, sb.x - sa.x - pad * 2.0f, 2)) {
 +    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), name, nullptr, 0.6f).y + px(2.0f);
 +    for (const std::string& t : shell_wrap_text(about, sb.x - sa.x - pad * 2.0f, 3)) {
-+        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
+         dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
+-        ty += line;
 +        ty += ImGui::GetTextLineHeight();
 +    }
 +    return ty;
 +}
 +
 +// Each list draws itself in the page's box and returns the height it took.
-+float shell_draw_find_models(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad) {
++// Models or moves: two lists, one stage.
++float shell_draw_find_models(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad, int move) {
 +    ShellFinds& f = g_shell_finds;
 +    const LauncherFinds* finds = launcher_theme_game_finds();
 +    ImDrawList* dl = ImGui::GetWindowDrawList();
 +    const float line = ImGui::GetTextLineHeight();
-     // A short window gets shorter rows before the page has to scroll.
-     const float words = finds->about[0] ? line * 3.0f + px(8.0f) : 0.0f;
-     const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
--    const float row = std::clamp((room - words) / f.loaded - row_gap, std::max(px(64.0f), line * 2.0f + px(18.0f)), px(96.0f));
--    const float h = std::max({px(340.0f), f.loaded * (row + row_gap) + words, room});
--
--    // The list.
++    const char* about = move ? finds->moves_about : finds->about;
++    const int open = f.open[move];
++    // A short window gets shorter rows before the page has to scroll.
++    const float words = about[0] ? line * 3.0f + px(8.0f) : 0.0f;
++    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
 +    int cards = 0, tiles = 0;
 +    for (int i = 0; i < finds->count; ++i)
-+        if (f.model[i].actor) ++(finds->model[i].small ? tiles : cards);
++        if (f.model[i].actor && finds->model[i].move == move) ++(finds->model[i].small ? tiles : cards);
 +    const bool many = tiles > 10;   // everything a bit tighter, to stay on one page
-+    const int across = many ? 7 : tiles > 8 ? 5 : 4, tile_rows = (tiles + across - 1) / across;
++    int across = many ? 7 : tiles > 8 ? 5 : 4;
++    if (!cards)   // on their own, as large as they all fit
++        for (across = 4; across < 8; ++across)
++            if ((tiles + across - 1) / across * (list_w / across) <= room - words) break;
++    const int tile_rows = (tiles + across - 1) / across;
 +    const float row_gap = px(many ? 8.0f : 12.0f), tile_gap = px(many ? 6.0f : 8.0f), tile_w = (list_w - tile_gap * (across - 1)) / across;
 +    const float row_min = std::max(px(many ? 44.0f : 52.0f), line * 2.0f + px(many ? 8.0f : 14.0f));
-+    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(many ? 40.0f : 46.0f), std::min(tile_w, px(76.0f))) : 0.0f;
++    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(many ? 40.0f : 46.0f), std::min(tile_w, px(cards ? 76.0f : 110.0f))) : 0.0f;
 +    const float tiles_h = tile_rows * (tile_h + tile_gap);
 +    const float row = std::clamp((room - words - tiles_h) / std::max(cards, 1) - row_gap, row_min, px(96.0f));
 +    const float h = std::max({px(340.0f), cards * (row + row_gap) + tiles_h + words, room});
 +
 +    // The list: a card each, then the small ones as tiles.
-     float y = o.y;
++    float y = o.y;
 +    int tile = 0;
-     for (int i = 0; i < finds->count; ++i) {
-         const LauncherFind& e = finds->model[i];
--        const ShellFind& s = f.model[i];
--        if (!s.actor) continue;
--        const ImVec2 a(o.x, y), b(o.x + list_w, y + row);
--        ImGui::SetCursorScreenPos(a);
--        ImGui::PushID(3000 + i);
--        if (ImGui::InvisibleButton("##shell_find", ImVec2(list_w, row), ImGuiButtonFlags_EnableNav) && f.open != i) {
--            f.open = i;
--            f.pose = 0.0f;
--            f.drawn_at = -1.0;
--            shell_finds_face_front(f);
--        }
--        const bool on = f.open == i;
--        const float lift = ui_motion::fade(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemFocused());
--        ImGui::PopID();
--        shell_card_rect(dl, th, a, b);
--        if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
--        if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
-+        if (!f.model[i].actor || e.small) continue;
-+        const ShellFindSpot at = shell_find_button(th, i, f.open == i, ImVec2(o.x, y), ImVec2(o.x + list_w, y + row));
++    for (int i = 0; i < finds->count; ++i) {
++        const LauncherFind& e = finds->model[i];
++        if (!f.model[i].actor || e.small || e.move != move) continue;
++        const ShellFindSpot at = shell_find_button(th, i, open == i, ImVec2(o.x, y), ImVec2(o.x + list_w, y + row));
 +        if (at.pressed) shell_find_show(i);
-         const float side = row - px(12.0f);
--        const ImVec2 ta(a.x + px(8.0f), a.y + px(6.0f));
--        if (s.thumb.id) dl->AddImage(tid(s.thumb), ta, ImVec2(ta.x + side, ta.y + side));
--        const float tx = ta.x + side + px(8.0f), ty = a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
--        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, b.x - px(12.0f) - tx).c_str());
++        const float side = row - px(12.0f);
 +        const ImVec2 ta(at.a.x + px(8.0f), at.a.y + px(6.0f));
 +        if (f.model[i].thumb.id) dl->AddImage(tid(f.model[i].thumb), ta, ImVec2(ta.x + side, ta.y + side));
 +        const float tx = ta.x + side + px(8.0f), lead = row < px(52.0f) ? 0.0f : px(6.0f), ty = at.a.y + (row - line * 2.0f - lead) * 0.5f;
 +        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, at.b.x - px(12.0f) - tx).c_str());
-         char meta[64];
--        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(s.actor), ui_text("triangles"));
--        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, b.x - px(12.0f) - tx).c_str());
++        char meta[64];
 +        snprintf(meta, sizeof meta, "%d %s", psx_model_triangles(f.model[i].actor), ui_text("triangles"));
 +        dl->AddText(ImVec2(tx, ty + line + lead), imcol(th.text_muted), shell_fit_text(meta, at.b.x - px(12.0f) - tx).c_str());
-         y += row + row_gap;
++        y += row + row_gap;
      }
--    if (finds->about[0]) {
--        y += px(6.0f);
--        const int fits = std::max(1, (int)((o.y + h - y) / line));
--        for (const std::string& t : shell_wrap_text(finds->about, list_w - px(8.0f), fits)) {
--            dl->AddText(ImVec2(o.x + px(4.0f), y), imcol(th.text_muted), t.c_str());
--            y += line;
--        }
--    }
 +    for (int i = 0; i < finds->count; ++i) {
 +        const LauncherFind& e = finds->model[i];
-+        if (!f.model[i].actor || !e.small) continue;
++        if (!f.model[i].actor || !e.small || e.move != move) continue;
 +        const ImVec2 a(o.x + (tile % across) * (tile_w + tile_gap), y + (tile / across) * (tile_h + tile_gap));
-+        const ShellFindSpot at = shell_find_button(th, i, f.open == i, a, ImVec2(a.x + tile_w, a.y + tile_h));
++        const ShellFindSpot at = shell_find_button(th, i, open == i, a, ImVec2(a.x + tile_w, a.y + tile_h));
 +        if (at.pressed) shell_find_show(i);
 +        if (at.hovered) ImGui::SetTooltip("%s", e.name);
 +        const float side = std::min(tile_w, tile_h) - px(6.0f);
@@ -593,36 +687,25 @@ index f97632a..621376c 100644
 +        ++tile;
 +    }
 +    y += tiles_h;
-+    if (finds->about[0]) shell_finds_words(th, finds->about, ImVec2(o.x + px(4.0f), y + px(6.0f)), list_w - px(8.0f), o.y + h);
- 
-     // The stage: what it is along the top, the switches along the bottom.
-     const LauncherFind& e = finds->model[f.open];
--    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
--    const float pad = px(22.0f);
--    dl->AddRectFilled(sa, sb, imcol(th.background, 0.78f), px(12.0f));
--    {   // light from above, as on a stage
--        const float mid = (sa.x + sb.x) * 0.5f, reach = (sb.x - sa.x) * 0.5f;
--        const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
--        dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
--        dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
--    }
--    dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
--    shell_corners(dl, th, sa, sb);
--    float ty = sa.y + pad - px(6.0f);
--    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), e.name, nullptr, 0.6f).y + px(2.0f);
--    for (const std::string& t : shell_wrap_text(e.about, sb.x - sa.x - pad * 2.0f, 2)) {
--        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
--        ty += line;
--    }
++    if (about[0]) shell_finds_words(th, about, ImVec2(o.x + px(4.0f), y + px(6.0f)), list_w - px(8.0f), o.y + h);
++
++    // The stage: what it is along the top, the switches along the bottom.
++    const LauncherFind& e = finds->model[f.open[move]];
 +    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
 +    const float ty = shell_find_stage(th, sa, sb, pad, e.name, e.about);
      const float foot = sb.y - pad - px(22.0f);
 -    if (PsxActor* actor = f.model[f.open].actor)
-+    if (PsxModel* actor = f.model[f.open].actor)
++    if (PsxModel* actor = f.model[f.open[move]].actor)
          shell_draw_find(th, e, actor, ImVec2(sa.x + px(2.0f), ty + px(8.0f)), ImVec2(sb.x - px(2.0f), foot - px(16.0f)));
  
      ImGui::SetCursorScreenPos(ImVec2(sa.x + pad, foot));
-@@ -2331,6 +2574,252 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+     bool redraw = shell_checkbox(th, ui_text("Turn slowly"), &f.spin);
+-    if (e.last > e.first) {
++    if (e.last > e.first || e.texture_last > e.texture_first) {
+         ImGui::SameLine(0, px(26.0f));
+         redraw |= shell_checkbox(th, ui_text("Animate"), &f.play);
+     }
+@@ -2331,6 +2611,261 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
      const float hw = ImGui::CalcTextSize(hint).x;
      if (after + px(24.0f) + hw <= sb.x - pad)
          dl->AddText(ImVec2(sb.x - pad - hw, foot + (px(22.0f) - line) * 0.5f), imcol(th.text_muted, 0.8f), hint);
@@ -784,10 +867,10 @@ index f97632a..621376c 100644
 +    ShellFinds& f = g_shell_finds;
 +    const LauncherFinds* finds = launcher_theme_game_finds();
 +    ImDrawList* dl = ImGui::GetWindowDrawList();
-+    const float line = ImGui::GetTextLineHeight(), row_gap = px(8.0f);
++    const float line = ImGui::GetTextLineHeight(), row_gap = px(finds->notes > 8 ? 5.0f : 8.0f);
 +    const float words = finds->notes_about[0] ? line * 3.0f + px(8.0f) : 0.0f;
 +    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
-+    const float row = std::clamp((room - words) / finds->notes - row_gap, line + px(12.0f), px(58.0f));
++    const float row = std::clamp((room - words) / finds->notes - row_gap, line + px(finds->notes > 8 ? 7.0f : 12.0f), px(58.0f));
 +    const LauncherFindNote& e = finds->note[f.note_open];
 +    // The note itself, a size up and no wider than is easy to read.
 +    const float size = 1.2f, stage_w = w - list_w - gap - px(6.0f);
@@ -823,11 +906,15 @@ index f97632a..621376c 100644
 +    const float line = ImGui::GetTextLineHeight();
 +
 +    // The switch between the lists, over the stage's right end.
-+    const bool has[SHELL_FINDS_LISTS] = {finds->count > 0, finds->pictures > 0, finds->sounds > 0, finds->notes > 0};
++    int moves = 0;
++    for (int i = 0; i < finds->count; ++i) moves += finds->model[i].move;
++    int sounds = 0;
++    for (int i = 0; i < finds->sounds; ++i) sounds += !shell_find_goes_on(finds, i);
++    const bool has[SHELL_FINDS_LISTS] = {finds->count > moves, moves > 0, finds->pictures > 0, finds->sounds > 0, finds->notes > 0};
 +    if (!has[f.list]) f.list = (int)(std::find(has, has + SHELL_FINDS_LISTS - 1, true) - has);
 +    if (std::count(has, has + SHELL_FINDS_LISTS, true) > 1) {
-+        static const char* const names[SHELL_FINDS_LISTS] = {"Models", "Pictures", "Sounds", "Notes"};
-+        const int counts[SHELL_FINDS_LISTS] = {finds->count, finds->pictures, finds->sounds, finds->notes};
++        static const char* const names[SHELL_FINDS_LISTS] = {"Models", "Moves", "Pictures", "Sounds", "Notes"};
++        const int counts[SHELL_FINDS_LISTS] = {finds->count - moves, moves, finds->pictures, sounds, finds->notes};
 +        const float tall = px(34.0f);
 +        float x = o.x + w - px(6.0f);
 +        for (int i = SHELL_FINDS_LISTS - 1; i >= 0; --i) {
@@ -841,6 +928,11 @@ index f97632a..621376c 100644
 +            if (s.pressed && f.list != i) {
 +                shell_finds_hush();
 +                f.list = i;
++                if (i <= SHELL_FINDS_MOVES) {
++                    const LauncherFind& e = finds->model[f.open[i]];
++                    shell_finds_face_front(f, shell_find_flat(f.model[f.open[i]].actor, e.first, e.last));
++                }
++                f.pose = f.worn = 0.0f;
 +                f.drawn_at = -1.0;
 +            }
 +            x -= px(8.0f);
@@ -848,7 +940,7 @@ index f97632a..621376c 100644
 +        ImGui::SetCursorScreenPos(o);
 +    }
 +
-+    if ((f.list == SHELL_FINDS_MODELS && !f.loaded) || (f.list == SHELL_FINDS_PICTURES && !f.pictures) ||
++    if ((f.list <= SHELL_FINDS_MOVES && !f.loaded[f.list]) || (f.list == SHELL_FINDS_PICTURES && !f.pictures) ||
 +        (f.list == SHELL_FINDS_SOUNDS && !f.clips)) {   // no disc, or one these can't be read from
 +        const bool none = f.disc.empty();
 +        const float h = px(150.0f), pad = px(24.0f);
@@ -868,7 +960,7 @@ index f97632a..621376c 100644
 +
 +    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f);
 +    const float pad = px(22.0f);
-+    const float h = f.list == SHELL_FINDS_MODELS   ? shell_draw_find_models(th, o, w, list_w, gap, pad)
++    const float h = f.list <= SHELL_FINDS_MOVES      ? shell_draw_find_models(th, o, w, list_w, gap, pad, f.list)
 +                    : f.list == SHELL_FINDS_PICTURES ? shell_draw_find_pictures(th, o, w, list_w, gap, pad)
 +                    : f.list == SHELL_FINDS_SOUNDS ? shell_draw_find_sounds(th, o, w, list_w, gap, pad)
 +                                                   : shell_draw_find_notes(th, o, w, list_w, gap, pad);
@@ -998,10 +1090,10 @@ index 47a7705..8f90c9d 100644
          }
          // Voices that have finished leave.
 diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
-index ae442bc..588cd65 100644
+index ae442bc..6da559f 100644
 --- a/src/common/launcher_theme_overrides.c
 +++ b/src/common/launcher_theme_overrides.c
-@@ -657,24 +657,39 @@ int launcher_map_parse(const char* text, LauncherMap* out) {
+@@ -657,32 +657,163 @@ int launcher_map_parse(const char* text, LauncherMap* out) {
  const LauncherMap* launcher_theme_game_map(void) { return &g_game_map; }
  
  // ---- [finds]
@@ -1026,7 +1118,26 @@ index ae442bc..588cd65 100644
 +    return 1;
 +}
 +
-+// "name, file, offset, size, first-last[, about]"
++// "name, file, offset, size, first-last[ in place][ textures first-last][, about]"
++static int find_range(const char* b, const char* e, unsigned long most, int* first, int* last) {
++    const char* dash = memchr(b, '-', (size_t)(e - b));
++    unsigned long from = 0, to = 0;
++    if (!parse_uint(b, dash ? dash : e, most, &from)) return 0;
++    to = from;
++    if (dash && (!parse_uint(dash + 1, e, most, &to) || to < from)) return 0;
++    *first = (int)from;
++    *last = (int)to;
++    return 1;
++}
++
++// Where `word` starts in [b, e), or NULL.
++static const char* find_word(const char* b, const char* e, const char* word) {
++    const size_t len = strlen(word);
++    for (; (size_t)(e - b) >= len; ++b)
++        if (memcmp(b, word, len) == 0) return b;
++    return NULL;
++}
++
 +static int find_model(const char* b, const char* e, LauncherFind* f) {
 +    memset(f, 0, sizeof *f);
 +    const char *fb[5], *fe[5], *p;
@@ -1034,23 +1145,35 @@ index ae442bc..588cd65 100644
      copy_field(f->name, sizeof f->name, fb[0], fe[0]);
      copy_field(f->file, sizeof f->file, fb[1], fe[1]);
      if (p) copy_field(f->about, sizeof f->about, p, e);
-     unsigned long offset = 0, size = 0, first = 0, last = 0;
+-    unsigned long offset = 0, size = 0, first = 0, last = 0;
++    unsigned long offset = 0, size = 0;
      if (!f->name[0] || !f->file[0] || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
          !parse_uint(fb[3], fe[3], 16ul * 1024 * 1024, &size) || size == 0) return 0;
+-    const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
+-    if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
+-    last = first;
+-    if (dash && (!parse_uint(dash + 1, fe[4], 1023, &last) || last < first)) return 0;
 +    trim(&fb[4], &fe[4]);
++    f->texture_first = f->texture_last = -1;
++    static const char wear[] = " textures ";
++    const char* textures = find_word(fb[4], fe[4], wear);
++    if (textures) {
++        if (!find_range(textures + sizeof wear - 1, fe[4], 255, &f->texture_first, &f->texture_last)) return 0;
++        fe[4] = textures;
++        trim(&fb[4], &fe[4]);
++    }
 +    static const char stay[] = " in place";
 +    const size_t stay_len = sizeof stay - 1;
 +    if ((size_t)(fe[4] - fb[4]) > stay_len && memcmp(fe[4] - stay_len, stay, stay_len) == 0) {
 +        fe[4] -= stay_len;
 +        f->in_place = 1;
 +    }
-     const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
-     if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
-     last = first;
-@@ -686,6 +701,85 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
-     return 1;
- }
- 
++    if (!find_range(fb[4], fe[4], 1023, &f->first, &f->last)) return 0;
++    f->offset = (unsigned)offset;
++    f->size = (unsigned)size;
++    return 1;
++}
++
 +// "name, file, channel[, about]"
 +static int find_sound(const char* b, const char* e, LauncherFindSound* s) {
 +    memset(s, 0, sizeof *s);
@@ -1065,7 +1188,8 @@ index ae442bc..588cd65 100644
 +    return 1;
 +}
 +
-+// "name, file, tune, header, sounds[, about]", or without the tune for a kit.
++// "name, file, tune, header, sounds[, about]", or without the tune for a kit,
++// whose sounds can end in " only 1 2 3".
 +static int find_bank(const char* b, const char* e, int kind, LauncherFindSound* s) {
 +    memset(s, 0, sizeof *s);
 +    s->kind = kind;
@@ -1076,6 +1200,20 @@ index ae442bc..588cd65 100644
 +    copy_field(s->name, sizeof s->name, fb[0], fe[0]);
 +    copy_field(s->file, sizeof s->file, fb[1], fe[1]);
 +    if (p) copy_field(s->about, sizeof s->about, p, e);
++    static const char some[] = " only ";
++    const char* only = kind == LAUNCHER_FIND_KIT ? find_word(fb[3], fe[3], some) : NULL;
++    if (only) {
++        const char *q = only + sizeof some - 1, *end = fe[3];
++        fe[3] = only;
++        while (q < end) {
++            const char* stop = q;
++            while (stop < end && *stop != ' ') ++stop;
++            unsigned long which = 0;
++            if (stop > q && (!parse_uint(q, stop, 64, &which) || which == 0)) return 0;
++            if (which) s->only |= 1ull << (which - 1);
++            q = stop + 1;
++        }
++    }
 +    if (!s->name[0] || !s->file[0] || (n == 5 && !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &seq)) ||
 +        !parse_uint(fb[n - 2], fe[n - 2], 0xFFFFFFFFul, &vh) || !parse_uint(fb[n - 1], fe[n - 1], 0xFFFFFFFFul, &vb)) return 0;
 +    s->seq = (unsigned)seq;
@@ -1097,8 +1235,10 @@ index ae442bc..588cd65 100644
 +    if (!f->name[0] || !f->file[0] || !x || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
 +        !parse_uint(fb[3], fe[3], 4ul * 1024 * 1024, &size) || !parse_uint(fb[4], x, 1024, &w) ||
 +        !parse_uint(x + 1, fe[4], 1024, &h) || !size || !w || !h || w % 16 || h % 16) return 0;
-+    f->offset = (unsigned)offset;
-+    f->size = (unsigned)size;
+     f->offset = (unsigned)offset;
+     f->size = (unsigned)size;
+-    f->first = (int)first;
+-    f->last = (int)last;
 +    f->w = (int)w;
 +    f->h = (int)h;
 +    return 1;
@@ -1127,23 +1267,21 @@ index ae442bc..588cd65 100644
 +    out->frame_corner = (int)corner;
 +    out->frame_side = (int)side;
 +    out->frame_shown = (int)shown;
-+    return 1;
-+}
-+
- static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
-     const char* eq = memchr(line, '=', (size_t)(end - line));
-     if (!eq) return 0;
-@@ -698,6 +792,9 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+     return 1;
+ }
+ 
+@@ -698,6 +829,10 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          {"title", out->title, sizeof out->title},
          {"kicker", out->kicker, sizeof out->kicker},
          {"about", out->about, sizeof out->about},
++        {"moves_about", out->moves_about, sizeof out->moves_about},
 +        {"pictures_about", out->pictures_about, sizeof out->pictures_about},
 +        {"sounds_about", out->sounds_about, sizeof out->sounds_about},
 +        {"notes_about", out->notes_about, sizeof out->notes_about},
      };
      for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
          if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
-@@ -705,9 +802,30 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+@@ -705,9 +840,32 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          copy_field(keys[i].dst, keys[i].cap, vb, ve);
          return 1;
      }
@@ -1169,15 +1307,17 @@ index ae442bc..588cd65 100644
 +        return 1;
 +    }
 +    const int small = klen == 4 && strncmp(kb, "more", 4) == 0;
-+    if ((small || (klen == 5 && strncmp(kb, "model", 5) == 0)) && out->count < LAUNCHER_FINDS &&
++    const int move = klen == 4 && strncmp(kb, "move", 4) == 0;
++    if ((small || move || (klen == 5 && strncmp(kb, "model", 5) == 0)) && out->count < LAUNCHER_FINDS &&
          find_model(vb, ve, &out->model[out->count])) {
 -        ++out->count;
-+        out->model[out->count++].small = small;
++        out->model[out->count].small = small || move;
++        out->model[out->count++].move = move;
          return 1;
      }
      fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index 91cebe0..3ddcb0f 100644
+index 91cebe0..392feae 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
 @@ -212,8 +212,8 @@ typedef struct {
@@ -1191,16 +1331,20 @@ index 91cebe0..3ddcb0f 100644
  // the tab is opened and never stored. No model lines, no tab.
  //
  //   [finds]
-@@ -222,17 +222,68 @@ const LauncherMap* launcher_theme_game_map(void);
+@@ -222,17 +222,79 @@ const LauncherMap* launcher_theme_game_map(void);
  //   about  = Made for the game, then left out.   ; a line or two beside the list
  //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
  //            ; name, file, offset, size, the poses to play (first-last, from 0;
 -//            ; one number holds still), then anything to say about it
 -#define LAUNCHER_FINDS 24
 +//            ; one number holds still), then anything to say about it.
-+//            ; "4-21 in place" keeps a run that covers ground on the spot
++//            ; "4-21 in place" keeps a run that covers ground on the spot.
++//            ; "0 textures 0-6" shows its textures 0 to 6 in turn, for a
++//            ; sign the game would have changed the words on
 +//   more   = Throne, ...                     ; the same, as a small tile under
 +//            ; the models: they get the big cards and come first
++//   move   = Howl, ...                       ; the same, in a list of its own:
++//            ; a move nobody sees, on a model that is in the game
 +//   sound  = Clip 1, XA/XA1.XA, 12, What it is, in a line.
 +//            ; name, file, channel, then anything to say about it (PS1:
 +//            ; consoles/psx/psx_xa.h)
@@ -1210,6 +1354,9 @@ index 91cebe0..3ddcb0f 100644
 +//            ; psx_vab.h). Listed with the sounds.
 +//   kit    = Bongo Sounds, GAME.BAF, 0x2000, 0x1000, What it is.
 +//            ; a bank on its own: header, sounds. One entry, a pad each.
++//            ; "0x1000 only 4 5 13" leaves out the rest of the bank, counted
++//            ; from 1 in its own order. A kit with the name of the one before
++//            ; it adds to that one
 +//   picture = Old Map, GAME.BAF, 0x3000, 27680, 512x240, What it is.
 +//            ; name, file, offset, size, pixels (an MDEC still), shown 4:3
 +//   note   = A secret reset, Hold Select, then Start.
@@ -1222,17 +1369,20 @@ index 91cebe0..3ddcb0f 100644
 +//            ; (slimmer around a small stage). Corners keep
 +//            ; their shape; the sides repeat to fit. tools/launcher_frame.py
 +//            ; makes the picture and this line from frame art.
-+//   pictures_about, sounds_about, notes_about = ...   ; `about` for those lists
++//   moves_about, pictures_about, sounds_about, notes_about = ...
++//            ; `about` for those lists
 +//
-+// The models, pictures, sounds and notes are four lists, with a switch
++// The models, moves, pictures, sounds and notes are five lists, with a switch
 +// between them once there is more than one.
-+#define LAUNCHER_FINDS 32
++#define LAUNCHER_FINDS 96   // models and moves together
  typedef struct {
      char name[32], file[64], about[200];
      unsigned offset, size;
 -    int first, last;
 +    int first, last, in_place;
++    int texture_first, texture_last;   // -1: each its own
 +    int small;   // a `more` line
++    int move;    // a `move` line
  } LauncherFind;
 +#define LAUNCHER_FIND_SOUNDS 32
 +enum { LAUNCHER_FIND_CHANNEL, LAUNCHER_FIND_TUNE, LAUNCHER_FIND_KIT };
@@ -1240,6 +1390,7 @@ index 91cebe0..3ddcb0f 100644
 +    char name[32], file[64], about[200];
 +    int kind, channel;        // `channel` for a `sound` line
 +    unsigned seq, vh, vb;     // where a `tune` or a `kit` is
++    uint64_t only;            // a kit's sounds, a bit each; 0 = all
 +} LauncherFindSound;
 +#define LAUNCHER_FIND_PICTURES 16
 +typedef struct {
@@ -1254,7 +1405,7 @@ index 91cebe0..3ddcb0f 100644
  typedef struct {
 -    char title[24], kicker[64], about[240];
 -    int count;
-+    char title[24], kicker[64], about[240], pictures_about[240], sounds_about[240], notes_about[240];
++    char title[24], kicker[64], about[240], moves_about[240], pictures_about[240], sounds_about[240], notes_about[240];
 +    char frame[96];   // empty: no frame
 +    int frame_corner, frame_side, frame_shown;
 +    int count, pictures, sounds, notes;
@@ -1875,10 +2026,10 @@ index 00de9dc..cfb1f91 100644
  // 0 if the data isn't a frame of that size.
 diff --git a/src/consoles/psx/psx_model.c b/src/consoles/psx/psx_model.c
 new file mode 100644
-index 0000000..88d56c3
+index 0000000..ca4b6f4
 --- /dev/null
 +++ b/src/consoles/psx/psx_model.c
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,341 @@
 +// psx_model.c — see psx_model.h. Posing, light and drawing; the game formats
 +// are read in files of their own (psx_model_format.h).
 +
@@ -2173,6 +2324,8 @@ index 0000000..88d56c3
 +            c[j].v = t->t[j];
 +        }
 +        if (!ok) continue;
++        const int sheet = view->texture > 0 && view->texture <= a->texture_count && a->textures[view->texture - 1].rgba
++                              ? view->texture - 1 : t->texture;
 +        // One light per face, over the viewer's shoulder: it stays put as the model turns.
 +        const PsxModelMat* m = &a->mats[0][t->part];
 +        float n[3];
@@ -2181,7 +2334,7 @@ index 0000000..88d56c3
 +        const float vy = cp * n[1] - sp * nz, vz = sp * n[1] + cp * nz;
 +        const float shade = 0.72f + 0.46f * fmaxf(0.0f, -0.35f * nx + 0.45f * vy + 0.82f * vz);
 +        const float light[3] = {t->c[0] * shade, t->c[1] * shade, t->c[2] * shade};
-+        raster(a, dw, dh, c, &a->textures[t->texture], light, view->console);
++        raster(a, dw, dh, c, &a->textures[sheet], light, view->console);
 +    }
 +
 +    if (view->console) {
@@ -2219,10 +2372,10 @@ index 0000000..88d56c3
 +    return 1;
 +}
 diff --git a/src/consoles/psx/psx_actor.h b/src/consoles/psx/psx_model.h
-similarity index 53%
+similarity index 51%
 rename from src/consoles/psx/psx_actor.h
 rename to src/consoles/psx/psx_model.h
-index 4717ae8..9b8f68e 100644
+index 4717ae8..7d528aa 100644
 --- a/src/consoles/psx/psx_actor.h
 +++ b/src/consoles/psx/psx_model.h
 @@ -1,17 +1,17 @@
@@ -2273,12 +2426,13 @@ index 4717ae8..9b8f68e 100644
  
  typedef struct {
      int first, last;     // the poses that must all fit in the picture
-@@ -36,21 +36,23 @@ typedef struct {
+@@ -36,21 +36,24 @@ typedef struct {
      float yaw, pitch;    // radians; 0, 0 faces the viewer
      float zoom;          // 1 = the whole model, whichever way it is turned
      float rise;          // looks higher up the model: 1 = its top, -1 = its feet
 +    int in_place;        // for a walk or run that covers ground: keep it on the spot,
 +                         // so that last runs on into first
++    int texture;         // 1 + the texture to put on every triangle; 0 = each its own
      int console;         // draw it as the console would: coarse pixels, vertices
                           // snapped to them, 15-bit colour, uncorrected textures
 -} PsxActorView;
@@ -3295,10 +3449,10 @@ index 0000000..7b0a96f
 +
 +#endif
 diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
-index 19c183f..46d6724 100644
+index 19c183f..57ef9fb 100644
 --- a/tests/launcher_theme_overrides_test.c
 +++ b/tests/launcher_theme_overrides_test.c
-@@ -155,16 +155,34 @@ static int test_finds_section(void) {
+@@ -155,16 +155,41 @@ static int test_finds_section(void) {
      launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
                           "model = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, Tall, and never seen. ; a note\n"
                           "model = Throne, A/B.BIN, 16, 32, 0\n"
@@ -3329,16 +3483,23 @@ index 19c183f..46d6724 100644
 +                 strcmp(f.sound[0].about, "Loud, and short.") == 0, "[finds] a tune");
 +    ok &= expect(f.sound[1].kind == LAUNCHER_FIND_KIT && f.sound[1].vh == 32 && f.sound[1].vb == 64, "[finds] a kit");
 +    ok &= expect(f.pictures == 1 && f.picture[0].offset == 256 && f.picture[0].size == 99 && f.picture[0].w == 512 && f.picture[0].h == 240, "[finds] a picture");
++    launcher_finds_parse("[finds]\nmoves_about = Unseen.\nmove = Howl, A.BIN, 1, 16, 87-100, Up it goes.\n"
++                         "more = Sign, A.BIN, 2, 16, 0 textures 0-6, Seven names.\nmore = Odd, A.BIN, 2, 16, 0 textures 6-2\n"
++                         "kit = Some, A.BIN, 32, 0x40 only 1 3 64, Three.\nkit = Odd, A.BIN, 32, 64 only 65\n", &f);
++    ok &= expect(f.count == 2 && f.model[0].move && f.model[0].first == 87 && f.model[0].texture_first == -1 && f.model[0].texture_last == -1 &&
++                 strcmp(f.moves_about, "Unseen.") == 0, "[finds] a move");
++    ok &= expect(!f.model[1].move && f.model[1].first == 0 && f.model[1].last == 0 && f.model[1].texture_first == 0 && f.model[1].texture_last == 6, "[finds] a sign's textures");
++    ok &= expect(f.sounds == 1 && f.sound[0].vb == 0x40 && f.sound[0].only == (5ull | 1ull << 63), "[finds] part of a kit");
 +    launcher_finds_parse("[finds]\nframe = img/frame.png, 160, 64, 20\nframe = img/odd.png, 40, 64, 20\n", &f);
 +    ok &= expect(strcmp(f.frame, "img/frame.png") == 0 && f.frame_corner == 160 && f.frame_side == 64 && f.frame_shown == 20, "[finds] a frame");
      launcher_finds_parse(NULL, &f);
      ok &= expect(f.count == 0, "[finds] absent");
      return ok;
 diff --git a/tests/psx_actor_test.c b/tests/psx_model_test.c
-similarity index 76%
+similarity index 65%
 rename from tests/psx_actor_test.c
 rename to tests/psx_model_test.c
-index abdf6e8..3231d0a 100644
+index abdf6e8..17d7ab5 100644
 --- a/tests/psx_actor_test.c
 +++ b/tests/psx_model_test.c
 @@ -1,6 +1,6 @@
@@ -3350,7 +3511,36 @@ index abdf6e8..3231d0a 100644
  
  #include <stdio.h>
  #include <stdlib.h>
-@@ -49,38 +49,44 @@ static void build(uint8_t* f) {
+@@ -15,14 +15,14 @@ static void matrix(uint8_t* f, int at, int x) {
+     w32(f, at + 20, x);
+ }
+ 
+-/* body: +60 two part offsets and a texture offset; the parts, then sections. */
++/* body: +60 two part offsets and two texture offsets; the parts, then sections. */
+ static void build(uint8_t* f) {
+-    enum { ROOT = 80, CARD = 180, TEX = 280, CLUT = 320, MATS = 380, MESH = 460 };
++    enum { ROOT = 80, CARD = 180, TEX = 280, CLUT = 320, MATS = 380, MESH = 460, BLUE = 540 };
+     memset(f, 0, SIZE);
+     memcpy(f + 16, "3DACTOR_MAX", 12);
+-    w32(f, 4, 2); w32(f, 8, 1); w32(f, 12, 1); w32(f, 16, 0);
++    w32(f, 4, 2); w32(f, 8, 2); w32(f, 12, 1); w32(f, 16, 0);
+     w32(f, 32, MATS); w32(f, 52, CLUT); w32(f, 56, MESH);
+-    w32(f, 60, ROOT); w32(f, 64, CARD); w32(f, 68, TEX);
++    w32(f, 60, ROOT); w32(f, 64, CARD); w32(f, 68, TEX); w32(f, 72, BLUE);
+     memcpy(f + BODY + ROOT, "root", 4);
+     matrix(f, ROOT + 28, 9999);              /* where a level would put it: ignored */
+     w32(f, ROOT + 68, -1);
+@@ -34,6 +34,9 @@ static void build(uint8_t* f) {
+     /* a 4x4 texture: red on the left, blue on the right */
+     w16(f, TEX + 16, 4); w16(f, TEX + 18, 4); f[BODY + TEX + 21] = 4;
+     for (int i = 0; i < 4; ++i) { f[BODY + TEX + 24 + 2 * i] = 0x11; f[BODY + TEX + 25 + 2 * i] = 0x22; }
++    /* and one all blue */
++    w16(f, BLUE + 16, 4); w16(f, BLUE + 18, 4); f[BODY + BLUE + 21] = 4;
++    memset(f + BODY + BLUE + 24, 0x22, 8);
+     w16(f, CLUT + 2, 31); w16(f, CLUT + 4, 31 << 10);
+     static const int xy[4][2] = {{-100, 100}, {100, 100}, {-100, -100}, {100, -100}};
+     static const int uv[4] = {0, 4, 4 << 8, 4 | 4 << 8};
+@@ -49,38 +52,52 @@ static void build(uint8_t* f) {
  
  static int failed;
  static void expect(int ok, const char* what) {
@@ -3392,6 +3582,14 @@ index abdf6e8..3231d0a 100644
 +    v.in_place = 0;
 +    psx_model_render(a, &v, rgba, W, H);
 +    expect(at(rgba, 25, 32)[3] == 0, "and moves again without it");
++    v.first = v.last = v.from = v.to = 0;
++    v.texture = 2;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[2] > 150 && at(rgba, 39, 32)[2] > 150, "all of it in the second texture");
++    v.texture = 99;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[0] > 150 && at(rgba, 39, 32)[2] > 150, "a texture it doesn't have changes nothing");
++    v.texture = 0;
      v.console = 1;
 -    expect(psx_actor_render(a, &v, rgba, W, H), "draws as the console would");
 -    psx_actor_free(a);
@@ -3406,7 +3604,7 @@ index abdf6e8..3231d0a 100644
      /* Damaged files are refused or drawn wrong, never read past their end. */
      srand(7);
      for (int n = 0; n < 4000; ++n) {
-@@ -90,12 +96,12 @@ int main(void) {
+@@ -90,12 +107,12 @@ int main(void) {
          uint8_t* exact = (uint8_t*)malloc(len ? len : 1);
          if (!exact) return 1;
          memcpy(exact, file, len);
