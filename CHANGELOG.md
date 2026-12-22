@@ -25,6 +25,8 @@ All notable changes to Smashing are recorded here. The format follows
   instruments on your disc, and 28 unused sounds on pads you can press.
 - Two moves the game never asks for: Donnie with a big swing, and Eliza
   tapping her foot at you.
+- A green and gold frame around whatever you're looking at on that tab, with a
+  different animal's track in each corner.
 - Notes on the finds you can't look at: the hidden reset, the game playing
   itself, a room with no way in, and what is left of a cheat room.
 

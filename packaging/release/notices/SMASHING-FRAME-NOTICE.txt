@@ -1,0 +1,13 @@
+Smashing picture frame (assets/img/frame.png)
+
+The green and gold frame around the finds on this port's launcher Hidden
+Finds page, with an animal's track in each corner. It was generated for the
+Smashing project by the project's author with Google's Nano Banana 3 image
+model, then cut out, made slimmer and resized for the launcher.
+
+It contains no characters, logos, artwork or other assets from the original
+game or any other work: only a plain frame, leaves and animal tracks.
+
+It is provided only to decorate this port's launcher. No licence is granted
+for any other use. It is not affiliated with or endorsed by the owners of
+The Wild Thornberrys.

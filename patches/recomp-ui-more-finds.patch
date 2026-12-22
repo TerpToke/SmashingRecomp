@@ -78,7 +78,7 @@ index e19da69..32c9b14 100644
          static bool sound_ready = false;
          if (!sound_ready) {
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f97632a..89dfb24 100644
+index f97632a..9ce0ca2 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -206,7 +206,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
@@ -297,7 +297,7 @@ index f97632a..89dfb24 100644
      const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
      const ImVec2 gc(a.x + ground[0], a.y + ground[1]);
      dl->PushClipRect(a, b, true);
-@@ -2215,106 +2315,139 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+@@ -2215,106 +2315,248 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
          const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
          const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
          f.pixels.resize((size_t)tw * (size_t)tall * 4u);
@@ -374,19 +374,129 @@ index f97632a..89dfb24 100644
 -        ImGui::SetCursorScreenPos(o);
 -        ImGui::Dummy(ImVec2(w, h));
 -        return;
++// The theme's picture frame, if it has one. The launcher draws pictures without
++// mipmaps, so halved copies are kept and the closest one is used: a finely
++// carved frame stays clean at any size.
++struct ShellFindFrame {
++    bool loaded = false;
++    int count = 0;
++    LauncherTexture size[4]{};
++    float side = 0.0f;   // how wide its sides are on this page, in pixels
++};
++ShellFindFrame g_shell_find_frame;
++
++bool shell_find_framed() {
++    ShellFindFrame& f = g_shell_find_frame;
++    if (f.loaded) return f.count > 0;
++    f.loaded = true;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    if (!finds->frame[0]) return false;
++    int w = 0, h = 0;
++    unsigned char* file = launcher_image_load_rgba(shell_asset(finds->frame).c_str(), &w, &h);
++    if (!file) return false;
++    std::vector<uint8_t> at(file, file + (size_t)w * (size_t)h * 4u);
++    launcher_image_free(file);
++    if (std::min(w, h) < finds->frame_corner * 2 + 1) return false;   // no side left between the corners
++    while (f.count < 4 && w > 1 && h > 1) {
++        f.size[f.count] = launcher_texture_from_rgba(at.data(), w, h);
++        if (!f.size[f.count].id) break;
++        ++f.count;
++        const int hw = w / 2, hh = h / 2;
++        std::vector<uint8_t> half((size_t)hw * (size_t)hh * 4u);
++        for (int y = 0; y < hh; ++y) {
++            for (int x = 0; x < hw; ++x) {
++                int c[4] = {0, 0, 0, 0};   // colours count by how solid they are
++                for (int k = 0; k < 4; ++k) {
++                    const uint8_t* p = &at[((size_t)(y * 2 + k / 2) * w + (size_t)(x * 2 + k % 2)) * 4u];
++                    for (int j = 0; j < 3; ++j) c[j] += p[j] * p[3];
++                    c[3] += p[3];
++                }
++                uint8_t* q = &half[((size_t)y * hw + x) * 4u];
++                for (int j = 0; j < 3; ++j) q[j] = c[3] ? (uint8_t)(c[j] / c[3]) : at[((size_t)y * 2 * w + (size_t)x * 2) * 4u + j];
++                q[3] = (uint8_t)(c[3] / 4);
++            }
++        }
++        at.swap(half);
++        w = hw;
++        h = hh;
+     }
++    return f.count > 0;
++}
+ 
+-    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), row_gap = px(12.0f);
++// Where the stage goes beside the list; a frame's sides sit just outside it.
++std::pair<ImVec2, ImVec2> shell_find_box(ImVec2 o, float w, float h, float list_w, float gap) {
++    if (!shell_find_framed()) return {ImVec2(o.x + list_w + gap, o.y + px(6.0f)), ImVec2(o.x + w - px(6.0f), o.y + h - px(6.0f))};
++    // As wide as the theme says, but slimmer around a small stage: what's on
++    // show needs the room, and the corners have to clear each other.
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    const float out_w = w - list_w - gap * 0.5f, corners = (float)finds->frame_corner / (float)finds->frame_side;
++    const float side = std::floor(std::min({px((float)finds->frame_shown), h * 0.06f, std::min(out_w, h) / (corners * 2.4f)}));
++    g_shell_find_frame.side = side;
++    return {ImVec2(o.x + list_w + gap * 0.5f + side, o.y + side), ImVec2(o.x + w - side, o.y + h - side)};
++}
++
++// The frame around [a, b]: corners as they are, and between them one stretch
++// of side over and over, every other one mirrored so the joins don't show.
++void shell_find_frame(ImDrawList* dl, ImVec2 a, ImVec2 b) {
++    const ShellFindFrame& f = g_shell_find_frame;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    const float side = f.side, scale = side / (float)finds->frame_side;
++    const float dense = scale * std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.y);
++    int use = 0;
++    while (use + 1 < f.count && 1.0f / (float)(2 << use) >= dense * 0.99f) ++use;
++    const ImTextureID t = tid(f.size[use]);
++    const float iw = (float)f.size[0].w, ih = (float)f.size[0].h, cut = (float)finds->frame_corner;
++    const ImVec2 A(std::floor(a.x - side), std::floor(a.y - side)), B(std::ceil(b.x + side), std::ceil(b.y + side));
++    const float c = std::round(cut * scale);
++    const float u = cut / iw, v = cut / ih;
++
++    // Its shadow on what it holds.
++    for (int i = 0; i < 6; ++i) {
++        const float d = px(1.5f) * (float)i;
++        dl->AddRect(ImVec2(a.x + d, a.y + d), ImVec2(b.x - d, b.y - d), IM_COL32(0, 0, 0, 90 - i * 15), 0.0f, 0, px(1.6f));
++    }
++    const auto run = [&](float length, float piece, auto&& put) {
++        int n = std::max(1, (int)std::lround(length / piece));
++        n += n % 2 == 0;   // odd, so the last one meets its corner the right way round
++        for (int i = 0; i < n; ++i) put(std::round(length * i / n), std::round(length * (i + 1) / n), i % 2 != 0);
++    };
++    run(B.x - A.x - c * 2.0f, (iw - cut * 2.0f) * scale, [&](float from, float to, bool turned) {
++        const float u0 = turned ? 1.0f - u : u, u1 = turned ? u : 1.0f - u, x0 = A.x + c + from, x1 = A.x + c + to;
++        dl->AddImage(t, ImVec2(x0, A.y), ImVec2(x1, A.y + c), ImVec2(u0, 0.0f), ImVec2(u1, v));
++        dl->AddImage(t, ImVec2(x0, B.y - c), ImVec2(x1, B.y), ImVec2(u0, 1.0f - v), ImVec2(u1, 1.0f));
++    });
++    run(B.y - A.y - c * 2.0f, (ih - cut * 2.0f) * scale, [&](float from, float to, bool turned) {
++        const float v0 = turned ? 1.0f - v : v, v1 = turned ? v : 1.0f - v, y0 = A.y + c + from, y1 = A.y + c + to;
++        dl->AddImage(t, ImVec2(A.x, y0), ImVec2(A.x + c, y1), ImVec2(0.0f, v0), ImVec2(u, v1));
++        dl->AddImage(t, ImVec2(B.x - c, y0), ImVec2(B.x, y1), ImVec2(1.0f - u, v0), ImVec2(1.0f, v1));
++    });
++    dl->AddImage(t, A, ImVec2(A.x + c, A.y + c), ImVec2(0.0f, 0.0f), ImVec2(u, v));
++    dl->AddImage(t, ImVec2(B.x - c, A.y), ImVec2(B.x, A.y + c), ImVec2(1.0f - u, 0.0f), ImVec2(1.0f, v));
++    dl->AddImage(t, ImVec2(A.x, B.y - c), ImVec2(A.x + c, B.y), ImVec2(0.0f, 1.0f - v), ImVec2(u, 1.0f));
++    dl->AddImage(t, ImVec2(B.x - c, B.y - c), B, ImVec2(1.0f - u, 1.0f - v), ImVec2(1.0f, 1.0f));
++}
++
 +// A stage's frame, with its name and a line or two along the top; returns
 +// where what it shows can start.
 +float shell_find_stage(const LauncherTheme& th, ImVec2 sa, ImVec2 sb, float pad, const char* name, const char* about) {
 +    ImDrawList* dl = ImGui::GetWindowDrawList();
-+    dl->AddRectFilled(sa, sb, imcol(th.background, 0.78f), px(12.0f));
++    const bool framed = shell_find_framed();
++    // Under a frame it is square, and runs in below the sides.
++    const float tuck = framed ? g_shell_find_frame.side * 0.5f : 0.0f;
++    dl->AddRectFilled(ImVec2(sa.x - tuck, sa.y - tuck), ImVec2(sb.x + tuck, sb.y + tuck), imcol(th.background, 0.78f), framed ? 0.0f : px(12.0f));
 +    {   // light from above, as on a stage
 +        const float mid = (sa.x + sb.x) * 0.5f, reach = (sb.x - sa.x) * 0.5f;
 +        const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
 +        dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
 +        dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
-     }
-+    dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
-+    shell_corners(dl, th, sa, sb);
++    }
++    if (framed) {
++        shell_find_frame(dl, sa, sb);
++    } else {
++        dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
++        shell_corners(dl, th, sa, sb);
++    }
 +    float ty = sa.y + pad - px(6.0f);
 +    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), name, nullptr, 0.6f).y + px(2.0f);
 +    for (const std::string& t : shell_wrap_text(about, sb.x - sa.x - pad * 2.0f, 2)) {
@@ -395,8 +505,7 @@ index f97632a..89dfb24 100644
 +    }
 +    return ty;
 +}
- 
--    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), row_gap = px(12.0f);
++
 +// Each list draws itself in the page's box and returns the height it took.
 +float shell_draw_find_models(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad) {
 +    ShellFinds& f = g_shell_finds;
@@ -487,7 +596,7 @@ index f97632a..89dfb24 100644
  
      // The stage: what it is along the top, the switches along the bottom.
      const LauncherFind& e = finds->model[f.open];
-     const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
+-    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
 -    const float pad = px(22.0f);
 -    dl->AddRectFilled(sa, sb, imcol(th.background, 0.78f), px(12.0f));
 -    {   // light from above, as on a stage
@@ -504,6 +613,7 @@ index f97632a..89dfb24 100644
 -        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
 -        ty += line;
 -    }
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
 +    const float ty = shell_find_stage(th, sa, sb, pad, e.name, e.about);
      const float foot = sb.y - pad - px(22.0f);
 -    if (PsxActor* actor = f.model[f.open].actor)
@@ -511,7 +621,7 @@ index f97632a..89dfb24 100644
          shell_draw_find(th, e, actor, ImVec2(sa.x + px(2.0f), ty + px(8.0f)), ImVec2(sb.x - px(2.0f), foot - px(16.0f)));
  
      ImGui::SetCursorScreenPos(ImVec2(sa.x + pad, foot));
-@@ -2331,6 +2464,251 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+@@ -2331,6 +2573,252 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
      const float hw = ImGui::CalcTextSize(hint).x;
      if (after + px(24.0f) + hw <= sb.x - pad)
          dl->AddText(ImVec2(sb.x - pad - hw, foot + (px(22.0f) - line) * 0.5f), imcol(th.text_muted, 0.8f), hint);
@@ -566,7 +676,7 @@ index f97632a..89dfb24 100644
 +    ShellFindClip& entry = f.clip[f.clip_open];
 +    const ShellFindClip& c = entry.on_stage();
 +    const bool playing = f.clip_playing == f.clip_open;
-+    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
 +    char where[128];
 +    if (e.kind == LAUNCHER_FIND_CHANNEL) snprintf(where, sizeof where, "%s, %s %d", e.file, ui_text("channel"), e.channel);
 +    else snprintf(where, sizeof where, "%s", e.file);
@@ -661,7 +771,7 @@ index f97632a..89dfb24 100644
 +        shell_finds_words(th, finds->pictures_about, ImVec2(o.x + px(4.0f), o.y + rows * (tile_h + tile_gap) + px(6.0f)), list_w - px(8.0f), o.y + h);
 +
 +    const LauncherFindPicture& e = finds->picture[f.picture_open];
-+    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
 +    const float top = shell_find_stage(th, sa, sb, pad, e.name, e.about) + px(12.0f);
 +    const float tall = std::min(sb.y - pad - top, (sb.x - sa.x - pad * 2.0f) * 0.75f), wide = tall * 4.0f / 3.0f;   // as a TV showed it
 +    const ImVec2 a((sa.x + sb.x - wide) * 0.5f, (top + sb.y - pad - tall) * 0.5f);
@@ -691,7 +801,7 @@ index f97632a..89dfb24 100644
 +        y += row + row_gap;
 +    }
 +    if (finds->notes_about[0]) shell_finds_words(th, finds->notes_about, ImVec2(o.x + px(4.0f), y + px(6.0f)), list_w - px(8.0f), o.y + h);
-+    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
 +    float ty = shell_find_stage(th, sa, sb, pad, e.title, "") - line + px(14.0f);
 +    for (const std::string& t : text) {
 +        shell_text(dl, nullptr, ImVec2(sa.x + pad, ty), imcol(th.text), t.c_str(), nullptr, size);
@@ -755,7 +865,8 @@ index f97632a..89dfb24 100644
 +        return;
 +    }
 +
-+    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), pad = px(22.0f);
++    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f);
++    const float pad = px(22.0f);
 +    const float h = f.list == SHELL_FINDS_MODELS   ? shell_draw_find_models(th, o, w, list_w, gap, pad)
 +                    : f.list == SHELL_FINDS_PICTURES ? shell_draw_find_pictures(th, o, w, list_w, gap, pad)
 +                    : f.list == SHELL_FINDS_SOUNDS ? shell_draw_find_sounds(th, o, w, list_w, gap, pad)
@@ -886,7 +997,7 @@ index 47a7705..8f90c9d 100644
          }
          // Voices that have finished leave.
 diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
-index ae442bc..26093e6 100644
+index ae442bc..588cd65 100644
 --- a/src/common/launcher_theme_overrides.c
 +++ b/src/common/launcher_theme_overrides.c
 @@ -657,24 +657,39 @@ int launcher_map_parse(const char* text, LauncherMap* out) {
@@ -935,7 +1046,7 @@ index ae442bc..26093e6 100644
      const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
      if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
      last = first;
-@@ -686,6 +701,69 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
+@@ -686,6 +701,85 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
      return 1;
  }
  
@@ -1002,10 +1113,26 @@ index ae442bc..26093e6 100644
 +    return n->title[0] && n->text[0];
 +}
 +
++// "picture, corner, side, shown"
++static int find_frame(const char* b, const char* e, LauncherFinds* out) {
++    const char *fb[4], *fe[4], *p;
++    unsigned long corner = 0, side = 0, shown = 0;
++    char file[sizeof out->frame];
++    if (!find_fields(b, e, 4, fb, fe, &p) || p) return 0;
++    copy_field(file, sizeof file, fb[0], fe[0]);
++    if (!file[0] || !parse_uint(fb[1], fe[1], 4096, &corner) || !parse_uint(fb[2], fe[2], corner, &side) ||
++        !parse_uint(fb[3], fe[3], 64, &shown) || !side || !shown) return 0;
++    memcpy(out->frame, file, sizeof file);
++    out->frame_corner = (int)corner;
++    out->frame_side = (int)side;
++    out->frame_shown = (int)shown;
++    return 1;
++}
++
  static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
      const char* eq = memchr(line, '=', (size_t)(end - line));
      if (!eq) return 0;
-@@ -698,6 +776,9 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+@@ -698,6 +792,9 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          {"title", out->title, sizeof out->title},
          {"kicker", out->kicker, sizeof out->kicker},
          {"about", out->about, sizeof out->about},
@@ -1015,7 +1142,7 @@ index ae442bc..26093e6 100644
      };
      for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
          if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
-@@ -705,9 +786,29 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+@@ -705,9 +802,30 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          copy_field(keys[i].dst, keys[i].cap, vb, ve);
          return 1;
      }
@@ -1024,6 +1151,7 @@ index ae442bc..26093e6 100644
 +        ++out->sounds;
 +        return 1;
 +    }
++    if (klen == 5 && strncmp(kb, "frame", 5) == 0 && find_frame(vb, ve, out)) return 1;
 +    const int kind = klen == 4 && strncmp(kb, "tune", 4) == 0 ? LAUNCHER_FIND_TUNE
 +                     : klen == 3 && strncmp(kb, "kit", 3) == 0 ? LAUNCHER_FIND_KIT : 0;
 +    if (kind && out->sounds < LAUNCHER_FIND_SOUNDS && find_bank(vb, ve, kind, &out->sound[out->sounds])) {
@@ -1048,7 +1176,7 @@ index ae442bc..26093e6 100644
      }
      fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index 91cebe0..63b4eec 100644
+index 91cebe0..3321bbd 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
 @@ -212,8 +212,8 @@ typedef struct {
@@ -1062,7 +1190,7 @@ index 91cebe0..63b4eec 100644
  // the tab is opened and never stored. No model lines, no tab.
  //
  //   [finds]
-@@ -222,17 +222,58 @@ const LauncherMap* launcher_theme_game_map(void);
+@@ -222,17 +222,68 @@ const LauncherMap* launcher_theme_game_map(void);
  //   about  = Made for the game, then left out.   ; a line or two beside the list
  //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
  //            ; name, file, offset, size, the poses to play (first-last, from 0;
@@ -1084,6 +1212,14 @@ index 91cebe0..63b4eec 100644
 +//            ; name, file, offset, size, pixels (an MDEC still), shown 4:3
 +//   note   = A secret reset, Hold Select, then Start.
 +//            ; a find there is nothing to show of: title, then the words
++//   frame  = img/frame.png, 160, 64, 20
++//            ; a picture frame around what is on show, instead of the plain
++//            ; border: a square-on frame with a clear middle and outside, how
++//            ; far its corners reach, how wide its sides are (both in the
++//            ; picture's pixels), and how wide to show the sides
++//            ; (slimmer around a small stage). Corners keep
++//            ; their shape; the sides repeat to fit. tools/launcher_frame.py
++//            ; makes the picture and this line from frame art.
 +//   pictures_about, sounds_about, notes_about = ...   ; `about` for those lists
 +//
 +// The models, pictures, sounds and notes are four lists, with a switch
@@ -1117,6 +1253,8 @@ index 91cebe0..63b4eec 100644
 -    char title[24], kicker[64], about[240];
 -    int count;
 +    char title[24], kicker[64], about[240], pictures_about[240], sounds_about[240], notes_about[240];
++    char frame[96];   // empty: no frame
++    int frame_corner, frame_side, frame_shown;
 +    int count, pictures, sounds, notes;
      LauncherFind model[LAUNCHER_FINDS];
 +    LauncherFindPicture picture[LAUNCHER_FIND_PICTURES];
@@ -3155,10 +3293,10 @@ index 0000000..7b0a96f
 +
 +#endif
 diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
-index 19c183f..c332098 100644
+index 19c183f..46d6724 100644
 --- a/tests/launcher_theme_overrides_test.c
 +++ b/tests/launcher_theme_overrides_test.c
-@@ -155,16 +155,32 @@ static int test_finds_section(void) {
+@@ -155,16 +155,34 @@ static int test_finds_section(void) {
      launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
                           "model = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, Tall, and never seen. ; a note\n"
                           "model = Throne, A/B.BIN, 16, 32, 0\n"
@@ -3189,6 +3327,8 @@ index 19c183f..c332098 100644
 +                 strcmp(f.sound[0].about, "Loud, and short.") == 0, "[finds] a tune");
 +    ok &= expect(f.sound[1].kind == LAUNCHER_FIND_KIT && f.sound[1].vh == 32 && f.sound[1].vb == 64, "[finds] a kit");
 +    ok &= expect(f.pictures == 1 && f.picture[0].offset == 256 && f.picture[0].size == 99 && f.picture[0].w == 512 && f.picture[0].h == 240, "[finds] a picture");
++    launcher_finds_parse("[finds]\nframe = img/frame.png, 160, 64, 20\nframe = img/odd.png, 40, 64, 20\n", &f);
++    ok &= expect(strcmp(f.frame, "img/frame.png") == 0 && f.frame_corner == 160 && f.frame_side == 64 && f.frame_shown == 20, "[finds] a frame");
      launcher_finds_parse(NULL, &f);
      ok &= expect(f.count == 0, "[finds] absent");
      return ok;
@@ -3500,3 +3640,149 @@ index 0000000..b9c6ed2
 +    free(out);
 +    return failed;
 +}
+diff --git a/tools/launcher_frame.py b/tools/launcher_frame.py
+new file mode 100644
+index 0000000..f271281
+--- /dev/null
++++ b/tools/launcher_frame.py
+@@ -0,0 +1,140 @@
++#!/usr/bin/env python3
++"""Makes the launcher's picture frame ([finds] frame) from frame art.
++
++The art is one square-on frame, its middle and its outside a flat colour the
++frame itself doesn't use (magenta is the usual one). This takes that colour
++out, soft edges and shadows included, trims the picture, finds how wide the
++sides are and how far the corners' ornaments reach, and prints the theme line.
++
++    python3 tools/launcher_frame.py art.png launcher/assets/img/frame.png
++
++Look at the result: if it takes a plain stretch for part of a corner, or cuts
++an ornament, say where the corners end with --corner (in the art's pixels).
++Needs Pillow and numpy.
++"""
++import argparse
++import sys
++
++import numpy as np
++from PIL import Image
++
++
++def key_out(rgb: np.ndarray) -> np.ndarray:
++    """The art as RGBA in 0..1, with the backdrop's share of every pixel removed."""
++    h, w = rgb.shape[:2]
++    middle = rgb[h * 9 // 20:h * 11 // 20, w * 9 // 20:w * 11 // 20].reshape(-1, 3)
++    back = np.median(middle, axis=0)
++    # The backdrop is told apart by how far two channels stand over the third.
++    low = int(np.argmin(back))
++    high = [c for c in range(3) if c != low]
++    strength = min(back[high]) - back[low]
++    if strength < 0.4:
++        sys.exit('The middle of the art is not a strong flat colour such as magenta, so it cannot be taken out.')
++    share = np.clip((rgb[..., high].min(axis=2) - rgb[..., low]) / strength, 0.0, 1.0)
++    share[share < 0.04] = 0.0
++    share[share > 0.93] = 1.0
++    alpha = 1.0 - share
++    colour = np.clip((rgb - share[..., None] * back) / np.maximum(alpha, 1e-3)[..., None], 0.0, 1.0)
++    # The art's own outline is often tinted by the backdrop. The third channel
++    # isn't, so along the edges it keeps the shading and the hue comes from
++    # just inside.
++    edge = share > 0.5
++    reach = max(3, min(h, w) // 300)
++    for _ in range(reach):
++        edge = edge | np.roll(edge, 1, 0) | np.roll(edge, -1, 0) | np.roll(edge, 1, 1) | np.roll(edge, -1, 1)
++    inside = spread_colour(np.dstack([colour, ~edge]), reach * 3)[..., :3]
++    hue = inside / np.maximum(inside[..., low], 0.02)[..., None]
++    fixed = np.minimum(colour, hue * colour[..., low, None])
++    colour = np.where(edge[..., None], fixed, colour)
++    return np.dstack([colour, alpha])
++
++
++def spread_colour(rgba: np.ndarray, reach: int = 8) -> np.ndarray:
++    """Gives clear pixels their solid neighbours' colour, so scaling draws no dark or pink rim."""
++    out = rgba.copy()
++    known = out[..., 3] > 0.5
++    out[~known, :3] = 0.0
++    for _ in range(reach):
++        total = np.zeros(out.shape[:2] + (3,))
++        count = np.zeros(out.shape[:2])
++        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
++            near = np.roll(known, (dy, dx), (0, 1))
++            total += np.roll(out[..., :3], (dy, dx), (0, 1)) * near[..., None]
++            count += near
++        grow = ~known & (count > 0)
++        out[grow, :3] = total[grow] / count[grow][:, None]
++        known |= grow
++    # Half-clear pixels keep the colour they had.
++    half = (rgba[..., 3] > 0.05) & (rgba[..., 3] <= 0.5)
++    out[half, :3] = rgba[half, :3]
++    return out
++
++
++def strips(rgba: np.ndarray):
++    """The four sides, each turned so that outside is up."""
++    return [np.rot90(rgba, k) for k in range(4)]
++
++
++def side_width(strip: np.ndarray) -> int:
++    """From the picture's edge to the side's inner edge, halfway along."""
++    h, w = strip.shape[:2]
++    columns = strip[:h // 2, w * 2 // 5:w * 3 // 5, 3] > 0.5
++    return int(np.median([np.flatnonzero(c)[-1] + 1 if c.any() else 0 for c in columns.T]))
++
++
++def corner_reach(strip: np.ndarray, side: int) -> int:
++    """How far from the left end the strip still differs from its plain middle."""
++    w = strip.shape[1]
++    band = strip[:side * 3, :, :3] * strip[:side * 3, :, 3:]
++    band = np.dstack([band, strip[:side * 3, :, 3]])
++    width = max(3, side // 4)
++    smooth = np.apply_along_axis(lambda row: np.convolve(row, np.ones(width) / width, 'same'), 1, band)
++    plain = smooth[:, w * 2 // 5:w * 3 // 5]
++    usual, wander = np.median(plain, axis=1, keepdims=True), np.abs(plain - np.median(plain, axis=1, keepdims=True)).mean()
++    off = np.abs(smooth - usual).mean(axis=(0, 2))[:w * 2 // 5]
++    odd = np.flatnonzero(off > max(wander * 2.5, 0.012))
++    return int(odd[-1]) + width if odd.size else side
++
++
++def main() -> None:
++    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
++    ap.add_argument('art')
++    ap.add_argument('out')
++    ap.add_argument('--corner', type=int, help="how far the corners reach, in the art's pixels")
++    ap.add_argument('--side', type=int, default=64, help='how wide the sides are in the result, in pixels')
++    ap.add_argument('--shown', type=int, default=20, help='how wide the launcher shows them')
++    args = ap.parse_args()
++
++    rgba = key_out(np.asarray(Image.open(args.art).convert('RGB'), dtype=np.float64) / 255.0)
++    solid = rgba[..., 3] > 0.5
++    rows, cols = np.flatnonzero(solid.mean(axis=1) > 0.002), np.flatnonzero(solid.mean(axis=0) > 0.002)
++    if not rows.size or not cols.size:
++        sys.exit('Nothing is left once the backdrop is out.')
++    top, left = rows[0], cols[0]
++    rgba = rgba[top:rows[-1] + 1, left:cols[-1] + 1]
++
++    sides = [side_width(s) for s in strips(rgba)]
++    side = max(sides)
++    if min(sides) == 0 or side > min(rgba.shape[:2]) // 4:
++        sys.exit(f'The sides could not be measured (got {sides}). Is the middle of the art the backdrop colour?')
++    if max(sides) - min(sides) > side * 0.15:
++        print(f'note: the sides are not equally wide ({sides}); the widest is used')
++    if args.corner:
++        corner = args.corner
++    else:
++        ends = [corner_reach(end, side) for s in strips(rgba) for end in (s, s[:, ::-1])]
++        corner = max(ends)
++    corner = min(max(corner, side), min(rgba.shape[:2]) * 9 // 20)
++
++    scale = min(1.0, args.side / side)   # never larger than it was drawn
++    picture = Image.fromarray((spread_colour(rgba) * 255.0 + 0.5).astype(np.uint8), 'RGBA')
++    size = tuple(max(1, round(v * scale)) for v in picture.size)
++    # Colour and clearness are scaled apart, which the spread colour makes safe.
++    parts = [c.resize(size, Image.LANCZOS) for c in picture.split()]
++    Image.merge('RGBA', parts).save(args.out)
++    print(f'{args.out}: {size[0]}x{size[1]}, corners {round(corner * scale)}, sides {round(side * scale)}')
++    print(f'frame = img/{args.out.replace(chr(92), "/").rsplit("/", 1)[-1]}, {round(corner * scale)}, {round(side * scale)}, {args.shown}')
++
++
++if __name__ == '__main__':
++    main()
