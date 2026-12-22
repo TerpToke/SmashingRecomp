@@ -1,0 +1,1384 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6d1f770..7d88235 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -228,6 +228,14 @@ if(BUILD_TESTING)
+     target_link_libraries(recomp-ui-theme-overrides-test PRIVATE m)
+     add_test(NAME recomp-ui-theme-overrides COMMAND $<TARGET_FILE:recomp-ui-theme-overrides-test>)
+ 
++    # 3D models off a PS1 disc: a model made up here, no game data.
++    add_executable(recomp-ui-psx-actor-test tests/psx_actor_test.c src/consoles/psx/psx_actor.c)
++    target_include_directories(recomp-ui-psx-actor-test PRIVATE src/consoles/psx)
++    if(NOT WIN32)
++        target_link_libraries(recomp-ui-psx-actor-test PRIVATE m)
++    endif()
++    add_test(NAME recomp-ui-psx-actor COMMAND $<TARGET_FILE:recomp-ui-psx-actor-test>)
++
+     # The photosensitivity flash guard. Pure arithmetic on two ARGB frames --
+     # no SDL, no window, no ROM -- so it runs anywhere the rest of these do.
+     add_executable(recomp-ui-flash-guard-test
+diff --git a/recomp_ui.cmake b/recomp_ui.cmake
+index eef20de..7d4cfbb 100644
+--- a/recomp_ui.cmake
++++ b/recomp_ui.cmake
+@@ -245,6 +245,7 @@ function(recomp_target_launcher_ui TGT)
+         # reached when the active SystemProfile opts into the capability
+         ${RUI_SRC}/consoles/psx/memcard_format.c   # PS1 blank memory-card image writer
+         ${RUI_SRC}/consoles/psx/psx_disc_art.c     # pictures read from the player's disc ([map] card)
++        ${RUI_SRC}/consoles/psx/psx_actor.c        # 3D models read from the player's disc ([finds] model)
+         ${RUI_SRC}/consoles/psx/psx_start_from.cpp # "Start from": a title's save states
+         ${RUI_SRC}/consoles/psx/psx_binds.c        # PSX-native keybind persistence bridge
+         ${RUI_SRC}/consoles/psx/psx_kb_profiles.c  # PSX adapter of the named keyboard profiles
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 94714d6..e19da69 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -39,6 +39,7 @@
+ #include "recomp_moderation.h"   // local ignore/block list (online only)
+ #include "consoles/n64/n64_binds.h"   // RUI_N64_FIELD_* for the pad-capture path
+ #include "consoles/psx/psx_disc_art.h" // pictures read from the player's disc ([map] card)
++#include "consoles/psx/psx_actor.h"    // 3D models read from the player's disc ([finds] model)
+ 
+ #include "launcher_sdlcompat.h"   // pulls the right SDL header + event shim
+ 
+@@ -19504,6 +19505,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     launcher_input_shutdown();
+     launcher_boot_timing_mark("rui:input_closed");
+     g_artwork.clear();
++    shell_finds_release();
+     launcher_texture_free(&g_boxart);
+     launcher_texture_free(&g_source_boxart);
+     g_source_boxart_path.clear();
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 4ed9271..f97632a 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -171,11 +171,12 @@ enum ShellTab {
+     SHELL_TAB_ASSIST,
+     SHELL_TAB_NETPLAY,
+     SHELL_TAB_CREDITS,
++    SHELL_TAB_FINDS,   // [finds]; last, so the narrowest window gives it up first
+     SHELL_TAB__COUNT,
+ };
+ 
+-// The dashboard is split three ways: Play, Controls and Memory Cards all draw
+-// in the dashboard view, and this says which.
++// The dashboard is split: Play, Controls, Memory Cards and the title's finds
++// all draw in the dashboard view, and this says which.
+ int g_shell_dash_tab = SHELL_TAB_PLAY;
+ 
+ int shell_active_tab(const LauncherModel* m) {
+@@ -205,6 +206,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
+         case SHELL_TAB_ASSIST: return m->has_assist_tools;
+         case SHELL_TAB_NETPLAY: return m->netplay_supported;
+         case SHELL_TAB_CREDITS: return m->credits_text && m->credits_text[0];
++        case SHELL_TAB_FINDS: return launcher_theme_game_finds()->count > 0;
+         default: return true;
+     }
+ }
+@@ -220,6 +222,7 @@ const char* shell_tab_label(int tab) {
+         case SHELL_TAB_ASSIST: return "Assist Tools";
+         case SHELL_TAB_NETPLAY: return "Netplay";
+         case SHELL_TAB_CREDITS: return "Credits";
++        case SHELL_TAB_FINDS: return launcher_theme_game_finds()->title[0] ? launcher_theme_game_finds()->title : "Hidden Finds";
+         default: return "";
+     }
+ }
+@@ -229,6 +232,7 @@ void shell_open_tab(LauncherModel* m, int tab) {
+         case SHELL_TAB_PLAY:
+         case SHELL_TAB_CONTROLS:
+         case SHELL_TAB_CARDS:
++        case SHELL_TAB_FINDS:
+             g_shell_dash_tab = tab;
+             launcher_model_set_view(m, LNG_VIEW_DASHBOARD);
+             break;
+@@ -252,6 +256,34 @@ void shell_firefly(ImDrawList* dl, ImVec2 c, const LauncherTheme& th, float puls
+     dl->AddCircleFilled(c, r, imcol(th.accent2, 0.95f), 16);
+ }
+ 
++// The finds tab is a lantern among the plain ones: a gold pill that breathes,
++// with fireflies circling it. `lift` is how far it is hovered, 0 to 1.
++void shell_lantern(ImDrawList* dl, ImVec2 a, ImVec2 b, const LauncherTheme& th, bool on, float lift) {
++    const bool still = ui_motion::reduced();
++    const float now = still ? 0.0f : (float)ImGui::GetTime();
++    const float breath = still ? 0.6f : 0.5f + 0.5f * std::sin(now * 1.9f);
++    const float r = (b.y - a.y) * 0.5f;
++    const float glow = 0.55f + 0.45f * breath + 0.6f * lift;
++    for (int i = 6; i >= 1; --i) {
++        const float g = px(1.6f) * i;
++        dl->AddRectFilled(ImVec2(a.x - g, a.y - g), ImVec2(b.x + g, b.y + g), imcol(th.accent2, 0.045f * glow), r + g);
++    }
++    dl->AddRectFilled(a, b, imcol(th.accent2, on ? 0.95f : 0.16f + 0.06f * breath + 0.14f * lift), r);
++    dl->AddRect(a, b, imcol(th.accent2, 0.7f + 0.3f * std::max(breath, lift)), r, 0, px(1.4f));
++    // Each firefly rounds the pill at its own pace, bobbing and winking.
++    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
++    const float rx = (b.x - a.x) * 0.5f + px(3.0f), ry = r + px(3.0f);
++    for (int i = 0; i < 4; ++i) {
++        const float t = now * (0.55f + 0.13f * i) + 1.7f * i + 0.5f;
++        const float wink = still ? 0.8f : 0.45f + 0.55f * std::sin(now * (2.3f + 0.6f * i) + 2.0f * i);
++        if (wink <= 0.0f) continue;
++        const ImVec2 p(c.x + rx * std::cos(t), c.y + ry * std::sin(t) + px(1.5f) * std::sin(now * 3.0f + i));
++        for (int k = 3; k >= 1; --k) dl->AddCircleFilled(p, px(1.3f + 1.7f * k), imcol(th.accent2, 0.13f * wink), 14);
++        dl->AddCircleFilled(p, px(1.5f), IM_COL32(255, 250, 205, (int)(255.0f * wink * ImGui::GetStyle().Alpha)), 10);
++    }
++    if (!still) ui_motion::mark_busy();
++}
++
+ // ---- header -----------------------------------------------------------------
+ // Brand on the left, the tabs after it, and the disc and version on the right.
+ LauncherPlatform* shell_platform();   // launcher_imgui.cpp: the running window
+@@ -367,6 +399,7 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+         tabs_text += shell_text_size(tf, ui_text(shell_tab_label(tab))).x;
+         ++tabs_n;
+     }
++    const float lantern_gap = shell_tab_offered(m, SHELL_TAB_FINDS) ? px(10.0f) : 0.0f;   // room for its glow
+ 
+     float right_edge = o.x + w;
+     if (frameless) {
+@@ -378,7 +411,7 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     float tab_pad = px(14.0f);
+     auto tabs_fit = [&] {
+         const float pw = pill_width(short_pill ? pill_short : pill);
+-        return o.x + brand_width(show_kicker) + tabs_text + tabs_n * tab_pad * 2.0f <= right_edge - pw - px(16.0f);
++        return o.x + brand_width(show_kicker) + tabs_text + tabs_n * tab_pad * 2.0f + lantern_gap <= right_edge - pw - px(16.0f);
+     };
+     if (!tabs_fit()) show_kicker = false;
+     if (!tabs_fit()) short_pill = true;
+@@ -437,6 +470,8 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+         const ImVec2 tsz = shell_text_size(tf, label);
+         const float pad = tab_pad;
+         const float tw = tsz.x + pad * 2.0f;
++        const bool lantern = tab == SHELL_TAB_FINDS;
++        if (lantern) x += lantern_gap;
+         if (x + tw > pill_x - px(16.0f)) break;   // narrow window: the rest are cut
+         ImGui::SetCursorScreenPos(ImVec2(x, o.y));
+         ImGui::PushID(tab);
+@@ -457,8 +492,15 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+             c.g += (th.text.g - c.g) * lift;
+             c.b += (th.text.b - c.b) * lift;
+         }
++        if (lantern) {
++            const float ph = tsz.y * 0.5f + px(6.0f);
++            shell_lantern(dl, ImVec2(x, mid - ph), ImVec2(x + tw, mid + ph), th, on, lift);
++            c = on ? th.accent_text : th.accent2;
++            if (off) c.a *= 0.45f;
++            if (clicked && !on) ui_ambient::launcher_field().burst(ImVec2(x + tw * 0.5f, mid), 28);
++        }
+         shell_text(dl, tf, ImVec2(x + pad, mid - tsz.y * 0.5f), imcol(c), label);
+-        if (on) shell_firefly(dl, ImVec2(x + tw * 0.5f, mid + tsz.y * 0.5f + px(frameless ? 6.0f : 9.0f)), th, pulse);
++        if (on && !lantern) shell_firefly(dl, ImVec2(x + tw * 0.5f, mid + tsz.y * 0.5f + px(frameless ? 6.0f : 9.0f)), th, pulse);
+         if (on && !ui_motion::reduced()) ui_motion::mark_busy();
+         x += tw;
+     }
+@@ -2028,12 +2070,279 @@ void shell_draw_cards_page(LauncherModel* m, const LauncherTheme& th) {
+     ImGui::Dummy(ImVec2(avail_w, y - o.y));
+ }
+ 
++// ---- the finds page ([finds]) ---------------------------------------------------
++// Models that sit unused on the game's disc: a list, and a stage to turn the
++// chosen one on. They are read from the disc the player chose when the page
++// is first opened, and kept only in memory: nothing is copied or written.
++struct ShellFind {
++    PsxActor* actor = nullptr;
++    LauncherTexture thumb{};
++};
++struct ShellFinds {
++    std::string disc;   // what they were read from; empty = none
++    ShellFind model[LAUNCHER_FINDS];
++    int open = 0, loaded = 0;
++    LauncherTexture stage{};
++    std::vector<uint8_t> pixels;
++    double drawn_at = -1.0;   // when the stage was last redrawn
++    float pose = 0.0f;        // poses since the first
++    float yaw = 0.0f, pitch = 0.0f, zoom = 1.0f, rise = 0.0f;
++    bool spin = true, play = true, console = false;
++};
++ShellFinds g_shell_finds;
++
++constexpr float kShellFindPitch = 0.12f;       // from a little above
++constexpr float kShellFindPosesPerSecond = 15.0f;
++
++void shell_finds_face_front(ShellFinds& f) {
++    f.yaw = -0.45f;
++    f.pitch = kShellFindPitch;
++    f.zoom = 1.0f;
++    f.rise = 0.0f;
++}
++
++void shell_finds_release() {
++    ShellFinds& f = g_shell_finds;
++    for (ShellFind& s : f.model) {
++        psx_actor_free(s.actor);
++        launcher_texture_free(&s.thumb);
++        s = ShellFind();
++    }
++    launcher_texture_free(&f.stage);
++    f.disc.clear();
++    f.loaded = 0;
++    f.drawn_at = -1.0;
++}
++
++void shell_finds_poll(LauncherModel* m) {
++    ShellFinds& f = g_shell_finds;
++    const std::string disc = shell_disc_needed(m) ? std::string() : std::string(m->rom_full);
++    if (disc == f.disc) return;
++    shell_finds_release();
++    f.disc = disc;
++    f.pose = 0.0f;
++    f.spin = f.play = !ui_motion::reduced();
++    shell_finds_face_front(f);
++    PsxDisc* d = disc.empty() ? nullptr : psx_disc_open(disc.c_str());
++    if (!d) return;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    for (int i = 0; i < finds->count; ++i) {
++        const LauncherFind& e = finds->model[i];
++        std::vector<uint8_t> file(e.size);
++        if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size()) continue;
++        ShellFind& s = f.model[i];
++        s.actor = psx_actor_parse(file.data(), file.size());
++        if (!s.actor) continue;
++        ++f.loaded;
++        const int side = 192;   // sharp at twice the size it is shown
++        PsxActorView v{};
++        v.first = e.first;
++        v.last = e.last;
++        v.from = v.to = e.first;
++        v.yaw = -0.45f;
++        v.zoom = 1.0f;
++        std::vector<uint8_t> rgba((size_t)side * side * 4u);
++        if (psx_actor_render(s.actor, &v, rgba.data(), side, side)) s.thumb = launcher_texture_from_rgba(rgba.data(), side, side);
++    }
++    psx_disc_close(d);
++    if (!f.model[f.open].actor)
++        for (int i = finds->count - 1; i >= 0; --i)
++            if (f.model[i].actor) f.open = i;
++}
++
++// The chosen model in [a, b]: drag turns it, right-drag slides it up and
++// down, the wheel zooms, a double-click puts it back.
++void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* actor, ImVec2 a, ImVec2 b) {
++    ShellFinds& f = g_shell_finds;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const ImGuiIO& io = ImGui::GetIO();
++    const float w = b.x - a.x, h = b.y - a.y;
++    if (w < 8.0f || h < 8.0f) return;
++    ImGui::SetCursorScreenPos(a);
++    ImGui::InvisibleButton("##shell_find_stage", ImVec2(w, h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
++#if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 19140
++    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);   // zooming doesn't scroll the page
++#endif
++    const bool held = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
++    if (hov || held) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
++    if (held && ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
++        f.rise = std::clamp(f.rise + io.MouseDelta.y / (h * 0.5f * f.zoom), -1.0f, 1.0f);
++    } else if (held && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
++        f.yaw += io.MouseDelta.x / px(110.0f);
++        f.pitch = std::clamp(f.pitch + io.MouseDelta.y / px(160.0f), -0.6f, 1.3f);
++        f.spin = false;
++    }
++    if (hov && io.MouseWheel != 0.0f) f.zoom = std::clamp(f.zoom * std::pow(1.12f, io.MouseWheel), 0.6f, 4.0f);
++    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) shell_finds_face_front(f);
++    if (f.spin) f.yaw += io.DeltaTime * 0.55f;
++    f.yaw = std::remainder(f.yaw, 6.2831853f);
++
++    PsxActorView v{};
++    v.first = e.first;
++    v.last = e.last;
++    const int poses = e.last - e.first + 1;
++    if (f.play && poses > 1) f.pose += io.DeltaTime * kShellFindPosesPerSecond;
++    f.pose = std::fmod(f.pose, (float)poses);   // the last pose runs on into the first
++    const int at = std::min((int)f.pose, poses - 1);
++    v.from = e.first + at;
++    v.to = e.first + (at + 1) % poses;
++    v.blend = f.console ? 0.0f : f.pose - (float)at;   // the console held each pose
++    v.yaw = f.yaw;
++    v.pitch = f.pitch;
++    v.zoom = f.zoom;
++    v.rise = f.rise;
++    v.console = f.console;
++    if (f.spin || (f.play && poses > 1) || held) ui_motion::mark_busy();
++
++    // A pool of light on the ground under it.
++    float ground[4];
++    psx_actor_floor(actor, &v, w, h, ground);
++    const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
++    const ImVec2 gc(a.x + ground[0], a.y + ground[1]);
++    dl->PushClipRect(a, b, true);
++    for (int i = 7; i >= 1; --i) {
++        const float k = 0.35f + 0.65f * i / 7.0f;
++        dl->AddEllipseFilled(gc, ImVec2(grx * k, gry * k), imcol(th.accent2, 0.035f), 0.0f, 48);
++    }
++    dl->AddEllipseFilled(gc, ImVec2(grx * 0.55f, gry * 0.55f), IM_COL32(0, 0, 0, 70), 0.0f, 40);
++    dl->AddEllipse(gc, ImVec2(grx, gry), imcol(th.accent2, 0.30f), 0.0f, 64, px(1.2f));
++
++    // Redrawn at most 60 times a second, and at no more than about a
++    // 900-pixel-high picture; a bigger window stretches that.
++    const double now = ImGui::GetTime();
++    if (f.drawn_at < 0.0 || now - f.drawn_at >= 1.0 / 65.0) {
++        const float density = std::max(1.0f, io.DisplayFramebufferScale.y);
++        const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
++        const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
++        f.pixels.resize((size_t)tw * (size_t)tall * 4u);
++        if (psx_actor_render(actor, &v, f.pixels.data(), tw, tall)) launcher_texture_update(&f.stage, f.pixels.data(), tw, tall);
++        f.drawn_at = now;
++    }
++    if (f.stage.id) dl->AddImage(tid(f.stage), a, b);
++    dl->PopClipRect();
++}
++
++void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
++    shell_finds_poll(m);
++    ShellFinds& f = g_shell_finds;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    shell_page_title(th, finds->kicker, shell_tab_label(SHELL_TAB_FINDS));
++    const ImVec2 o = ImGui::GetCursorScreenPos();
++    const float w = ImGui::GetContentRegionAvail().x;
++    const float line = ImGui::GetTextLineHeight();
++
++    if (!f.loaded) {   // no disc, or one these can't be read from
++        const bool none = f.disc.empty();
++        const float h = px(150.0f), pad = px(24.0f);
++        shell_card_rect(dl, th, o, ImVec2(o.x + w, o.y + h));
++        shell_text(dl, g_shell_bold, ImVec2(o.x + pad, o.y + pad), imcol(th.text),
++                   ui_text(none ? "These live on your disc" : "Nothing could be read from this disc"));
++        dl->AddText(ImVec2(o.x + pad, o.y + pad + line + px(8.0f)), imcol(th.text_muted),
++                    ui_text(none ? "Choose your disc on the Play page and they show up here." : "Try choosing it again on the Play page."));
++        ImGui::SetCursorScreenPos(ImVec2(o.x + pad, o.y + h - pad - px(36.0f)));
++        if (ImGui::Button(ui_text("Go to Play"), ImVec2(px(130.0f), px(36.0f)))) shell_open_tab(m, SHELL_TAB_PLAY);
++        ImGui::SetCursorScreenPos(o);
++        ImGui::Dummy(ImVec2(w, h));
++        return;
++    }
++
++    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), row_gap = px(12.0f);
++    // A short window gets shorter rows before the page has to scroll.
++    const float words = finds->about[0] ? line * 3.0f + px(8.0f) : 0.0f;
++    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
++    const float row = std::clamp((room - words) / f.loaded - row_gap, std::max(px(64.0f), line * 2.0f + px(18.0f)), px(96.0f));
++    const float h = std::max({px(340.0f), f.loaded * (row + row_gap) + words, room});
++
++    // The list.
++    float y = o.y;
++    for (int i = 0; i < finds->count; ++i) {
++        const LauncherFind& e = finds->model[i];
++        const ShellFind& s = f.model[i];
++        if (!s.actor) continue;
++        const ImVec2 a(o.x, y), b(o.x + list_w, y + row);
++        ImGui::SetCursorScreenPos(a);
++        ImGui::PushID(3000 + i);
++        if (ImGui::InvisibleButton("##shell_find", ImVec2(list_w, row), ImGuiButtonFlags_EnableNav) && f.open != i) {
++            f.open = i;
++            f.pose = 0.0f;
++            f.drawn_at = -1.0;
++            shell_finds_face_front(f);
++        }
++        const bool on = f.open == i;
++        const float lift = ui_motion::fade(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemFocused());
++        ImGui::PopID();
++        shell_card_rect(dl, th, a, b);
++        if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
++        if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
++        const float side = row - px(12.0f);
++        const ImVec2 ta(a.x + px(8.0f), a.y + px(6.0f));
++        if (s.thumb.id) dl->AddImage(tid(s.thumb), ta, ImVec2(ta.x + side, ta.y + side));
++        const float tx = ta.x + side + px(8.0f), ty = a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
++        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, b.x - px(12.0f) - tx).c_str());
++        char meta[64];
++        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(s.actor), ui_text("triangles"));
++        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, b.x - px(12.0f) - tx).c_str());
++        y += row + row_gap;
++    }
++    if (finds->about[0]) {
++        y += px(6.0f);
++        const int fits = std::max(1, (int)((o.y + h - y) / line));
++        for (const std::string& t : shell_wrap_text(finds->about, list_w - px(8.0f), fits)) {
++            dl->AddText(ImVec2(o.x + px(4.0f), y), imcol(th.text_muted), t.c_str());
++            y += line;
++        }
++    }
++
++    // The stage: what it is along the top, the switches along the bottom.
++    const LauncherFind& e = finds->model[f.open];
++    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
++    const float pad = px(22.0f);
++    dl->AddRectFilled(sa, sb, imcol(th.background, 0.78f), px(12.0f));
++    {   // light from above, as on a stage
++        const float mid = (sa.x + sb.x) * 0.5f, reach = (sb.x - sa.x) * 0.5f;
++        const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
++        dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
++        dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
++    }
++    dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
++    shell_corners(dl, th, sa, sb);
++    float ty = sa.y + pad - px(6.0f);
++    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), e.name, nullptr, 0.6f).y + px(2.0f);
++    for (const std::string& t : shell_wrap_text(e.about, sb.x - sa.x - pad * 2.0f, 2)) {
++        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
++        ty += line;
++    }
++    const float foot = sb.y - pad - px(22.0f);
++    if (PsxActor* actor = f.model[f.open].actor)
++        shell_draw_find(th, e, actor, ImVec2(sa.x + px(2.0f), ty + px(8.0f)), ImVec2(sb.x - px(2.0f), foot - px(16.0f)));
++
++    ImGui::SetCursorScreenPos(ImVec2(sa.x + pad, foot));
++    bool redraw = shell_checkbox(th, ui_text("Turn slowly"), &f.spin);
++    if (e.last > e.first) {
++        ImGui::SameLine(0, px(26.0f));
++        redraw |= shell_checkbox(th, ui_text("Animate"), &f.play);
++    }
++    ImGui::SameLine(0, px(26.0f));
++    redraw |= shell_checkbox(th, ui_text("PlayStation look"), &f.console);
++    if (redraw) f.drawn_at = -1.0;
++    const float after = ImGui::GetItemRectMax().x;
++    const char* hint = ui_text("Drag to turn, right-drag to move, scroll to zoom");
++    const float hw = ImGui::CalcTextSize(hint).x;
++    if (after + px(24.0f) + hw <= sb.x - pad)
++        dl->AddText(ImVec2(sb.x - pad - hw, foot + (px(22.0f) - line) * 0.5f), imcol(th.text_muted, 0.8f), hint);
++    ImGui::SetCursorScreenPos(o);
++    ImGui::Dummy(ImVec2(w, h));
++}
++
+ // Controls and Memory Cards: the dashboard's own panels under a page title.
+ void shell_draw_dash_tab(LauncherModel* m, const LauncherTheme& th, int tab) {
+     const SystemProfile* prof = (const SystemProfile*)m->profile;
+     if (!prof) return;
+     const float gap = px(th.spacing_md);
+-    if (tab == SHELL_TAB_CONTROLS) {
++    if (tab == SHELL_TAB_FINDS) {
++        shell_draw_finds_page(m, th);
++    } else if (tab == SHELL_TAB_CONTROLS) {
+         shell_page_title(th, ui_text("Who's playing"), ui_text("Controls"));
+         if (const LauncherPanel* p = find_composed(prof->panels_dashboard, "controller", m)) {
+             if (launcher_model_dashboard_tabbed(m)) {   // the controller card, big
+diff --git a/src/common/launcher_gl.c b/src/common/launcher_gl.c
+index 0d02daa..6e481f6 100644
+--- a/src/common/launcher_gl.c
++++ b/src/common/launcher_gl.c
+@@ -104,6 +104,20 @@ LauncherTexture launcher_texture_from_rgba(const unsigned char* rgba, int w, int
+     return t;
+ }
+ 
++int launcher_texture_update(LauncherTexture* t, const unsigned char* rgba, int w, int h) {
++    if (!t || !rgba || w <= 0 || h <= 0) return 0;
++    if (!t->id || t->w != w || t->h != h) {
++        launcher_texture_free(t);
++        *t = launcher_texture_from_rgba(rgba, w, h);
++        return t->id != 0;
++    }
++    glBindTexture(GL_TEXTURE_2D, (GLuint)t->id);
++    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++    glBindTexture(GL_TEXTURE_2D, 0);
++    return 1;
++}
++
+ void launcher_texture_free(LauncherTexture* t) {
+     if (t && t->id) {
+         GLuint id = (GLuint)t->id;
+diff --git a/src/common/launcher_gl.h b/src/common/launcher_gl.h
+index 09b0341..f02a2ea 100644
+--- a/src/common/launcher_gl.h
++++ b/src/common/launcher_gl.h
+@@ -35,6 +35,10 @@ LauncherTexture launcher_texture_load_colorkey(const char* path, int tolerance);
+ // failure.
+ LauncherTexture launcher_texture_from_rgba(const unsigned char* rgba, int w, int h);
+ 
++// Replaces a texture's pixels, for a picture redrawn every frame; makes the
++// texture first, or again at the new size. Returns 0 on failure.
++int launcher_texture_update(LauncherTexture* t, const unsigned char* rgba, int w, int h);
++
+ void launcher_texture_free(LauncherTexture* t);
+ 
+ // Decode an image file to a tightly-packed RGBA8 buffer, WITHOUT touching GL.
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 39028c6..ae442bc 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -48,6 +48,7 @@ static LauncherSound g_game_sound = {"soft", 0.5f};
+ static LauncherShell g_game_shell;
+ static LauncherUpdateSource g_game_update;
+ static LauncherMap g_game_map;
++static LauncherFinds g_game_finds;
+ 
+ static void trim(const char** begin, const char** end) {
+     while (*begin < *end && isspace((unsigned char)**begin)) ++*begin;
+@@ -655,6 +656,83 @@ int launcher_map_parse(const char* text, LauncherMap* out) {
+ 
+ const LauncherMap* launcher_theme_game_map(void) { return &g_game_map; }
+ 
++// ---- [finds]
++// "name, file, offset, size, first-last[, about]"; `about` may hold commas.
++static int find_model(const char* b, const char* e, LauncherFind* f) {
++    memset(f, 0, sizeof *f);
++    const char *fb[5], *fe[5];
++    const char* p = b;
++    for (int i = 0; i < 5; ++i) {
++        const char* c = p ? memchr(p, ',', (size_t)(e - p)) : NULL;
++        if (!p || (!c && i < 4)) return 0;
++        fb[i] = p;
++        fe[i] = c ? c : e;
++        p = c ? c + 1 : NULL;
++    }
++    copy_field(f->name, sizeof f->name, fb[0], fe[0]);
++    copy_field(f->file, sizeof f->file, fb[1], fe[1]);
++    if (p) copy_field(f->about, sizeof f->about, p, e);
++    unsigned long offset = 0, size = 0, first = 0, last = 0;
++    if (!f->name[0] || !f->file[0] || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
++        !parse_uint(fb[3], fe[3], 16ul * 1024 * 1024, &size) || size == 0) return 0;
++    const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
++    if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
++    last = first;
++    if (dash && (!parse_uint(dash + 1, fe[4], 1023, &last) || last < first)) return 0;
++    f->offset = (unsigned)offset;
++    f->size = (unsigned)size;
++    f->first = (int)first;
++    f->last = (int)last;
++    return 1;
++}
++
++static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
++    const char* eq = memchr(line, '=', (size_t)(end - line));
++    if (!eq) return 0;
++    const char *kb = line, *ke = eq, *vb = eq + 1, *ve = end;
++    trim(&kb, &ke);
++    trim(&vb, &ve);
++    strip_inline_comment(vb, &ve);
++    const size_t klen = (size_t)(ke - kb), vlen = (size_t)(ve - vb);
++    struct { const char* key; char* dst; size_t cap; } keys[] = {
++        {"title", out->title, sizeof out->title},
++        {"kicker", out->kicker, sizeof out->kicker},
++        {"about", out->about, sizeof out->about},
++    };
++    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
++        if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
++        if (vlen == 0 || vlen >= keys[i].cap) break;
++        copy_field(keys[i].dst, keys[i].cap, vb, ve);
++        return 1;
++    }
++    if (klen == 5 && strncmp(kb, "model", 5) == 0 && out->count < LAUNCHER_FINDS &&
++        find_model(vb, ve, &out->model[out->count])) {
++        ++out->count;
++        return 1;
++    }
++    fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
++    return 0;
++}
++
++int launcher_finds_parse(const char* text, LauncherFinds* out) {
++    memset(out, 0, sizeof *out);
++    int count = 0, in_section = 0;
++    for (const char* p = text; p && *p;) {
++        const char* nl = strchr(p, '\n');
++        const char* end = nl ? nl : p + strlen(p);
++        const char *b = p, *e = end;
++        trim(&b, &e);
++        if (b < e && *b == '[')
++            in_section = (size_t)(e - b) == 7 && strncmp(b, "[finds]", 7) == 0;
++        else if (b < e && *b != ';' && in_section)
++            count += finds_entry(b, e, out);
++        p = nl ? nl + 1 : end;
++    }
++    return count;
++}
++
++const LauncherFinds* launcher_theme_game_finds(void) { return &g_game_finds; }
++
+ void launcher_theme_overrides_apply(const LauncherThemeOverrides* o, LauncherTheme* t) {
+     for (int i = 0; i < LAUNCHER_THEME_OVERRIDE_TOKENS; ++i)
+         if (o->set_mask & (1u << i))
+@@ -679,6 +757,7 @@ int launcher_theme_load_game_overrides(const char* path) {
+     launcher_shell_parse(text, &g_game_shell);
+     launcher_update_source_parse(text, &g_game_update);
+     launcher_map_parse(text, &g_game_map);
++    launcher_finds_parse(text, &g_game_finds);
+     free(text);
+     g_game_overrides_loaded = 1;
+     return count;
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index afd4a06..91cebe0 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -212,6 +212,32 @@ typedef struct {
+ int launcher_map_parse(const char* text, LauncherMap* out);
+ const LauncherMap* launcher_theme_game_map(void);
+ 
++// [finds]: an extra shell tab showing 3D models that sit unused on the game's
++// disc (PS1: consoles/psx/psx_actor.h), read from the player's own disc when
++// the tab is opened and never stored. No model lines, no tab.
++//
++//   [finds]
++//   title  = Hidden Finds                    ; the tab and its page
++//   kicker = Still on the disc               ; the handwritten line over it
++//   about  = Made for the game, then left out.   ; a line or two beside the list
++//   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
++//            ; name, file, offset, size, the poses to play (first-last, from 0;
++//            ; one number holds still), then anything to say about it
++#define LAUNCHER_FINDS 24
++typedef struct {
++    char name[32], file[64], about[200];
++    unsigned offset, size;
++    int first, last;
++} LauncherFind;
++typedef struct {
++    char title[24], kicker[64], about[240];
++    int count;
++    LauncherFind model[LAUNCHER_FINDS];
++} LauncherFinds;
++
++int launcher_finds_parse(const char* text, LauncherFinds* out);
++const LauncherFinds* launcher_theme_game_finds(void);
++
+ // Parses the [ambient] section (defaults first); returns the keys read.
+ int launcher_ambient_parse(const char* text, LauncherAmbient* out);
+ // The loaded game's ambient settings (defaults until loaded).
+diff --git a/src/consoles/psx/psx_actor.c b/src/consoles/psx/psx_actor.c
+new file mode 100644
+index 0000000..dead4ac
+--- /dev/null
++++ b/src/consoles/psx/psx_actor.c
+@@ -0,0 +1,536 @@
++// psx_actor.c — see psx_actor.h.
++//
++// The file is a 0x30-byte header, then a body whose offsets are relative to
++// the body or to one of its sections:
++//
++//   body   +4 parts, +8 textures, +12 palettes, +16 root part
++//          +32 matrix section, +40 vertex-motion section
++//          +52 palettes (48 bytes each: 16 colours, then padding), +56 meshes
++//          +60 part offsets, then texture offsets
++//   part   +0 name[8], +8 vertices, +10 triangles, +14 poses, +16 its matrices
++//          +20 poses with vertex motion, +28 rest matrix, +60 its motion
++//          +68 its mesh (-1 = none), +72 children, +76 their numbers
++//   mesh   vertices (s16 x, y, z, u8 flags, u8 weld), then triangles (20 bytes:
++//          u8 vertex[3], u8 flags, s16 normal[3], colour, texture, uv[3])
++//   matrix s16 rotation[9] (4096 = 1), pad, s32 translation[3]
++//   texture +16 width, +18 height, +20 palette, +21 bits a pixel, +24 pixels
++//
++// Every read is bounds-checked: a damaged file draws wrong or not at all, but
++// never reads outside its data.
++
++#include "psx_actor.h"
++
++#include <float.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { HEADER = 0x30, MAX_PARTS = 256, MAX_TEXTURES = 256, MAX_DEPTH = 32, MAX_POSES = 1024 };
++
++typedef struct { float r[9], t[3]; } Mat;
++
++typedef struct {
++    uint32_t at;          // the part, from the body
++    int parent;           // index into parts, -1 for the root; always an earlier part
++    int is_root;
++    int verts, tris;      // 0 for a part that draws nothing
++    int first_vert;       // in the pose's vertices
++    uint32_t mesh;        // from the body
++} Part;
++
++typedef struct {
++    int w, h;
++    uint8_t* rgba;
++} Texture;
++
++typedef struct {
++    int v[3], part, texture;
++    float n[3], c[3];     // normal; colour, 1 = the texture unchanged
++    float u[3], t[3];
++} Tri;
++
++struct PsxActor {
++    uint8_t* body;
++    size_t len;
++    Part* parts;
++    int part_count, poses, vert_count;
++    Texture* textures;
++    int texture_count;
++    Tri* tris;
++    int tri_count;
++    float* pos[2];        // two poses' vertices, xyz
++    Mat* mats[2];         // and their part matrices
++    int fit_first, fit_last;             // the poses `fit` was measured over
++    float fit_radius, fit_lo, fit_hi, fit_x, fit_z;
++    float* depth;         // drawing scratch, grown as needed
++    uint8_t* color;
++    size_t scratch;
++};
++
++static uint32_t rd32(const PsxActor* a, uint64_t at) {
++    if (at + 4 > a->len) return 0;
++    const uint8_t* p = a->body + at;
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++static unsigned rd16(const PsxActor* a, uint64_t at) {
++    if (at + 2 > a->len) return 0;
++    return (unsigned)a->body[at] | (unsigned)a->body[at + 1] << 8;
++}
++static unsigned rd8(const PsxActor* a, uint64_t at) { return at < a->len ? a->body[at] : 0; }
++static int rds16(const PsxActor* a, uint64_t at) { return (int16_t)rd16(a, at); }
++
++// ---- reading ---------------------------------------------------------------
++
++static void read_matrix(const PsxActor* a, uint64_t at, Mat* m) {
++    for (int i = 0; i < 9; ++i) m->r[i] = (float)rds16(a, at + 2u * (unsigned)i) / 4096.0f;
++    for (int i = 0; i < 3; ++i) m->t[i] = (float)(int32_t)rd32(a, at + 20 + 4u * (unsigned)i);
++}
++
++// Lists the file's part `number` and everything under it, parents first.
++static int walk(PsxActor* a, uint32_t number, int parent, int depth) {
++    if (depth > MAX_DEPTH || a->part_count >= MAX_PARTS || number >= rd32(a, 4)) return 0;
++    const uint32_t at = rd32(a, 60 + 4ull * number);
++    if ((uint64_t)at + 76 > a->len) return 0;
++    const int index = a->part_count++;
++    Part* p = &a->parts[index];
++    memset(p, 0, sizeof *p);
++    p->at = at;
++    p->parent = parent;
++    p->is_root = parent < 0;
++    const uint32_t mesh = rd32(a, (uint64_t)at + 68);
++    // The blob shadow under a character is a part too; a model on show has its own.
++    const int shadow = at + 8 <= a->len && memcmp(a->body + at, "shadow", 6) == 0;
++    if (mesh != 0xFFFFFFFFu && !shadow) {
++        const uint64_t from = (uint64_t)rd32(a, 56) + mesh;
++        const int nv = (int)rd16(a, (uint64_t)at + 8), nt = (int)rd16(a, (uint64_t)at + 10);
++        if (from + 8ull * (unsigned)nv + 20ull * (unsigned)nt > a->len) return 0;
++        p->mesh = (uint32_t)from;
++        p->verts = nv;
++        p->tris = nt;
++        p->first_vert = a->vert_count;
++        a->vert_count += nv;
++        a->tri_count += nt;
++    }
++    const int poses = (int)rd16(a, (uint64_t)at + 14);
++    if (poses > a->poses) a->poses = poses < MAX_POSES ? poses : MAX_POSES;
++    const unsigned kids = rd16(a, (uint64_t)at + 72);
++    for (unsigned i = 0; i < kids; ++i)
++        if (!walk(a, rd32(a, (uint64_t)at + 76 + 4ull * i), index, depth + 1)) return 0;
++    return 1;
++}
++
++static void rgb555(unsigned c, uint8_t* o) {
++    for (int i = 0; i < 3; ++i) {
++        const unsigned v = c >> (5 * i) & 31;
++        o[i] = (uint8_t)(v << 3 | v >> 2);
++    }
++    o[3] = c ? 255 : 0;   // colour 0 is see-through
++}
++
++static int read_texture(const PsxActor* a, uint32_t at, Texture* t) {
++    const int w = (int)rd16(a, (uint64_t)at + 16), h = (int)rd16(a, (uint64_t)at + 18);
++    const unsigned palette = rd8(a, (uint64_t)at + 20), bpp = rd8(a, (uint64_t)at + 21);
++    if (w <= 0 || h <= 0 || w > 256 || h > 256 || (bpp != 4 && bpp != 16)) return 0;
++    const uint64_t pixels = (uint64_t)at + 24, clut = (uint64_t)rd32(a, 52) + 48ull * palette;
++    if (pixels + (uint64_t)w * (unsigned)h * bpp / 8 > a->len) return 0;
++    t->rgba = (uint8_t*)malloc((size_t)w * (size_t)h * 4);
++    if (!t->rgba) return 0;
++    t->w = w;
++    t->h = h;
++    for (uint32_t i = 0; i < (uint32_t)w * (uint32_t)h; ++i) {
++        unsigned c;
++        if (bpp == 4) {
++            const unsigned pair = rd8(a, pixels + i / 2);
++            c = rd16(a, clut + 2ull * (i & 1 ? pair >> 4 : pair & 15));
++        } else {
++            c = rd16(a, pixels + 2ull * i);
++        }
++        rgb555(c, t->rgba + 4u * i);
++    }
++    return 1;
++}
++
++static void read_tris(PsxActor* a) {
++    int n = 0;
++    for (int k = 0; k < a->part_count; ++k) {
++        const Part* p = &a->parts[k];
++        for (int i = 0; i < p->tris; ++i) {
++            const uint64_t at = (uint64_t)p->mesh + 8ull * (unsigned)p->verts + 20ull * (unsigned)i;
++            Tri* t = &a->tris[n];
++            int ok = 1;
++            for (int j = 0; j < 3; ++j) {
++                const int v = (int)rd8(a, at + (unsigned)j);
++                ok &= v < p->verts;
++                t->v[j] = p->first_vert + v;
++                t->n[j] = (float)rds16(a, at + 4 + 2u * (unsigned)j) / 4096.0f;
++                t->c[j] = (float)(rd16(a, at + 10) >> (5 * j) & 31) / 31.0f;
++                const unsigned uv = rd16(a, at + 14 + 2u * (unsigned)j);
++                t->u[j] = (float)(uv & 255);
++                t->t[j] = (float)(uv >> 8);
++            }
++            t->part = k;
++            t->texture = (int)rd16(a, at + 12);
++            if (ok && t->texture < a->texture_count && a->textures[t->texture].rgba) ++n;
++        }
++    }
++    a->tri_count = n;
++    // Baked dim or bright, every model is shown under the same light: four
++    // faces in five draw their texture no brighter than it is. (Not simply the
++    // brightest face: one glowing lens would leave the rest of a model dark.)
++    // Only up to half as bright again, or pale skin washes out.
++    int seen = 0, level = 31, count[32] = {0};
++    for (int i = 0; i < n; ++i) {
++        const float* c = a->tris[i].c;
++        ++count[(int)(fmaxf(c[0], fmaxf(c[1], c[2])) * 31.0f + 0.5f)];
++    }
++    while (level > 1 && (seen += count[level]) * 5 < n) --level;
++    const float gain = fminf(1.5f, 31.0f / (float)level);
++    for (int i = 0; i < n; ++i)
++        for (int j = 0; j < 3; ++j) a->tris[i].c[j] *= gain;
++}
++
++PsxActor* psx_actor_parse(const uint8_t* data, size_t len) {
++    if (!data || len < HEADER + 64 || len > 16u * 1024 * 1024 || memcmp(data + 16, "3DACTOR_MAX", 12) != 0) return NULL;
++    PsxActor* a = (PsxActor*)calloc(1, sizeof *a);
++    if (!a) return NULL;
++    a->len = len - HEADER;
++    a->poses = 1;
++    a->fit_first = -1;
++    a->body = (uint8_t*)malloc(a->len);
++    a->parts = (Part*)calloc(MAX_PARTS, sizeof *a->parts);
++    if (!a->body || !a->parts) goto bad;
++    memcpy(a->body, data + HEADER, a->len);
++    const uint32_t parts = rd32(a, 4), textures = rd32(a, 8), root = rd32(a, 16);
++    if (parts == 0 || parts > MAX_PARTS || textures > MAX_TEXTURES || root >= parts) goto bad;
++    if (!walk(a, root, -1, 0) || !a->vert_count || !a->tri_count) goto bad;
++    a->texture_count = (int)textures;
++    a->textures = (Texture*)calloc(textures ? textures : 1, sizeof *a->textures);
++    a->tris = (Tri*)calloc((size_t)a->tri_count, sizeof *a->tris);
++    if (!a->textures || !a->tris) goto bad;
++    for (uint32_t i = 0; i < textures; ++i) read_texture(a, rd32(a, 60 + 4ull * parts + 4ull * i), &a->textures[i]);
++    read_tris(a);
++    if (!a->tri_count) goto bad;
++    for (int i = 0; i < 2; ++i) {
++        a->pos[i] = (float*)malloc((size_t)a->vert_count * 3 * sizeof(float));
++        a->mats[i] = (Mat*)malloc((size_t)a->part_count * sizeof(Mat));
++        if (!a->pos[i] || !a->mats[i]) goto bad;
++    }
++    return a;
++bad:
++    psx_actor_free(a);
++    return NULL;
++}
++
++void psx_actor_free(PsxActor* a) {
++    if (!a) return;
++    if (a->textures)
++        for (int i = 0; i < a->texture_count; ++i) free(a->textures[i].rgba);
++    free(a->textures);
++    free(a->tris);
++    for (int i = 0; i < 2; ++i) { free(a->pos[i]); free(a->mats[i]); }
++    free(a->depth);
++    free(a->color);
++    free(a->parts);
++    free(a->body);
++    free(a);
++}
++
++int psx_actor_triangles(const PsxActor* a) { return a ? a->tri_count : 0; }
++int psx_actor_frames(const PsxActor* a) { return a ? a->poses : 0; }
++
++// ---- posing ----------------------------------------------------------------
++
++static int sign_extend(unsigned v, int bits) { return (v & (1u << (bits - 1))) ? (int)v - (1 << bits) : (int)v; }
++
++// Every vertex of pose `f`, into pos[slot] and mats[slot].
++static void pose(PsxActor* a, int f, int slot) {
++    float weld[256][3];
++    uint8_t welded[256] = {0};
++    const uint64_t matrices = rd32(a, 32), motion = rd32(a, 40);
++    for (int k = 0; k < a->part_count; ++k) {
++        const Part* p = &a->parts[k];
++        Mat own, *m = &a->mats[slot][k];
++        const int count = (int)rd16(a, (uint64_t)p->at + 14);
++        if (p->is_root) {        // where the level puts it: not part of the model
++            memset(&own, 0, sizeof own);
++            own.r[0] = own.r[4] = own.r[8] = 1.0f;
++        } else if (count) {
++            const uint64_t from = matrices + rd32(a, (uint64_t)p->at + 16);
++            const int g = f < count ? f : count - 1;
++            read_matrix(a, from + 2ull * (unsigned)count + 32ull * rd16(a, from + 2ull * (unsigned)g), &own);
++        } else {
++            read_matrix(a, (uint64_t)p->at + 28, &own);
++        }
++        if (p->parent < 0) *m = own;
++        else {
++            const Mat* up = &a->mats[slot][p->parent];
++            for (int i = 0; i < 3; ++i) {
++                for (int j = 0; j < 3; ++j)
++                    m->r[i * 3 + j] = up->r[i * 3] * own.r[j] + up->r[i * 3 + 1] * own.r[3 + j] + up->r[i * 3 + 2] * own.r[6 + j];
++                m->t[i] = up->r[i * 3] * own.t[0] + up->r[i * 3 + 1] * own.t[1] + up->r[i * 3 + 2] * own.t[2] + up->t[i];
++            }
++        }
++        // How far each vertex has moved from the mesh, packed 11:10:11 bits.
++        const int moving = (int)rd16(a, (uint64_t)p->at + 20);
++        uint64_t moved = 0;
++        if (p->verts && moving) {
++            const uint64_t table = motion + rd32(a, (uint64_t)p->at + 60);
++            moved = table + rd32(a, table + 4ull * (unsigned)(f < moving ? f : moving - 1));
++            if (rds16(a, moved) == 0) moved = 0;
++        }
++        for (int i = 0; i < p->verts; ++i) {
++            const uint64_t at = (uint64_t)p->mesh + 8ull * (unsigned)i;
++            float v[3], *o = a->pos[slot] + 3 * (p->first_vert + i);
++            for (int j = 0; j < 3; ++j) v[j] = (float)rds16(a, at + 2u * (unsigned)j);
++            if (moved) {
++                const uint32_t d = rd32(a, moved + 4 + 4ull * (unsigned)i);
++                v[0] += (float)sign_extend(d >> 21, 11);
++                v[1] += (float)sign_extend(d >> 11 & 1023, 10);
++                v[2] += (float)sign_extend(d & 2047, 11);
++            }
++            for (int j = 0; j < 3; ++j) o[j] = m->r[j * 3] * v[0] + m->r[j * 3 + 1] * v[1] + m->r[j * 3 + 2] * v[2] + m->t[j];
++            if (rd8(a, at + 6) & 2) {   // shared with another part: the first one places it
++                const unsigned w = rd8(a, at + 7);
++                if (welded[w]) memcpy(o, weld[w], sizeof weld[w]);
++                else { memcpy(weld[w], o, sizeof weld[w]); welded[w] = 1; }
++            }
++        }
++    }
++}
++
++static int clamp_pose(const PsxActor* a, int f) { return f < 0 ? 0 : f >= a->poses ? a->poses - 1 : f; }
++
++// The upright cylinder that holds poses first..last.
++static void fit(PsxActor* a, int first, int last) {
++    first = clamp_pose(a, first);
++    last = clamp_pose(a, last);
++    if (last < first) last = first;
++    if (a->fit_first == first && a->fit_last == last) return;
++    float lo[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, hi[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
++    float r2 = 0.0f;
++    for (int pass = 0; pass < 2; ++pass) {
++        const float cx = (lo[0] + hi[0]) * 0.5f, cz = (lo[2] + hi[2]) * 0.5f;
++        for (int f = first; f <= last; ++f) {
++            pose(a, f, 0);
++            for (int t = 0; t < a->tri_count; ++t)
++                for (int j = 0; j < 3; ++j) {
++                    const float* v = a->pos[0] + 3 * a->tris[t].v[j];
++                    if (pass == 0) {
++                        for (int k = 0; k < 3; ++k) {
++                            if (v[k] < lo[k]) lo[k] = v[k];
++                            if (v[k] > hi[k]) hi[k] = v[k];
++                        }
++                    } else {
++                        const float dx = v[0] - cx, dz = v[2] - cz, d = dx * dx + dz * dz;
++                        if (d > r2) r2 = d;
++                    }
++                }
++        }
++    }
++    a->fit_x = (lo[0] + hi[0]) * 0.5f;
++    a->fit_z = (lo[2] + hi[2]) * 0.5f;
++    a->fit_lo = lo[1];
++    a->fit_hi = hi[1] > lo[1] ? hi[1] : lo[1] + 1.0f;
++    a->fit_radius = r2 > 0.0f ? sqrtf(r2) : 1.0f;
++    a->fit_first = first;
++    a->fit_last = last;
++}
++
++float psx_actor_aspect(PsxActor* a, int first, int last) {
++    if (!a) return 1.0f;
++    fit(a, first, last);
++    return 2.0f * a->fit_radius / (a->fit_hi - a->fit_lo);
++}
++
++// ---- drawing ---------------------------------------------------------------
++
++typedef struct { float x, y, iz, u, v; } Corner;
++
++// One triangle into the depth and colour buffers. `console` skips perspective
++// correction on the texture, as the hardware did.
++static void raster(PsxActor* a, int w, int h, const Corner c[3], const Texture* tex, const float light[3], int console) {
++    const float area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);
++    if (!(fabsf(area) > 1e-6f)) return;
++    float fx0 = fminf(c[0].x, fminf(c[1].x, c[2].x)), fx1 = fmaxf(c[0].x, fmaxf(c[1].x, c[2].x));
++    float fy0 = fminf(c[0].y, fminf(c[1].y, c[2].y)), fy1 = fmaxf(c[0].y, fmaxf(c[1].y, c[2].y));
++    if (fx1 <= 0.0f || fy1 <= 0.0f || fx0 >= (float)w || fy0 >= (float)h) return;
++    const int x0 = fx0 > 0.0f ? (int)fx0 : 0, x1 = fx1 < (float)(w - 1) ? (int)fx1 : w - 1;
++    const int y0 = fy0 > 0.0f ? (int)fy0 : 0, y1 = fy1 < (float)(h - 1) ? (int)fy1 : h - 1;
++    const float inv = 1.0f / area;
++    // Weights of corners 1 and 2 as planes over the picture; corner 0 has the rest.
++    const float w1x = (c[2].y - c[0].y) * inv, w1y = -(c[2].x - c[0].x) * inv;
++    const float w2x = -(c[1].y - c[0].y) * inv, w2y = (c[1].x - c[0].x) * inv;
++    float q[3], u[3], v[3];
++    for (int i = 0; i < 3; ++i) {
++        q[i] = c[i].iz;
++        u[i] = console ? c[i].u : c[i].u * c[i].iz;
++        v[i] = console ? c[i].v : c[i].v * c[i].iz;
++    }
++    unsigned mul[3];   // light, 256 = 1
++    for (int i = 0; i < 3; ++i) mul[i] = (unsigned)(light[i] * 256.0f + 0.5f);
++    for (int y = y0; y <= y1; ++y) {
++        const float py = (float)y + 0.5f - c[0].y;
++        const float r1 = w1y * py, r2 = w2y * py;
++        float* zrow = a->depth + (size_t)y * (size_t)w;
++        uint8_t* crow = a->color + (size_t)y * (size_t)w * 4;
++        // The stretch of this row inside all three edges, a pixel wide of it.
++        float from = (float)x0, to = (float)x1;
++        const float slope[3] = {-(w1x + w2x), w1x, w2x}, start[3] = {1.0f - r1 - r2, r1, r2};
++        for (int i = 0; i < 3; ++i) {
++            if (fabsf(slope[i]) < 1e-9f) continue;
++            const float at = c[0].x - 0.5f - start[i] / slope[i];
++            if (slope[i] > 0.0f) from = fmaxf(from, at - 1.0f);
++            else to = fminf(to, at + 1.0f);
++        }
++        for (int x = (int)from, last = (int)to; x <= last; ++x) {
++            const float px = (float)x + 0.5f - c[0].x;
++            const float b1 = w1x * px + r1, b2 = w2x * px + r2, b0 = 1.0f - b1 - b2;
++            if (b0 < -1e-5f || b1 < -1e-5f || b2 < -1e-5f) continue;
++            const float iz = b0 * q[0] + b1 * q[1] + b2 * q[2];
++            if (iz <= zrow[x]) continue;   // larger is nearer
++            float tu = b0 * u[0] + b1 * u[1] + b2 * u[2], tv = b0 * v[0] + b1 * v[1] + b2 * v[2];
++            if (!console) { const float z = 1.0f / iz; tu *= z; tv *= z; }
++            int ix = (int)(tu + 0.01f), iy = (int)(tv + 0.01f);
++            ix = ix < 0 ? 0 : ix >= tex->w ? tex->w - 1 : ix;
++            iy = iy < 0 ? 0 : iy >= tex->h ? tex->h - 1 : iy;
++            const uint8_t* s = tex->rgba + ((size_t)iy * (size_t)tex->w + (size_t)ix) * 4;
++            if (!s[3]) continue;
++            zrow[x] = iz;
++            uint8_t* o = crow + 4 * (size_t)x;
++            for (int i = 0; i < 3; ++i) {
++                const unsigned l = (s[i] * mul[i]) >> 8;
++                o[i] = (uint8_t)(l > 255 ? 255 : l);
++            }
++            o[3] = 255;
++        }
++    }
++}
++
++static int grow_scratch(PsxActor* a, size_t pixels) {
++    if (pixels <= a->scratch) return 1;
++    free(a->depth);
++    free(a->color);
++    a->depth = (float*)malloc(pixels * sizeof(float));
++    a->color = (uint8_t*)malloc(pixels * 4);
++    a->scratch = a->depth && a->color ? pixels : 0;
++    return a->scratch != 0;
++}
++
++// The camera stands back far enough that the model barely tapers.
++typedef struct { float half, mid, dist, scale; } Camera;
++
++static Camera camera(const PsxActor* a, const PsxActorView* v, float w, float h) {
++    Camera c;
++    c.half = (a->fit_hi - a->fit_lo) * 0.5f;
++    c.mid = (a->fit_hi + a->fit_lo) * 0.5f + v->rise * c.half;
++    c.dist = 5.0f * sqrtf(c.half * c.half + a->fit_radius * a->fit_radius);
++    const float nearest = c.dist - a->fit_radius;   // the closest any of it comes, seen level
++    c.scale = fmaxf(v->zoom, 0.05f) * 0.97f * fminf(h * 0.5f / c.half, w * 0.5f / a->fit_radius) * nearest;
++    return c;
++}
++
++void psx_actor_floor(PsxActor* a, const PsxActorView* view, float w, float h, float out[4]) {
++    memset(out, 0, 4 * sizeof(float));
++    if (!a || !view) return;
++    fit(a, view->first, view->last);
++    const Camera c = camera(a, view, w, h);
++    const float cp = cosf(view->pitch), sp = sinf(view->pitch);
++    const float below = c.mid - a->fit_lo, s = c.scale / (c.dist + sp * below);
++    out[0] = w * 0.5f;
++    out[1] = h * 0.5f + cp * below * s;
++    out[2] = a->fit_radius * s;
++    out[3] = a->fit_radius * s * fabsf(sp);
++}
++
++int psx_actor_render(PsxActor* a, const PsxActorView* view, uint8_t* rgba, int w, int h) {
++    if (!a || !view || !rgba || w < 1 || h < 1 || w > 4096 || h > 4096) return 0;
++    fit(a, view->first, view->last);
++    // Drawn at twice the size and averaged down for smooth edges; as the
++    // console would, about 160 lines tall (a close-up on its 240-line screen) and blown up in
++    // whole pixels.
++    const int block = view->console ? ((h + 80) / 160 > 1 ? (h + 80) / 160 : 1) : 1;
++    const int over = view->console ? 1 : 2;
++    const int dw = (w + block - 1) / block * over, dh = (h + block - 1) / block * over;
++    const size_t pixels = (size_t)dw * (size_t)dh;
++    if (!grow_scratch(a, pixels)) return 0;
++    memset(a->depth, 0, pixels * sizeof(float));
++    memset(a->color, 0, pixels * 4);
++
++    const int from = clamp_pose(a, view->from), to = clamp_pose(a, view->to);
++    const float blend = from == to ? 0.0f : fminf(1.0f, fmaxf(0.0f, view->blend));
++    pose(a, from, 0);
++    if (blend > 0.0f) pose(a, to, 1);
++    else memcpy(a->mats[1], a->mats[0], (size_t)a->part_count * sizeof(Mat));
++
++    const Camera cam = camera(a, view, (float)dw, (float)dh);
++    const float cy = cosf(view->yaw), sy = sinf(view->yaw), cp = cosf(view->pitch), sp = sinf(view->pitch);
++
++    for (int i = 0; i < a->tri_count; ++i) {
++        const Tri* t = &a->tris[i];
++        Corner c[3];
++        int ok = 1;
++        for (int j = 0; j < 3; ++j) {
++            const float* p0 = a->pos[0] + 3 * t->v[j];
++            float p[3] = {p0[0], p0[1], p0[2]};
++            if (blend > 0.0f) {
++                const float* p1 = a->pos[1] + 3 * t->v[j];
++                for (int k = 0; k < 3; ++k) p[k] += (p1[k] - p[k]) * blend;
++            }
++            const float x = p[0] - a->fit_x, y = p[1] - cam.mid, z = p[2] - a->fit_z;
++            const float rx = cy * x + sy * z, rz = -sy * x + cy * z;
++            const float ry = cp * y - sp * rz, depth = cam.dist - (sp * y + cp * rz);
++            if (depth < cam.dist * 0.02f) { ok = 0; break; }
++            const float s = cam.scale / depth;
++            c[j].x = (float)dw * 0.5f + rx * s;
++            c[j].y = (float)dh * 0.5f - ry * s;
++            if (view->console) { c[j].x = floorf(c[j].x); c[j].y = floorf(c[j].y); }
++            c[j].iz = 1.0f / depth;
++            c[j].u = t->u[j];
++            c[j].v = t->t[j];
++        }
++        if (!ok) continue;
++        // One light per face, over the viewer's shoulder: it stays put as the model turns.
++        const Mat* m = &a->mats[0][t->part];
++        float n[3];
++        for (int k = 0; k < 3; ++k) n[k] = m->r[k * 3] * t->n[0] + m->r[k * 3 + 1] * t->n[1] + m->r[k * 3 + 2] * t->n[2];
++        const float nx = cy * n[0] + sy * n[2], nz = -sy * n[0] + cy * n[2];
++        const float vy = cp * n[1] - sp * nz, vz = sp * n[1] + cp * nz;
++        const float shade = 0.72f + 0.46f * fmaxf(0.0f, -0.35f * nx + 0.45f * vy + 0.82f * vz);
++        const float light[3] = {t->c[0] * shade, t->c[1] * shade, t->c[2] * shade};
++        raster(a, dw, dh, c, &a->textures[t->texture], light, view->console);
++    }
++
++    if (view->console) {
++        static const int dither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};   // the GPU's own
++        for (int y = 0; y < dh; ++y)
++            for (int x = 0; x < dw; ++x) {
++                uint8_t* p = a->color + ((size_t)y * (size_t)dw + (size_t)x) * 4;
++                for (int i = 0; p[3] && i < 3; ++i) {
++                    const int v = p[i] + dither[y & 3][x & 3], k = (v < 0 ? 0 : v > 255 ? 255 : v) >> 3;
++                    p[i] = (uint8_t)(k << 3 | k >> 2);
++                }
++            }
++        for (int y = 0; y < h; ++y)
++            for (int x = 0; x < w; ++x)
++                memcpy(rgba + ((size_t)y * (size_t)w + (size_t)x) * 4,
++                       a->color + ((size_t)(y / block) * (size_t)dw + (size_t)(x / block)) * 4, 4);
++        return 1;
++    }
++    for (int y = 0; y < h; ++y) {
++        const uint8_t* r0 = a->color + (size_t)(2 * y) * (size_t)dw * 4;
++        const uint8_t* r1 = r0 + (size_t)dw * 4;
++        uint8_t* o = rgba + (size_t)y * (size_t)w * 4;
++        for (int x = 0; x < w; ++x, r0 += 8, r1 += 8, o += 4) {
++            if (r0[3] & r0[7] & r1[3] & r1[7]) {   // inside, as most are
++                for (int i = 0; i < 3; ++i) o[i] = (uint8_t)((r0[i] + r0[4 + i] + r1[i] + r1[4 + i]) >> 2);
++                o[3] = 255;
++                continue;
++            }
++            const unsigned n = (r0[3] + r0[7] + r1[3] + r1[7]) / 255u;   // samples the model covers
++            if (!n) { memset(o, 0, 4); continue; }
++            for (int i = 0; i < 3; ++i) o[i] = (uint8_t)((r0[i] + r0[4 + i] + r1[i] + r1[4 + i]) / n);
++            o[3] = (uint8_t)(n * 255u / 4u);
++        }
++    }
++    return 1;
++}
+diff --git a/src/consoles/psx/psx_actor.h b/src/consoles/psx/psx_actor.h
+new file mode 100644
+index 0000000..4717ae8
+--- /dev/null
++++ b/src/consoles/psx/psx_actor.h
+@@ -0,0 +1,59 @@
++// psx_actor.h — 3D models read straight from the player's own PS1 disc.
++//
++// Reads "3DACTOR_MAX" actor files: a tree of parts with flat-shaded, textured
++// triangles, keyframed part matrices and per-frame vertex offsets (the format
++// of Wild Thornberrys: Animal Adventures' .WDL files). A title's theme can
++// name models that live on its disc ([finds] model), and the launcher shows
++// them without shipping a byte of the game: like psx_disc_art.h, nothing is
++// copied, cached or written anywhere.
++//
++// Drawing is on the CPU, into an RGBA picture, so it needs no GL beyond the
++// textures the launcher already uses and looks the same everywhere.
++
++#ifndef RECOMPUI_PSX_ACTOR_H
++#define RECOMPUI_PSX_ACTOR_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct PsxActor PsxActor;
++
++// Parses a whole actor file. NULL if the data isn't one or is damaged.
++PsxActor* psx_actor_parse(const uint8_t* data, size_t len);
++void psx_actor_free(PsxActor* a);
++
++int psx_actor_triangles(const PsxActor* a);
++int psx_actor_frames(const PsxActor* a);   // poses in the file, at least 1
++
++typedef struct {
++    int first, last;     // the poses that must all fit in the picture
++    int from, to;        // the pose drawn: between these two...
++    float blend;         // ...0 = from, 1 = to
++    float yaw, pitch;    // radians; 0, 0 faces the viewer
++    float zoom;          // 1 = the whole model, whichever way it is turned
++    float rise;          // looks higher up the model: 1 = its top, -1 = its feet
++    int console;         // draw it as the console would: coarse pixels, vertices
++                         // snapped to them, 15-bit colour, uncorrected textures
++} PsxActorView;
++
++// Width over height of the space the model needs over poses first..last,
++// whichever way it is turned.
++float psx_actor_aspect(PsxActor* a, int first, int last);
++
++// The ground under the model's feet, as an ellipse in a w x h picture of `view`:
++// centre x, centre y, half its width, half its height.
++void psx_actor_floor(PsxActor* a, const PsxActorView* view, float w, float h, float out[4]);
++
++// Draws into `rgba` (w*h*4 bytes, straight alpha, clear where the model isn't).
++// Returns 1 on success, 0 when out of memory or given a bad size.
++int psx_actor_render(PsxActor* a, const PsxActorView* view, uint8_t* rgba, int w, int h);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index c12d45a..19c183f 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -150,8 +150,29 @@ static int test_shell_display_mods(void) {
+     return ok;
+ }
+ 
++static int test_finds_section(void) {
++    LauncherFinds f;
++    launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
++                         "model = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, Tall, and never seen. ; a note\n"
++                         "model = Throne, A/B.BIN, 16, 32, 0\n"
++                         "model = No size, GAME.BAF, 0x10, 0, 0\n"
++                         "model = Backwards, GAME.BAF, 0x10, 16, 9-2\n"
++                         "model = Too few, GAME.BAF, 0x10\n[map]\nmodel = Elsewhere, A, 1, 1, 0\n", &f);
++    int ok = expect(strcmp(f.title, "Hidden Finds") == 0 && strcmp(f.kicker, "Still on the disc") == 0, "[finds] words");
++    ok &= expect(f.count == 2, "[finds] only whole model lines count");
++    ok &= expect(strcmp(f.model[0].name, "Nigel") == 0 && strcmp(f.model[0].file, "GAME.BAF") == 0 &&
++                 f.model[0].offset == 0x507800 && f.model[0].size == 0xF258, "[finds] where a model is");
++    ok &= expect(f.model[0].first == 2 && f.model[0].last == 21, "[finds] poses");
++    ok &= expect(strcmp(f.model[0].about, "Tall, and never seen.") == 0, "[finds] about keeps its commas");
++    ok &= expect(f.model[1].first == 0 && f.model[1].last == 0 && !f.model[1].about[0], "[finds] one pose, nothing said");
++    launcher_finds_parse(NULL, &f);
++    ok &= expect(f.count == 0, "[finds] absent");
++    return ok;
++}
++
+ int main(void) {
+     int ok = 1;
++    ok &= test_finds_section();
+     ok &= test_shell_display_mods();
+     ok &= test_update_section();
+     ok &= test_shell_frame();
+diff --git a/tests/psx_actor_test.c b/tests/psx_actor_test.c
+new file mode 100644
+index 0000000..abdf6e8
+--- /dev/null
++++ b/tests/psx_actor_test.c
+@@ -0,0 +1,103 @@
++/* psx_actor.c on a model built here: a square card, red on one side and blue
++ * on the other, that steps aside in its second pose. No game data. */
++#include "psx_actor.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { W = 64, H = 64, BODY = 0x30, SIZE = 1024 };
++
++static void w16(uint8_t* f, int at, int v) { f[BODY + at] = (uint8_t)v; f[BODY + at + 1] = (uint8_t)(v >> 8); }
++static void w32(uint8_t* f, int at, int v) { w16(f, at, v); w16(f, at + 2, v >> 16); }
++static void matrix(uint8_t* f, int at, int x) {
++    for (int i = 0; i < 9; ++i) w16(f, at + 2 * i, i % 4 == 0 ? 4096 : 0);
++    w32(f, at + 20, x);
++}
++
++/* body: +60 two part offsets and a texture offset; the parts, then sections. */
++static void build(uint8_t* f) {
++    enum { ROOT = 80, CARD = 180, TEX = 280, CLUT = 320, MATS = 380, MESH = 460 };
++    memset(f, 0, SIZE);
++    memcpy(f + 16, "3DACTOR_MAX", 12);
++    w32(f, 4, 2); w32(f, 8, 1); w32(f, 12, 1); w32(f, 16, 0);
++    w32(f, 32, MATS); w32(f, 52, CLUT); w32(f, 56, MESH);
++    w32(f, 60, ROOT); w32(f, 64, CARD); w32(f, 68, TEX);
++    memcpy(f + BODY + ROOT, "root", 4);
++    matrix(f, ROOT + 28, 9999);              /* where a level would put it: ignored */
++    w32(f, ROOT + 68, -1);
++    w16(f, ROOT + 72, 1); w32(f, ROOT + 76, 1);
++    memcpy(f + BODY + CARD, "card", 4);
++    w16(f, CARD + 8, 4); w16(f, CARD + 10, 2); w16(f, CARD + 14, 2);
++    w16(f, MATS, 0); w16(f, MATS + 2, 1);
++    matrix(f, MATS + 4, 0); matrix(f, MATS + 36, 100);
++    /* a 4x4 texture: red on the left, blue on the right */
++    w16(f, TEX + 16, 4); w16(f, TEX + 18, 4); f[BODY + TEX + 21] = 4;
++    for (int i = 0; i < 4; ++i) { f[BODY + TEX + 24 + 2 * i] = 0x11; f[BODY + TEX + 25 + 2 * i] = 0x22; }
++    w16(f, CLUT + 2, 31); w16(f, CLUT + 4, 31 << 10);
++    static const int xy[4][2] = {{-100, 100}, {100, 100}, {-100, -100}, {100, -100}};
++    static const int uv[4] = {0, 4, 4 << 8, 4 | 4 << 8};
++    static const int tri[2][3] = {{0, 1, 2}, {1, 3, 2}};
++    for (int i = 0; i < 4; ++i) { w16(f, MESH + 8 * i, xy[i][0]); w16(f, MESH + 8 * i + 2, xy[i][1]); }
++    for (int i = 0; i < 2; ++i) {
++        const int at = MESH + 32 + 20 * i;
++        for (int j = 0; j < 3; ++j) { f[BODY + at + j] = (uint8_t)tri[i][j]; w16(f, at + 14 + 2 * j, uv[tri[i][j]]); }
++        w16(f, at + 8, 4096);
++        w16(f, at + 10, 0x7FFF);
++    }
++}
++
++static int failed;
++static void expect(int ok, const char* what) {
++    if (!ok) { fprintf(stderr, "FAIL psx_actor: %s\n", what); failed = 1; }
++}
++static const uint8_t* at(const uint8_t* rgba, int x, int y) { return rgba + (y * W + x) * 4; }
++
++int main(void) {
++    static uint8_t file[SIZE], rgba[W * H * 4];
++    build(file);
++    PsxActor* a = psx_actor_parse(file, sizeof file);
++    expect(a != NULL, "parses");
++    if (!a) return 1;
++    expect(psx_actor_triangles(a) == 2 && psx_actor_frames(a) == 2, "two triangles, two poses");
++    PsxActorView v = {0};
++    v.zoom = 0.5f;
++    expect(psx_actor_render(a, &v, rgba, W, H), "draws");
++    const uint8_t *left = at(rgba, 25, 32), *right = at(rgba, 39, 32);
++    expect(left[3] == 255 && left[0] > 150 && left[2] < 60, "red on the viewer's left");
++    expect(right[3] == 255 && right[2] > 150 && right[0] < 60, "blue on the viewer's right");
++    expect(at(rgba, 2, 2)[3] == 0, "clear around it");
++    v.yaw = 3.14159265f;
++    psx_actor_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[2] > 100, "turned round, the sides swap");
++    v.yaw = 0.0f;
++    v.first = 0; v.last = v.from = v.to = 1;   /* both poses fit; the second is shown */
++    psx_actor_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[3] == 0 && at(rgba, 40, 32)[3] == 255, "the second pose has moved right");
++    v.console = 1;
++    expect(psx_actor_render(a, &v, rgba, W, H), "draws as the console would");
++    psx_actor_free(a);
++
++    expect(psx_actor_parse(file, 100) == NULL, "too short");
++    file[16] = 'X';
++    expect(psx_actor_parse(file, sizeof file) == NULL, "not an actor");
++    /* Damaged files are refused or drawn wrong, never read past their end. */
++    srand(7);
++    for (int n = 0; n < 4000; ++n) {
++        build(file);
++        for (int i = 0; i < 3; ++i) file[BODY + rand() % 560] = (uint8_t)rand();
++        const size_t len = n % 4 ? sizeof file : (size_t)(rand() % SIZE);
++        uint8_t* exact = (uint8_t*)malloc(len ? len : 1);
++        if (!exact) return 1;
++        memcpy(exact, file, len);
++        PsxActor* b = psx_actor_parse(exact, len);
++        if (b) {
++            PsxActorView w = {0};
++            w.last = 1; w.to = 1; w.blend = 0.5f; w.zoom = 1.0f; w.yaw = 0.4f; w.console = n & 1;
++            psx_actor_render(b, &w, rgba, 24, 24);
++            psx_actor_free(b);
++        }
++        free(exact);
++    }
++    return failed;
++}
