@@ -264,8 +264,6 @@ at 60 in the rain, and the level select opens every level the way the game
 does. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
-- **Cutscenes:** an optional remastered (upscaled) version of the game's
-  videos, with the original sound and timing; the swap-in hook already exists
 - **Picture:** a choice between the whole frame the game draws (a little more
   of the world map) and the game's own display window; HD texture packs
 - **Performance:** 60 FPS out of experimental, per-level baselines, Linux and Steam Deck
