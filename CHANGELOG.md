@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Changed
 - 60 FPS is no longer experimental: every level and cutscene has been played
   through with it. It is a display setting now, at the top of
@@ -237,7 +239,8 @@ The first public release.
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.4.1...HEAD
+[Unreleased]: ../../compare/v0.5.0...HEAD
+[0.5.0]: ../../releases/tag/v0.5.0
 [0.4.1]: ../../releases/tag/v0.4.1
 [0.4.0]: ../../releases/tag/v0.4.0
 [0.3.2]: ../../releases/tag/v0.3.2
