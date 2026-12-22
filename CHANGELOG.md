@@ -6,6 +6,14 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A Hidden Finds tab in the launcher, glowing so you can't miss it. It shows
+  characters the developers finished and left on the disc without ever putting
+  them in a level: Nigel, Marianne, and Debbie in her everyday clothes. Turn
+  them around, zoom in, watch the walks that were made for them, or switch to
+  the PlayStation look. The models are read from your own disc when you open
+  the tab, and nothing from it is copied or shipped.
+
 ## [0.5.0] - 2026-12-22
 
 ### Changed
