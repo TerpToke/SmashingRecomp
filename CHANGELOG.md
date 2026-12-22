@@ -15,6 +15,10 @@ All notable changes to Smashing are recorded here. The format follows
   Raven Lunatics that put Eliza in the water instead of on the shore. The
   Comvee uses a wider camera lens than the levels do, and the jump now
   switches it back first, the way the game does when you leave by the map.
+- Level select: Sphinx Jinx, part 7 (the throne room) no longer opens on an
+  empty-looking room. It started on a camera that didn't show Donnie, so it
+  seemed like nothing was happening. It now opens on the same camera as when
+  you walk in from the room before.
 
 ## [0.4.0] - 2026-12-21
 

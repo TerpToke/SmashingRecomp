@@ -11,16 +11,24 @@
 //     +0x1C  entry point for the pending change
 //     +0x1D  level ID for the pending change
 //   0x8001B7C0  go_to_level(id, entry): sets +0x18 to pending, +0x1D = id,
-//               +0x1C = entry. Called by every level exit in the game, with
-//               entry 1 for an ordinary start.
+//               +0x1C = entry. Called by every level exit in the game.
+//               The entry is the camera (level part) the level opens on; it
+//               does not move the player, whose place is in the level data.
 //   0x8001D2D0  once per game frame from the main loop (0x80010EA4): if a
 //               change is pending, 0x8001CCB4 loads the level in +0x1D.
 //   0x8006176C  the level table, 20 bytes per ID, 46 IDs; the name of each
 //               level's data (BAMA, GEYA, TITL, ...) hangs off word 2.
 //
 // At the entry of 0x8001D2D0, when a jump is queued and no change is already
-// under way, the hook calls go_to_level(id, 1) as a guest call; the game's
+// under way, the hook calls go_to_level(id, entry) as a guest call; the game's
 // own frame code then does the whole load the same frame.
+//
+// The entry is the one the game's own way in passes. That is 1 for every level
+// but the Sphinx's throne room (24, JING): both doors that lead there, in JINE
+// and JINF, pass 2. Donnie starts by the side door, which only camera 2 shows;
+// camera 1 looks at the throne and leaves the player out of the picture.
+// Checked against every door in all 46 level files and every go_to_level call
+// in the main program and overlays (docs/research/levels.md).
 //
 // First it puts the lens back, as the game does. The Comvee (level 44) is
 // drawn with a wide lens, H = 192; everything else uses 440. Loading a level
@@ -143,8 +151,11 @@ constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
 constexpr uint32_t kFnSetLens = 0x8001AFC0u;
 constexpr uint32_t kFnGoToLevel = 0x8001B7C0u;
 constexpr uint32_t kFnFrameLevelChange = 0x8001D2D0u;
-constexpr uint32_t kEntryNormal = 1;
+constexpr int kLevelThroneRoom = 24;  // JING
 constexpr uint32_t kLensNormal = 440;  // 0x1B8, the lens set at boot
+
+// The entry the game's own way into this level uses.
+constexpr uint32_t entry_for(int level) { return level == kLevelThroneRoom ? 2 : 1; }
 
 std::atomic<int> g_enabled{0};
 std::atomic<int> g_pending{-1};
@@ -159,7 +170,7 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
     if (!g_pending.compare_exchange_strong(level, -1)) return;  // re-picked meanwhile
     psx_mod_call_guest(cpu, kFnSetLens, cpu->gpr[31], kLensNormal, 0, 0, 0);
     psx_mod_call_guest(cpu, kFnGoToLevel, cpu->gpr[31], (uint32_t)level,
-                       kEntryNormal, 0, 0);
+                       entry_for(level), 0, 0);
 }
 
 void on_activate() { g_enabled.store(1, std::memory_order_relaxed); }
