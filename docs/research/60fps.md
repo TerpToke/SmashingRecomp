@@ -643,5 +643,7 @@ figure's pixels, worst case; "wrong face" includes seams between faces.
 | quarter turn (whole) | 0.2 | 0.2 | 0.4 | 0.4 |
 | about-face (whole) | 0.1 | 0.1 | 0.4 | 0.4 |
 
-Things put somewhere outright are never drawn between the two places. None of
-this has been watched in the game yet.
+Things put somewhere outright are never drawn between the two places.
+
+Cam played the combined build (22 December 2026): all looking good. That was a
+general pass, not a check of each moment, so the Night case is still unconfirmed.
