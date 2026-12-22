@@ -250,6 +250,7 @@ ports built on recomp-ui.
 | Contribution guide (`CONTRIBUTING.md`) | Done |
 | Checksummed release zips (`.sha256` beside every zip) | Done |
 | Listing on DecompBuddy | Done |
+| Listing on [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) | Done |
 | Release automation: package, checksum, release notes and draft release in one step | Planned |
 | Automated checks for Smashing's own code, requiring no game data | Planned |
 | Regular rebasing of the forks onto upstream psxrecomp and recomp-ui | Planned |
