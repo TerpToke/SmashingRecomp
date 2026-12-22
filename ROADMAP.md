@@ -28,6 +28,7 @@ specific to this game so other ports can use them.
 | **Next** | In progress or scheduled for the coming milestone |
 | **Planned** | Supported by the current framework; not yet scheduled |
 | **Research** | Feasibility not yet established |
+| **Idea** | Worth considering; nothing decided |
 | **Shelved** | Tried and set aside; the linked note says why |
 
 ## Principles
@@ -67,7 +68,7 @@ specific to this game so other ports can use them.
 | Item | Status | Notes |
 |---|---|---|
 | Live verification of Discord status | Next | Requires art upload to the Discord application |
-| Review of first-run defaults | Built | Discord status now opt-in; other defaults confirmed (4× resolution, overlay off, Playable Replays off) |
+| Review of first-run defaults | Done | Discord status now opt-in; other defaults confirmed (4× resolution, overlay off, Playable Replays off) |
 | Launcher and menu motion: eased hovers, sliding selections, page fades, smooth scrolling | Done | |
 | In-game menu rework: launcher font, header, rows, steppers, footer key caps | Done | |
 | Living background, themed per title and following the local time of day | Done | `theme_game.ini` `[ambient]` |
@@ -183,7 +184,7 @@ changing how it plays, and opened every level to anyone who gets stuck.
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS mode | Built | Experimental, opt-in since v0.4.0. In-between pictures from the game's own 3D; game logic stays fixed-step at 30. Next: out of experimental. See [docs/research/60fps.md](docs/research/60fps.md). |
+| 60 FPS mode | Done | Experimental, opt-in since v0.4.0. In-between pictures from the game's own 3D; game logic stays fixed-step at 30. Next: out of experimental. See [docs/research/60fps.md](docs/research/60fps.md). |
 | Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
 | Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
 | Cached disc verification for unchanged discs | Done | Checked once per file and remembered. v0.3.2 |

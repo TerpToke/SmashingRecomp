@@ -1,0 +1,293 @@
+diff --git a/overlay_toolchain/include/disc_path.h b/overlay_toolchain/include/disc_path.h
+index 6b141842..aaf8ed00 100644
+--- a/overlay_toolchain/include/disc_path.h
++++ b/overlay_toolchain/include/disc_path.h
+@@ -10,10 +10,12 @@
+ // The rule is "prefer the cue, but never require it":
+ //
+ //   picked a .cue that resolves        -> mount the cue      (keeps the TOC)
+-//   picked a .cue with a missing bin   -> mount a sibling image, if one exists
++//   picked a .cue with a missing bin   -> mount a sibling image, if one exists,
++//                                         else files_missing + a note naming it
+ //   picked a raw .bin/.iso/.img/.car owned by a cue -> mount that cue
+ //   picked a raw .bin/.iso/.img/.car with no cue    -> mount it directly
+ //   picked a .chd                                  -> mount it directly (TOC embedded)
++//   picked a file that is not there                -> files_missing + a note
+ //
+ // Preferring the cue matters beyond tidiness: the cue is the only place the
+ // CD-DA track layout lives. Silently swapping a cue for its same-named .bin
+@@ -40,6 +42,10 @@ struct DiscPathResolution {
+     bool from_cue        = false;   // `mount` is a cue sheet
+     bool upgraded_to_cue = false;   // caller picked a bin; we found the cue that owns it
+     bool cue_fallback    = false;   // caller picked an unusable cue; fell back to a bin
++    // The picked file, or every payload its cue names, is not on disk (moved,
++    // renamed, deleted, or a .cue copied without its .bin). Nothing can be
++    // read, so this is not a verdict on the dump: `note` says what to do.
++    bool files_missing   = false;
+ 
+     // Human-readable note describing any substitution, "" when `mount` is just
+     // `picked`. Suitable for a launcher warning or a startup banner.
+diff --git a/recompiler/CMakeLists.txt b/recompiler/CMakeLists.txt
+index 858b4ced..1687fa9c 100644
+--- a/recompiler/CMakeLists.txt
++++ b/recompiler/CMakeLists.txt
+@@ -400,7 +400,8 @@ if(BUILD_TESTING)
+         target_compile_options(disc_identity_test PRIVATE
+             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+             $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+-        target_link_libraries(disc_identity_test PRIVATE chdr-static)
++        target_link_libraries(disc_identity_test PRIVATE chdr-static
++            recomp-image-core::core recomp-mod-core::hash)
+         include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/psx_sha256_file.cmake")
+         psxrecomp_sha256_file(disc_identity_test)
+         add_test(NAME disc_identity_test COMMAND disc_identity_test)
+diff --git a/runtime/CMakeLists.txt b/runtime/CMakeLists.txt
+index e772f816..eb14391f 100644
+--- a/runtime/CMakeLists.txt
++++ b/runtime/CMakeLists.txt
+@@ -2178,7 +2178,7 @@ add_test(NAME sio_dualshock_config_replies_test COMMAND sio_dualshock_config_rep
+         src/cue_sheet.cpp
+         src/iso_reader.cpp)
+     target_include_directories(disc_path_resolve_test PRIVATE include ${PSXRECOMP_ROOT}/recompiler/include)
+-    target_link_libraries(disc_path_resolve_test PRIVATE chdr-static)
++    target_link_libraries(disc_path_resolve_test PRIVATE chdr-static recomp-image-core::core)
+     add_test(NAME disc_path_resolve_test COMMAND disc_path_resolve_test)
+ 
+     add_executable(regional_selection_test tests/test_regional_selection.cpp)
+diff --git a/runtime/include/disc_content_hash.h b/runtime/include/disc_content_hash.h
+index 0254057a..f0a11f34 100644
+--- a/runtime/include/disc_content_hash.h
++++ b/runtime/include/disc_content_hash.h
+@@ -226,8 +226,15 @@ inline bool required_disc_content_matches(const std::filesystem::path& path,
+         const std::vector<std::string>& expected, std::string* error = nullptr,
+         const std::vector<std::string>& expected_fps = {}) {
+     if (expected.empty() && expected_fps.empty()) return true;
++    const DiscPathResolution resolved = resolve_disc_path(path);
++    // Files that are not on disk say nothing about the dump: report what is
++    // missing and how to fix it, not "unsupported disc".
++    if (resolved.files_missing) {
++        if (error) *error = resolved.note;
++        return false;
++    }
+     if (!expected_fps.empty()) {
+-        const auto mount = resolve_disc_path(path).mount;
++        const auto& mount = resolved.mount;
+         PS1::ISOReader reader;
+         std::array<uint8_t,2048> pvd{};
+         // Geometry alone does not describe every container's data-sector
+@@ -270,7 +277,8 @@ inline bool required_original_disc_matches(const std::filesystem::path& path,
+         return true;
+     // The hint leads: the launcher's disc badge holds 160 characters, and the
+     // generic text ends in a 64-character hash. The full text still follows.
+-    if (error && !required_disc_hint().empty())
++    // Not for missing files: the dump may be fine, and the note says why.
++    if (error && !required_disc_hint().empty() && !resolve_disc_path(path).files_missing)
+         *error = required_disc_hint() + " " + *error;
+     return false;
+ }
+diff --git a/runtime/include/disc_path.h b/runtime/include/disc_path.h
+index 6b141842..aaf8ed00 100644
+--- a/runtime/include/disc_path.h
++++ b/runtime/include/disc_path.h
+@@ -10,10 +10,12 @@
+ // The rule is "prefer the cue, but never require it":
+ //
+ //   picked a .cue that resolves        -> mount the cue      (keeps the TOC)
+-//   picked a .cue with a missing bin   -> mount a sibling image, if one exists
++//   picked a .cue with a missing bin   -> mount a sibling image, if one exists,
++//                                         else files_missing + a note naming it
+ //   picked a raw .bin/.iso/.img/.car owned by a cue -> mount that cue
+ //   picked a raw .bin/.iso/.img/.car with no cue    -> mount it directly
+ //   picked a .chd                                  -> mount it directly (TOC embedded)
++//   picked a file that is not there                -> files_missing + a note
+ //
+ // Preferring the cue matters beyond tidiness: the cue is the only place the
+ // CD-DA track layout lives. Silently swapping a cue for its same-named .bin
+@@ -40,6 +42,10 @@ struct DiscPathResolution {
+     bool from_cue        = false;   // `mount` is a cue sheet
+     bool upgraded_to_cue = false;   // caller picked a bin; we found the cue that owns it
+     bool cue_fallback    = false;   // caller picked an unusable cue; fell back to a bin
++    // The picked file, or every payload its cue names, is not on disk (moved,
++    // renamed, deleted, or a .cue copied without its .bin). Nothing can be
++    // read, so this is not a verdict on the dump: `note` says what to do.
++    bool files_missing   = false;
+ 
+     // Human-readable note describing any substitution, "" when `mount` is just
+     // `picked`. Suitable for a launcher warning or a startup banner.
+diff --git a/runtime/src/disc_path.cpp b/runtime/src/disc_path.cpp
+index 50f466dc..a648a1d0 100644
+--- a/runtime/src/disc_path.cpp
++++ b/runtime/src/disc_path.cpp
+@@ -123,6 +123,26 @@ DiscPathResolution resolve_disc_path(const fs::path& picked) {
+ 
+     if (r.picked.empty()) return r;
+ 
++    // A pick that is gone (the file was moved, renamed or deleted since it
++    // was chosen -- some installers move the file they are handed) is not a
++    // bad dump. Say so, rather than letting every check below fail with a
++    // verdict about the disc's contents. A missing .cue still gets the
++    // sibling-image recovery below first.
++    const auto gone = [](const fs::path& p) {
++        std::error_code ec;
++        return !fs::exists(p, ec) || fs::is_directory(p, ec);
++    };
++    const auto note_gone = [&r] {
++        r.files_missing = true;
++        r.note = "The disc file \"" + r.picked.filename().string() +
++                 "\" is not there any more (moved, renamed or deleted). "
++                 "Select your disc again.";
++    };
++    if (!is_cue(r.picked) && gone(r.picked)) {
++        note_gone();
++        return r;
++    }
++
+     // CHD is already a complete image + table of contents. It must not be
+     // upgraded to a same-stem cue or treated as that cue's raw payload.
+     if (is_chd(r.picked)) return r;
+@@ -158,7 +178,9 @@ DiscPathResolution resolve_disc_path(const fs::path& picked) {
+             return r;
+         }
+ 
+-        if (!sheet.opened) {
++        if (gone(r.picked)) {
++            note_gone();
++        } else if (!sheet.opened) {
+             r.note = "The cue sheet \"" + r.picked.filename().string() + "\" could not be read.";
+         } else if (sheet.has_non_binary_file()) {
+             r.note = "The cue sheet \"" + r.picked.filename().string() +
+@@ -167,14 +189,23 @@ DiscPathResolution resolve_disc_path(const fs::path& picked) {
+         } else if (sheet.files.empty()) {
+             r.note = "The cue sheet \"" + r.picked.filename().string() + "\" names no FILE.";
+         } else {
++            // The usual cause: only the .cue was copied or moved, or its .bin
++            // was renamed. The player can fix it either way, so lead with the
++            // missing name and say both ways out, short enough for the
++            // launcher's 160-character reason field.
+             std::string missing;
++            size_t missing_count = 0;
+             for (const CueFileRef& f : sheet.files) {
+                 if (f.exists) continue;
+                 if (!missing.empty()) missing += ", ";
+                 missing += "\"" + f.name + "\"";
++                ++missing_count;
+             }
+-            r.note = "The cue sheet \"" + r.picked.filename().string() +
+-                     "\" references files that are not next to it: " + missing + ".";
++            r.files_missing = true;
++            r.note = missing + (missing_count == 1
++                         ? " is missing: it must sit beside this .cue. Put it back"
++                         : " are missing: they must sit beside this .cue. Put them back") +
++                     ", or select the .bin itself (or a .chd).";
+         }
+         return r;
+     }
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index bcdaa72c..9e3060a6 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -13426,6 +13426,12 @@ namespace {
+             g_session_netplay_disc_ok = false;
+             std::snprintf(out->netplay_detail, sizeof(out->netplay_detail),
+                           "%s", identity_error.c_str());
++#if defined(RECOMP_LAUNCHER_HAS_DISC_REFUSAL)
++            /* The reason line under the checklist, for every title: offline
++             * titles never show netplay_detail. */
++            std::snprintf(out->refusal, sizeof(out->refusal),
++                          "%s", identity_error.c_str());
++#endif
+         }
+         {
+             /* The row's verdict and its reason, for the run report: a red
+diff --git a/runtime/tests/test_disc_identity.cpp b/runtime/tests/test_disc_identity.cpp
+index 1b770634..8c0ddd88 100644
+--- a/runtime/tests/test_disc_identity.cpp
++++ b/runtime/tests/test_disc_identity.cpp
+@@ -238,6 +238,23 @@ int main() {
+             fs::remove(cue);
+         }
+         assert(!PSXRecompV4::required_disc_content_matches(root/"missing.bin",required,&error));
++        assert(error.find("not there any more")!=std::string::npos);
++        {
++            // A .cue copied without its .bin is refused for the missing file,
++            // never as an unsupported dump, and the title hint stays off it.
++            auto orphan=root/"orphan.cue";
++            {std::ofstream file(orphan);file<<"FILE \"elsewhere.bin\" BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n";}
++            assert(!PSXRecompV4::required_disc_content_matches(orphan,required,&error));
++            assert(error.find("\"elsewhere.bin\"")!=std::string::npos);
++            assert(error.find("Unsupported")==std::string::npos);
++            PSXRecompV4::required_disc_sha256()=required;
++            PSXRecompV4::required_disc_hint()="Needs a clean dump.";
++            assert(!PSXRecompV4::required_original_disc_matches(orphan,&error));
++            assert(error.rfind("\"elsewhere.bin\" is missing",0)==0);
++            PSXRecompV4::required_disc_sha256().clear();
++            PSXRecompV4::required_disc_hint().clear();
++            fs::remove(orphan);
++        }
+         assert(!PSXRecompV4::required_disc_content_matches({},required,&error));
+         assert(PSXRecompV4::required_disc_content_matches(image,{},&error));
+     }
+diff --git a/runtime/tests/test_disc_path_resolve.cpp b/runtime/tests/test_disc_path_resolve.cpp
+index c7a7727a..fe923738 100644
+--- a/runtime/tests/test_disc_path_resolve.cpp
++++ b/runtime/tests/test_disc_path_resolve.cpp
+@@ -153,6 +153,43 @@ void test_cue_with_missing_bin(const fs::path& root) {
+     check(!r.note.empty(), "broken cue: explains itself");
+ }
+ 
++// ---- 3b. files that are not there: say what is missing, not "bad dump" ------
++void test_missing_files(const fs::path& root) {
++    const fs::path dir = root / "missing";
++    fs::create_directories(dir);
++
++    // Only the .cue was copied (an installer moved the one file it was given):
++    // nothing to fall back to, so the note names the payload and both fixes.
++    write_text(dir / "lonely.cue",
++               "FILE \"Lonely Game.bin\" BINARY\n"
++               "  TRACK 01 MODE2/2352\n"
++               "    INDEX 01 00:00:00\n");
++    const auto cue = resolve_disc_path(dir / "lonely.cue");
++    check(cue.files_missing, "cue without its bin: files_missing");
++    check(!cue.cue_fallback, "cue without its bin: nothing to fall back to");
++    check(cue.note.find("\"Lonely Game.bin\"") != std::string::npos,
++          "cue without its bin: note names the missing bin");
++    check(cue.note.find("select the .bin itself") != std::string::npos,
++          "cue without its bin: note offers picking the bin");
++
++    // A lone image that was moved away after it was picked.
++    const auto gone = resolve_disc_path(dir / "moved away.bin");
++    check(gone.files_missing, "moved bin: files_missing");
++    check(gone.note.find("\"moved away.bin\"") != std::string::npos,
++          "moved bin: note names the file");
++    check(same(gone.mount, gone.picked), "moved bin: still resolves to itself");
++
++    // A deleted .cue whose same-stem image is still there keeps recovering.
++    write_sectors(dir / "kept.bin", 4, 0x22);
++    const auto kept = resolve_disc_path(dir / "kept.cue");
++    check(!kept.files_missing, "deleted cue with its bin: recovers");
++    check(kept.cue_fallback && same(kept.mount, dir / "kept.bin"),
++          "deleted cue with its bin: mounts the bin");
++
++    // Present files never report missing.
++    check(!resolve_disc_path(dir / "kept.bin").files_missing, "present bin: not missing");
++}
++
+ // ---- 4. no cue at all: a bare image mounts as itself ------------------------
+ void test_bare_image(const fs::path& root) {
+     const fs::path dir = root / "bare";
+@@ -164,6 +201,7 @@ void test_bare_image(const fs::path& root) {
+     check(same(r.mount, dir / "game.bin"), "bare: mounts itself");
+     check(same(r.data, dir / "game.bin"), "bare: identity reads itself");
+     check(r.note.empty(), "bare: nothing to report");
++    check(!r.files_missing, "bare: nothing missing");
+ 
+     // .iso is equally acceptable.
+     write_sectors(dir / "game2.iso", 4, 0x33);
+@@ -257,6 +295,7 @@ int main() {
+     test_single_file_dump(root);
+     test_multi_track_dump(root);
+     test_cue_with_missing_bin(root);
++    test_missing_files(root);
+     test_bare_image(root);
+     test_cue_syntax_tolerance(root);
+ 
