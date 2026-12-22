@@ -17,7 +17,7 @@ All notable changes to Smashing are recorded here. The format follows
   raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
   a vine sap icon, and a file called JON with Eliza inside.
 - The small leftovers too, so the list is complete: a ball, a clump of grass,
-  three splashes, a piece of charcoal, a floor switch with a fish on it, and
+  three splashes, a floor switch with a fish on it, and
   Eliza five more ways, two of them in files called BEAR and SQUIRREL.
 - The signs for the seven countries from the old forest crossroads. Canada's
   says Vancouver Island.
