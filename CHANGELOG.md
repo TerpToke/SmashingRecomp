@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-21
+
 ### Fixed
 - 60 FPS: ice floes and logs in Raven Lunatics no longer flicker when a floe
   melts or freezes again, or when one leaves one side of the river and comes
@@ -21,7 +23,7 @@ All notable changes to Smashing are recorded here. The format follows
 - 3D textures: one half of a flat piece, like a turtle's shell, no longer jumps
   by a texel. This was the PC renderer, with 60 FPS on or off.
 - 60 FPS: Grin and Capybara It now runs at 60. Its rain kept the whole level at
-  30.
+  30. The raindrops themselves still move at 30.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
@@ -194,7 +196,8 @@ The first public release.
   disc is refused.
 - Release packaging with licence texts and asset notices.
 
-[Unreleased]: ../../compare/v0.4.0...HEAD
+[Unreleased]: ../../compare/v0.4.1...HEAD
+[0.4.1]: ../../releases/tag/v0.4.1
 [0.4.0]: ../../releases/tag/v0.4.0
 [0.3.2]: ../../releases/tag/v0.3.2
 [0.3.1]: ../../releases/tag/v0.3.1
