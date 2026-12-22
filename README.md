@@ -259,9 +259,9 @@ added opt-in updates, so it's the last version you need to download by hand.
 runs once instead of every start, plain messages when a file goes missing,
 and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
 level select for anyone stuck on a hard level, and a GPU choice. **0.4.1**
-steadied both: no more flicker on the ice and logs in Raven Lunatics, and
-levels draw at their proper size when you jump from the Game Select room.
-After that:
+steadied them: the ice, logs and turtles hold still, Grin and Capybara It runs
+at 60 in the rain, and the level select opens every level the way the game
+does. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Cutscenes:** an optional remastered (upscaled) version of the game's
