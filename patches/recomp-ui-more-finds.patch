@@ -1317,7 +1317,7 @@ index ae442bc..6da559f 100644
      }
      fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index 91cebe0..392feae 100644
+index 91cebe0..4ab7bba 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
 @@ -212,8 +212,8 @@ typedef struct {
@@ -1331,7 +1331,7 @@ index 91cebe0..392feae 100644
  // the tab is opened and never stored. No model lines, no tab.
  //
  //   [finds]
-@@ -222,17 +222,79 @@ const LauncherMap* launcher_theme_game_map(void);
+@@ -222,17 +222,80 @@ const LauncherMap* launcher_theme_game_map(void);
  //   about  = Made for the game, then left out.   ; a line or two beside the list
  //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
  //            ; name, file, offset, size, the poses to play (first-last, from 0;
@@ -1355,8 +1355,9 @@ index 91cebe0..392feae 100644
 +//   kit    = Bongo Sounds, GAME.BAF, 0x2000, 0x1000, What it is.
 +//            ; a bank on its own: header, sounds. One entry, a pad each.
 +//            ; "0x1000 only 4 5 13" leaves out the rest of the bank, counted
-+//            ; from 1 in its own order. A kit with the name of the one before
-+//            ; it adds to that one
++//            ; from 1 in its own order, then the sounds nothing in the bank
++//            ; plays. A kit with the name of the one before it adds to
++//            ; that one
 +//   picture = Old Map, GAME.BAF, 0x3000, 27680, 512x240, What it is.
 +//            ; name, file, offset, size, pixels (an MDEC still), shown 4:3
 +//   note   = A secret reset, Hold Select, then Start.
@@ -2773,10 +2774,10 @@ index 0000000..d541db4
 +#endif
 diff --git a/src/consoles/psx/psx_vab.c b/src/consoles/psx/psx_vab.c
 new file mode 100644
-index 0000000..774131f
+index 0000000..c5c2b5f
 --- /dev/null
 +++ b/src/consoles/psx/psx_vab.c
-@@ -0,0 +1,452 @@
+@@ -0,0 +1,479 @@
 +// psx_vab.c — see psx_vab.h.
 +//
 +// References: psx-spx "SPU ADPCM Samples", "SPU ADPCM Pitch", "SPU Volume and
@@ -2809,7 +2810,7 @@ index 0000000..774131f
 +} Tone;
 +
 +struct PsxVab {
-+    int volume, tones;
++    int volume, tones, loose;   // `loose` more follow the tones: see add_loose
 +    int program_volume[128], program_pan[128];
 +    Tone* tone;
 +    Body body[BODIES];
@@ -2863,12 +2864,38 @@ index 0000000..774131f
 +    return size >= VH_FIXED && memcmp(vh, "pBAV", 4) == 0 && r16(vh + 18) >= 1 && r16(vh + 18) <= 128;
 +}
 +
++// Sounds in the bank that no tone plays. Some still sit in a slot past the
++// end of a program, switched off, which says how fast they ran; the rest get
++// the usual half speed, 22050 Hz.
++static void add_loose(PsxVab* v, const uint8_t* vh, int rows) {
++    unsigned char played[BODIES] = {0};
++    for (int i = 0; i < v->tones; ++i) played[v->tone[i].body] = 1;
++    for (int body = 1; body < BODIES; ++body) {
++        if (played[body] || !v->body[body].frames) continue;
++        Tone* o = &v->tone[v->tones + v->loose++];
++        o->program = v->tone[0].program;
++        o->volume = 127;
++        o->pan = 64;
++        o->center = 72;
++        o->high = 127;
++        o->adsr1 = 0x80FF;   // on at once, and held
++        o->body = body;
++        for (int i = 0; i < rows * TONES; ++i) {
++            const uint8_t* t = vh + VH_FIXED + i * TONE_SIZE;
++            if ((int)r16(t + 22) != body) continue;
++            o->center = t[4];
++            o->shift = t[5];
++            break;
++        }
++    }
++}
++
 +PsxVab* psx_vab_parse(const uint8_t* vh, size_t vh_size, const uint8_t* vb, size_t vb_size) {
 +    if (!vh || !vb || !is_header(vh, vh_size) || vh_size < header_size(vh)) return NULL;
 +    PsxVab* v = (PsxVab*)calloc(1, sizeof *v);
 +    if (!v) return NULL;
 +    const int programs = (int)r16(vh + 18);
-+    v->tone = (Tone*)calloc((size_t)programs * TONES, sizeof *v->tone);
++    v->tone = (Tone*)calloc((size_t)programs * TONES + BODIES, sizeof *v->tone);
 +    if (!v->tone) { free(v); return NULL; }
 +    v->volume = vh[24];
 +
@@ -2908,6 +2935,7 @@ index 0000000..774131f
 +        ++row;
 +    }
 +    if (!v->tones) { psx_vab_free(v); return NULL; }
++    add_loose(v, vh, programs);
 +    return v;
 +}
 +
@@ -3120,12 +3148,12 @@ index 0000000..774131f
 +    return out->samples != NULL;
 +}
 +
-+int psx_vab_sounds(const PsxVab* v) { return v ? v->tones : 0; }
++int psx_vab_sounds(const PsxVab* v) { return v ? v->tones + v->loose : 0; }
 +
 +int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out) {
 +    if (!out) return 0;
 +    memset(out, 0, sizeof *out);
-+    if (!v || i < 0 || i >= v->tones) return 0;
++    if (!v || i < 0 || i >= psx_vab_sounds(v)) return 0;
 +    Player* p = (Player*)malloc(sizeof *p);
 +    if (!p) return 0;
 +    player_init(p, v);
@@ -3231,10 +3259,10 @@ index 0000000..774131f
 +}
 diff --git a/src/consoles/psx/psx_vab.h b/src/consoles/psx/psx_vab.h
 new file mode 100644
-index 0000000..9045ec6
+index 0000000..0bf664c
 --- /dev/null
 +++ b/src/consoles/psx/psx_vab.h
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,47 @@
 +// psx_vab.h — sound banks and sequenced music off the player's own PS1 disc.
 +//
 +// A VAB is Sony's sound bank: a header (.VH) that says how each sound is
@@ -3264,8 +3292,10 @@ index 0000000..9045ec6
 +PsxVab* psx_vab_parse(const uint8_t* vh, size_t vh_size, const uint8_t* vb, size_t vb_size);
 +void psx_vab_free(PsxVab* v);
 +
-+// How many sounds the bank can play, and one of them: middle C, or the
-+// closest note it answers to. One that repeats is faded out after a while.
++// How many sounds the bank has, and one of them: middle C, or the closest
++// note it answers to. One that repeats is faded out after a while. The ones
++// the bank can play come first, in its own order; then any that sit in it
++// with nothing to play them. A tune never uses those.
 +// 1 on success; free it with psx_xa_free.
 +int psx_vab_sounds(const PsxVab* v);
 +int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out);
@@ -3624,10 +3654,10 @@ index abdf6e8..17d7ab5 100644
      }
 diff --git a/tests/psx_vab_test.c b/tests/psx_vab_test.c
 new file mode 100644
-index 0000000..7424baf
+index 0000000..7d1336d
 --- /dev/null
 +++ b/tests/psx_vab_test.c
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,131 @@
 +/* psx_vab.c on a sound bank and a tune made here; nothing from any game. */
 +#include "psx_vab.h"
 +
@@ -3700,6 +3730,26 @@ index 0000000..7424baf
 +    expect(loudest(&s, 1, s.frames - 20, s.frames) < 200, "and fades");
 +    psx_xa_free(&s);
 +    expect(!psx_vab_sound(v, 2, &s) && !s.samples, "no third one");
++
++    /* A third sound no tone plays comes after the two, and stays out of tunes. */
++    static uint8_t more[BODY * 3];
++    memcpy(more, vb, BODY * 2);
++    memcpy(more + BODY * 2, vb, BODY);
++    w16(vh + 22, 3);
++    w16(vh + HEAD - 512 + 3 * 2, BODY / 8);
++    PsxVab* m = psx_vab_parse(vh, HEAD, more, sizeof more);
++    expect(m && psx_vab_sounds(m) == 3, "a sound left lying in the bank");
++    expect(psx_vab_sound(m, 2, &s) && abs(s.frames - BLOCKS * 28 * 2) < 3 && loudest(&s, 0, 0, s.frames) > 1000, "at half speed");
++    psx_xa_free(&s);
++    psx_vab_free(m);
++    uint8_t* off = vh + 32 + 128 * 16 + 2 * 32;   /* a switched off slot that knows its speed */
++    off[4] = 60;
++    w16(off + 22, 3);
++    m = psx_vab_parse(vh, HEAD, more, sizeof more);
++    expect(psx_vab_sounds(m) == 3 && psx_vab_sound(m, 2, &s) && abs(s.frames - BLOCKS * 28) < 3, "or the speed it had");
++    psx_xa_free(&s);
++    psx_vab_free(m);
++    build(vh, vb);
 +
 +    /* 120 beats a minute, 100 ticks a beat: a beat of waiting, then C an
 +     * octave up for a beat, a beat of rest, then low C. */
