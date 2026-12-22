@@ -66,6 +66,8 @@ typedef struct SmashingSmooth60Stats {
     uint32_t nodes_ambiguous;           // identity not unique: left unpaired
     uint32_t placed;                    // things the game put at a new place this frame: kept at frame n
     uint32_t turned;                    // things that turned at once this frame: drawn at the new heading
+    uint32_t faces_in;                  // faces only the older frame drew, added to the in-between
+    uint32_t faces_out;                 // faces only frame n drew, not in view yet in the in-between
     uint32_t interpolated, held;        // 3D packets moved to the midpoint / kept
     uint32_t verify_fail, verify_mirror, verify_direct;
     uint32_t unsupported;               // packets the replay cannot draw

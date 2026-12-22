@@ -28,6 +28,12 @@ All notable changes to Smashing are recorded here. The format follows
   The in-between pictures squeezed anyone who turned: flat to a line on a full
   about-face, and a little narrower on smaller turns. Turning characters now
   keep their shape everywhere, not only in the Game Select room.
+- 60 FPS: things the game moves somewhere in one go no longer smear on the way.
+  That covers every such move in every level, such as Eliza getting on the bongo
+  in Savannah or being set back after she is caught.
+- 60 FPS: the wild dogs in Savannah and the devils in Cover turn smoothly
+  instead of in steps, and turning characters no longer lose a sliver of their
+  body on the side that turns away.
 - The launcher's map no longer shows a spare pin with no postcard, seen next
   to Colombia, Belize or Canada once their chapters were done.
 

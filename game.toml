@@ -44,8 +44,20 @@ strict = true
 # See src/smashing_smooth60.cpp and docs/research/60fps.md.
 # Level select (mod, Extras): the per-frame level-change check.
 # See src/smashing_levelselect.cpp.
-mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0"]
-mod_instruction_sites = ["0x800184EC", "0x80018580", "0x8001873C", "0x80018798", "0x8001880C", "0x800188A0"]
+mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FC74", "0x8001FDAC"]
+mod_instruction_sites = [
+  # drawing: ordering-table links
+  "0x800184EC", "0x80018580", "0x8001873C", "0x80018798", "0x8001880C", "0x800188A0",
+  # level files: where the game puts something at a new place (kPlaceSites)
+  "0x801F6638", "0x801F6674", "0x801F6964", "0x801F6A7C", "0x801F7D5C", "0x801F80EC",
+  "0x801F8350", "0x801FC810", "0x801FC998", "0x801FCE74", "0x801FCF94", "0x801FD0E4",
+  "0x801FD240", "0x801FD300", "0x801FD3C0", "0x801F8148", "0x801F7700", "0x801F7DCC",
+  "0x801F6DD8", "0x801F6E60", "0x801F85C0", "0x801F9528", "0x801F97F4", "0x801F9820",
+  "0x801F65F4", "0x801F6774", "0x801F8518", "0x801F8614", "0x801F87EC", "0x801F8B24",
+  "0x801F8B38", "0x801F8C60", "0x801F8C74", "0x801F91B0", "0x801F91C4", "0x801F9AEC",
+  "0x801F9D18", "0x801F9D44", "0x801F62C4", "0x801F6404", "0x801F8564", "0x801F6564",
+  "0x801F65C4", "0x801F6628",
+]
 
 [runtime]
 window_title = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"

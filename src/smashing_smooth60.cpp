@@ -22,6 +22,8 @@
 //   OT links      six `sw $t4,0($t0)` sites in 0x80017ea8: t1 = packet (24 bit),
 //                 s3 = primitive being drawn
 //   flip          0x80013a34  the frame's ordering table is complete
+//   placed        kPlaceSites, 0x8001e3dc  the game puts a thing at a new place
+//   turning       0x8001fc74, 0x8001fdac   the game turns a thing toward a point
 //
 // Timing. flip(n) is entered with OT n complete, before its VSync(2). It then
 // shows frame n-1 and starts drawing OT n. So frame n-1 is on screen for the
@@ -70,6 +72,8 @@
 #include <iterator>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -81,6 +85,9 @@ constexpr uint32_t kFnNodeVerts = 0x8001A134u;
 constexpr uint32_t kFnNodeVertsMorph = 0x80019A48u;
 constexpr uint32_t kFnNodePrims = 0x80017EA8u;
 constexpr uint32_t kFnFlip = 0x80013A34u;
+constexpr uint32_t kFnSpawn = 0x8001E3DCu;      // a0 = entity: sets it up and runs its init
+constexpr uint32_t kFnTurnFace = 0x8001FC74u;   // a0 = entity, a1 = point, a2 = largest step
+constexpr uint32_t kFnTurnTo = 0x8001FDACu;     // same arguments
 // `sw $t4, 0($t0)`: links packet t1 into ordering-table entry t0.
 constexpr uint32_t kOtLinkWord = 0xAD0C0000u;
 constexpr uint32_t kOtLinkSites[] = {0x800184ECu, 0x80018580u, 0x8001873Cu,
@@ -111,35 +118,47 @@ constexpr uint32_t kModelTable = 0x800C8AF8u;
 constexpr uint32_t kEntityModelIndex = 0x2Cu;
 
 // Some things are put straight at a new place while they stay visible. Such a
-// thing did not travel there, so it has no halfway position. The game says when
-// it happens, and each kind below has its own sign, read from its update code:
-//   flag   set in the update that does it, cleared by the next one (logs, floes,
-//          turtles and crocodiles leaving one side of the river for the other)
-//   states the update that does it always goes from one of `from` to `to`, and
-//          no other update does (the bird starting its next flight, a fish
-//          starting over at the river's edge)
-// They all start over as well when Eliza enters another part of the level
-// (level state +3), which each kind checks for in its own update.
-// A kind is recognised by its update (+0x30) and release (+0x3c) routines,
-// which no other kind shares.
-constexpr uint32_t kEntityUpdate = 0x30u;
-constexpr uint32_t kEntityRelease = 0x3Cu;
-constexpr uint32_t kEntityState = 0x5Eu;
-constexpr uint32_t kEntityCrossed = 0xAFu;
-constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
-constexpr uint32_t kLevelPart = 3u;
-struct PlacedKind {
-    uint32_t update, release;
-    uint32_t flag;           // entity offset of the flag, 0: goes by state
-    uint32_t from;           // bit n: state n
-    uint32_t to;
-};
-constexpr PlacedKind kPlacedKinds[] = {
-    {0x801F9540u, 0x801F9E18u, kEntityCrossed, 0, 0},              // RAVEN: log, iceberg
-    {0x801F8B40u, 0x801F99A0u, kEntityCrossed, 0, 0},              // NILE: turtle, croc
-    {0x801F8420u, 0x801F8854u, 0, 1u << 0 | 1u << 2, 3},           // NILE: vulture
-    {0x801F8630u, 0x801F93FCu, 0,                                  // RAVEN: fish, fishrescue
-     1u << 1 | 1u << 6 | 1u << 7 | 1u << 8, 2},
+// thing did not travel there, so it has no halfway position. These are the
+// instructions that do it: the store to the entity's x (+0x1c), whose base
+// register holds the entity. They come from reading every position write in the
+// game's 15 level files and the main program. Left out, because the picture
+// does move along: per-frame following (a rider on its mount), root motion, a
+// step taken back in the same update, and snaps onto a point the thing had
+// already walked up to.
+// Every level file loads at the same address. The instruction word tells them
+// apart: no other file holds a store to +0x1c at any of these addresses, and a
+// hook only runs when the word in memory is the one it was registered with.
+// The list must match mod_instruction_sites in game.toml.
+struct PlaceSite { uint32_t address, word; };
+constexpr PlaceSite kPlaceSites[] = {
+    // SAVANNAH
+    {0x801F6638u, 0xAE04001Cu}, {0x801F6674u, 0xAE04001Cu}, {0x801F6964u, 0xAE04001Cu},
+    {0x801F6A7Cu, 0xAE04001Cu}, {0x801F7D5Cu, 0xAE24001Cu}, {0x801F80ECu, 0xAE04001Cu},
+    {0x801F8350u, 0xAE04001Cu}, {0x801FC810u, 0xAE24001Cu}, {0x801FC998u, 0xAE24001Cu},
+    {0x801FCE74u, 0xAE24001Cu}, {0x801FCF94u, 0xAE24001Cu}, {0x801FD0E4u, 0xAE24001Cu},
+    {0x801FD240u, 0xAE24001Cu}, {0x801FD300u, 0xAE24001Cu}, {0x801FD3C0u, 0xAE24001Cu},
+    // BAMBOO
+    {0x801F8148u, 0xACA4001Cu},
+    // VINE
+    {0x801F7700u, 0xAE22001Cu}, {0x801F7DCCu, 0xAE02001Cu},
+    // STALAC
+    {0x801F6DD8u, 0xACC5001Cu}, {0x801F6E60u, 0xACC5001Cu},
+    // NILE: vulture, then turtle and croc
+    {0x801F85C0u, 0xAE02001Cu}, {0x801F9528u, 0xAE02001Cu}, {0x801F97F4u, 0xAE02001Cu},
+    {0x801F9820u, 0xAE05001Cu},
+    // CAPYBARA
+    {0x801F65F4u, 0xAE22001Cu},
+    // MTAILS
+    {0x801F6774u, 0xAE02001Cu},
+    // RAVEN: fish, then log and iceberg
+    {0x801F8518u, 0xAE04001Cu}, {0x801F8614u, 0xAE04001Cu}, {0x801F87ECu, 0xAE02001Cu},
+    {0x801F8B24u, 0xAE02001Cu}, {0x801F8B38u, 0xAE02001Cu}, {0x801F8C60u, 0xAE02001Cu},
+    {0x801F8C74u, 0xAE02001Cu}, {0x801F91B0u, 0xAE02001Cu}, {0x801F91C4u, 0xAE02001Cu},
+    {0x801F9AECu, 0xAE02001Cu}, {0x801F9D18u, 0xAE02001Cu}, {0x801F9D44u, 0xAE05001Cu},
+    // SPHX
+    {0x801F62C4u, 0xAE04001Cu}, {0x801F6404u, 0xAE04001Cu}, {0x801F8564u, 0xAE64001Cu},
+    // COVER
+    {0x801F6564u, 0xAE02001Cu}, {0x801F65C4u, 0xAE02001Cu}, {0x801F6628u, 0xAE02001Cu},
 };
 
 // The game builds its camera matrix as a rotation whose screen-x row is
@@ -154,16 +173,19 @@ constexpr uint32_t kModelRoot = 0x10u;
 constexpr uint32_t kNodeLocal = 0x1Cu;
 
 // Entity heading, 4096 = a full turn. The game turns things in two ways. A
-// smooth turn adds up to a fixed step each update (the last argument of
-// 0x8001fc74 and 0x8001fdac); the fastest smooth one is 0x190. A sudden one
-// writes the new heading whole: Eliza facing where the d-pad points
-// (0x801f7660 in MENU.BIN, the same code in the levels), which is at least one
-// eighth of a turn, 0x200. No fixed step in the game lies between the two.
-// Characters that face someone in steps of 0x200 count as sudden too.
+// smooth turn goes through one of two routines (kFnTurnFace, kFnTurnTo) that
+// add up to a fixed step each update; the hook on them records that step. Any
+// other change writes the new heading: a small one is steering, and one over
+// 0x190 is a sudden turn, like Eliza facing where the d-pad points (0x801f7660
+// in MENU.BIN, the same code in the levels), which is at least 0x200, one
+// eighth of a turn. Called with a step of half a turn the routines write the
+// heading whole as well.
 constexpr uint32_t kEntityHeading = 0x5Cu;
-constexpr int32_t kFastestSmoothTurn = 0x190;
+constexpr int32_t kFastestSteering = 0x190;
+constexpr uint32_t kWholeTurn = 0x800u;
 
-enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
+enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T0 = 8, R_T1 = 9, R_S1 = 17,
+       R_S3 = 19, R_FP = 30, R_RA = 31 };
 
 // ---------------------------------------------------------------------------
 // Scene capture (emulation thread)
@@ -181,10 +203,8 @@ struct Walk {
     uint32_t object;         // the model
     uint32_t entity;         // the game entity it was drawn for (0: not known)
     uint32_t ordinal;        // earlier walks this frame with the same object and entity
-    int32_t kind;            // index into kPlacedKinds (-1: none of them)
-    uint32_t state;          // of those kinds: entity state after this frame's update,
-    uint32_t part;           //   level part it ran in,
-    bool flagged;            //   and whether its flag was set
+    bool placed;             // the game put it at a new place since it was last drawn
+    int32_t step;            // how far the turn routines may have turned it since then
     int32_t heading;         // entity heading (0 without an entity)
     int32_t root[12];        // the root's world matrix: 4.12 rotation, then translation
     int32_t cam[12];         // the camera it is drawn with, same layout
@@ -201,6 +221,8 @@ struct Node {
     int64_t h, ofx, ofy;     // GTE H (unsigned 16) and OFX/OFY (16.16)
     uint32_t first_vert, vert_count;
     uint32_t prims, prim_count;
+    int32_t zsf3;            // GTE average-depth factor, and how far the game shifts
+    uint32_t ot_shift;       //   that depth to get an ordering-table slot (set at a link)
 };
 
 struct Tag {
@@ -209,6 +231,21 @@ struct Tag {
     uint8_t v[3];
     uint32_t sxy[3];         // GTE SXY0..2 at the link (diagnostics)
     bool matrix_same;        // GTE matrix at the link == the node's captured one
+    uint32_t slot;           // ordering-table entry it was linked into
+};
+
+// A 3D triangle as the game drew it, kept for the next pair: when frame n turns
+// it away from the viewer, the game leaves it out, but the in-between may still
+// need it.
+struct Face {
+    uint32_t node;           // index into Scene::nodes
+    uint16_t prim;
+    uint8_t v[3];
+    uint8_t count;           // words
+    bool precise;            // the renderer drew a corner sub-pixel
+    uint32_t slot;
+    uint32_t words[9];
+    uint32_t e1, tw, mask;   // drawing state it ran under
 };
 
 // Where the native renderer draws a tagged vertex, relative to our exact
@@ -228,13 +265,22 @@ struct Scene {
     std::vector<Vert> verts;
     std::vector<NativeCorner> native;          // per vertex (owners only)
     std::unordered_map<uint32_t, Tag> tags;   // packet address -> source
+    std::vector<Face> faces;                  // tagged triangles, in drawing order
+                                              // (empty when no pair was built for the frame)
     int16_t cam_rot[9];
     int32_t cam_trans[3];
     bool valid = false;
-    void clear() { walks.clear(); nodes.clear(); verts.clear(); native.clear(); tags.clear(); valid = false; }
+    void clear() { walks.clear(); nodes.clear(); verts.clear(); native.clear(); tags.clear(); faces.clear(); valid = false; }
 };
 
+// What the game's own code did to an entity between two of its draws. An update
+// can move another entity whose draw is already past, so a mark waits for that
+// entity's next draw, and it holds for every draw of it in that frame.
+struct Mark { bool placed = false; int32_t step = 0; };
+
 struct Capture {
+    std::unordered_map<uint32_t, Mark> marks;     // not drawn since
+    std::unordered_map<uint32_t, Mark> marks_drawn;   // drawn this frame
     Scene building;
     Scene prev;               // the previous frame's scene (frame n-1)
     uint32_t object = 0;
@@ -296,32 +342,29 @@ uint32_t drawn_entity(const CPUState *cpu, uint32_t model) {
     return e;
 }
 
-uint32_t rd8(uint32_t a) { return (rd32(a & ~3u) >> ((a & 3u) * 8)) & 0xFFu; }
-
-// The draw runs right after the entity's update, so this is what that saw.
-void read_placed(Walk &w) {
-    w.kind = -1;
-    if (!w.entity) return;
-    const uint32_t update = rd32(w.entity + kEntityUpdate);
-    const uint32_t release = rd32(w.entity + kEntityRelease);
-    for (size_t i = 0; i < std::size(kPlacedKinds); ++i) {
-        const PlacedKind &k = kPlacedKinds[i];
-        if (update != k.update || release != k.release) continue;
-        w.kind = (int32_t)i;
-        w.state = rd8(w.entity + kEntityState) | rd8(w.entity + kEntityState + 1) << 8;
-        w.flagged = k.flag && rd8(w.entity + k.flag) != 0;
-        const uint32_t level = rd32(kLevelStatePtr);
-        w.part = level >= 0x80000000u && level < 0x80200000u ? rd8(level + kLevelPart) : 0;
-        return;
-    }
+Mark *mark_entity(uint32_t e) {
+    if ((e & 3) || e < 0x80000000u || e >= 0x80200000u) return nullptr;
+    return &g_cap.marks[e];
 }
 
-// True when the game put this thing at a new place since the frame before.
-bool was_placed(const Walk &prev, const Walk &cur) {
-    if (cur.kind < 0 || prev.kind != cur.kind) return false;
-    if (cur.flagged || prev.part != cur.part) return true;
-    const PlacedKind &k = kPlacedKinds[cur.kind];
-    return !k.flag && cur.state == k.to && prev.state < 32 && (k.from >> prev.state & 1u);
+void on_place(CPUState *cpu, uint32_t address) {
+    for (const PlaceSite &p : kPlaceSites)
+        if (((p.address ^ address) & 0x1FFFFFFFu) == 0) {
+            if (Mark *m = mark_entity(cpu->gpr[p.word >> 21 & 31u])) m->placed = true;
+            return;
+        }
+}
+
+// A new thing: it may take the place in memory of one that just went away.
+void on_spawn(CPUState *cpu, uint32_t) {
+    if (Mark *m = mark_entity(cpu->gpr[R_A0])) *m = Mark{true, 0};
+}
+
+void on_turn(CPUState *cpu, uint32_t) {
+    const uint32_t step = cpu->gpr[R_A2];
+    if (!step || step >= kWholeTurn) return;
+    if (Mark *m = mark_entity(cpu->gpr[R_A0]))
+        m->step = std::min(m->step + (int32_t)step, (int32_t)kWholeTurn);
 }
 
 // A PsyQ MATRIX in guest memory: s16 m[3][3], pad, s32 t[3].
@@ -337,14 +380,22 @@ void read_matrix(uint32_t a, int32_t *m) {
 bool turned_at_once(const Walk &prev, const Walk &cur) {
     if (!cur.entity) return false;
     const int32_t d = (cur.heading - prev.heading) & 0xFFF;
-    return std::min(d, 0x1000 - d) > kFastestSmoothTurn;
+    return std::min(d, 0x1000 - d) > std::max(kFastestSteering, cur.step);
 }
 
 void begin_walk(uint32_t object, uint32_t entity) {
     Walk w{};
     w.object = object;
     w.entity = entity;
-    read_placed(w);
+    if (entity) {
+        const auto waiting = g_cap.marks.find(entity);
+        if (waiting != g_cap.marks.end()) {
+            g_cap.marks_drawn[entity] = waiting->second;
+            g_cap.marks.erase(waiting);
+        }
+        const auto m = g_cap.marks_drawn.find(entity);
+        if (m != g_cap.marks_drawn.end()) { w.placed = m->second.placed; w.step = m->second.step; }
+    }
     if (entity) w.heading = (int16_t)(rd32(entity + kEntityHeading) & 0xFFFFu);
     read_matrix(rd32(object + kModelRoot) + kNodeLocal, w.root);
     read_matrix(kCameraMatrix, w.cam);
@@ -441,7 +492,7 @@ void on_ot_link(CPUState *cpu, uint32_t) {
     HookTimer t;
     Scene &s = g_cap.building;
     if (g_cap.current_node < 0) { ++g_cap.prim_errors; return; }
-    const Node &n = s.nodes[(size_t)g_cap.current_node];
+    Node &n = s.nodes[(size_t)g_cap.current_node];
     const uint32_t prim_addr = cpu->gpr[R_S3];
     if (prim_addr < n.prims || (prim_addr - n.prims) % kPrimBytes ||
         (prim_addr - n.prims) / kPrimBytes >= n.prim_count) {
@@ -471,6 +522,9 @@ void on_ot_link(CPUState *cpu, uint32_t) {
         }
         if (c != want) tg.matrix_same = false;
     }
+    n.zsf3 = (int16_t)(gte_read_ctrl(cpu, 29) & 0xFFFFu);
+    n.ot_shift = cpu->gpr[R_FP] & 31u;
+    tg.slot = (((cpu->gpr[R_T0] & 0x00FFFFFFu) - (rd32(kOtBasePtr) & 0x00FFFFFFu)) & 0x00FFFFFFu) / 4;
     const uint32_t packet = (cpu->gpr[R_T1] & 0x00FFFFFFu) | 0x80000000u;
     s.tags[packet] = tg;
 }
@@ -652,7 +706,19 @@ struct WalkBlend {
     bool turned = false;     // faces its new heading at once
 };
 
-bool blend_walk(const Walk &prev, const Walk &cur, double alpha, WalkBlend &out) {
+// How far, in radians, a rotation turns to become another. Negative when either
+// is not rotation x scale.
+double angle_between(const double *a, const double *b) {
+    double ua[9], ub[9], sa[3], sb[3], tr = 0;
+    if (!split_scale(a, ua, sa) || !split_scale(b, ub, sb)) return -1;
+    for (int i = 0; i < 9; ++i) tr += ua[i] * ub[i];
+    return std::acos(std::clamp((tr - 1) / 2, -1.0, 1.0));
+}
+
+using NodePairs = std::vector<std::pair<const Node *, const Node *>>;   // prev, cur
+
+bool blend_walk(const Walk &prev, const Walk &cur, const NodePairs &nodes, double alpha,
+                WalkBlend &out) {
     auto place = [](const Walk &w) {
         Pose p = stretch_x(compose(matrix_pose(w.cam), matrix_pose(w.root)), 1 / kScreenStretch);
         if (w.facing)
@@ -662,11 +728,37 @@ bool blend_walk(const Walk &prev, const Walk &cur, double alpha, WalkBlend &out)
     Pose a = place(prev);
     const Pose b = place(cur);
     if (!invert(a, out.to_prev) || !invert(b, out.to_cur)) return false;
-    // A sudden turn has no halfway: the game never shows one, and frame n's
-    // packets only hold the faces that are visible at the new heading. The
-    // in-between has the new heading; position and limbs still blend. At
-    // alpha 0 (debug) the older frame's faces are not available either.
     out.turned = turned_at_once(prev, cur);
+    if (out.turned && !cur.facing) {
+        // A new heading can also take over a turn that an animation just
+        // finished (the climbers in NIGHT): the heading jumps by as much as the
+        // body turns back inside it, and nothing turns on screen. Whichever way
+        // the body moved less is what happened, inside its heading or in the
+        // world, as if the older frame had already had the new heading.
+        Walk carried = prev;
+        std::copy(cur.root, cur.root + 9, carried.root);
+        const Pose c = place(carried);
+        Pose to_carried;
+        if (invert(c, to_carried)) {
+            double inside = 0, world = 0;
+            for (const auto &[pn, cn] : nodes) {
+                const Pose p = stretch_x(node_pose(*pn), 1 / kScreenStretch);
+                const Pose q = compose(out.to_cur, stretch_x(node_pose(*cn), 1 / kScreenStretch));
+                const double i = angle_between(compose(out.to_prev, p).r, q.r);
+                const double w = angle_between(compose(to_carried, p).r, q.r);
+                if (i < 0 || w < 0) continue;
+                inside += i * cn->vert_count;
+                world += w * cn->vert_count;
+            }
+            if (world < inside) {
+                a = c;
+                out.to_prev = to_carried;
+                out.turned = false;
+            }
+        }
+    }
+    // A sudden turn has no halfway: the game never shows one. The in-between
+    // has the new heading; position and limbs still blend.
     if (out.turned) std::copy(b.r, b.r + 9, a.r);
     out.at = blend_pose(a, b, alpha);
     return true;
@@ -1285,6 +1377,30 @@ const NativeCorner *prev_corner(const Midpoint &mp, uint32_t owner) {
     return &mp.prev->native[i];
 }
 
+// The game draws a one-sided triangle only when this is negative (NCLIP at
+// 0x80017fbc). Mirroring both axes, as the packets do, does not change it.
+double facing(const double *x, const double *y) {
+    return x[0] * (y[1] - y[2]) + x[1] * (y[2] - y[0]) + x[2] * (y[0] - y[1]);
+}
+
+// True when frame s's own pose turns this triangle of node n away.
+bool faced_away(const Scene &s, const Node &n, const uint8_t *v) {
+    double x[3], y[3];
+    for (int i = 0; i < 3; ++i) {
+        const Vert &ov = s.verts[(size_t)s.verts[n.first_vert + v[i]].owner];
+        int32_t sx, sy;
+        gte_project(s.nodes[ov.node], ov, sx, sy);
+        x[i] = sx; y[i] = sy;
+    }
+    return facing(x, y) >= 0;
+}
+
+bool two_sided(const Node &n, uint16_t prim) {
+    return (rd32(n.prims + (uint32_t)prim * kPrimBytes) >> 24 & 1u) != 0;
+}
+
+uint64_t face_key(uint32_t node, uint16_t prim) { return (uint64_t)node << 16 | prim; }
+
 struct MidpointCounts { uint32_t anchored = 0, gte_grid = 0; };
 
 bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &py,
@@ -1353,6 +1469,54 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     py = mirror ? 240.0 - sy : sy;
     ++mc.gte_grid;
     return true;
+}
+
+// The faces of frame n-1 that frame n turned away, where the in-between still
+// sees them. Each comes with the ordering-table slot to draw it from: its own,
+// moved by the change in the depth the game sorts it by.
+struct Extra { const Face *face; uint32_t slot; double x[3], y[3]; };
+
+std::vector<Extra> hidden_faces(Midpoint &mp, bool mirror, MidpointCounts &mc) {
+    const Scene &cur = *mp.cur, &prev = *mp.prev;
+    std::vector<Extra> out;
+    std::vector<int32_t> now(prev.nodes.size(), -1);   // prev node -> cur node
+    for (size_t i = 0; i < cur.nodes.size(); ++i)
+        if ((*mp.match)[i] >= 0 && mp.pose_ok[i] && !mp.turned[i]) now[(size_t)(*mp.match)[i]] = (int32_t)i;
+    std::unordered_set<uint64_t> drawn;
+    for (const auto &t : cur.tags) drawn.insert(face_key(t.second.node, t.second.prim));
+    for (const Face &f : prev.faces) {
+        const int32_t ni = now[f.node];
+        if (ni < 0 || drawn.count(face_key((uint32_t)ni, f.prim))) continue;
+        const Node &cn = cur.nodes[(size_t)ni], &pn = prev.nodes[f.node];
+        // Left out for another reason (off the screen): not ours to add.
+        if (two_sided(cn, f.prim) || !faced_away(cur, cn, f.v)) continue;
+        Extra e{&f, f.slot, {}, {}};
+        bool ok = true;
+        double z_prev = 0, z_mid = 0;
+        for (int i = 0; i < 3 && ok; ++i) {
+            const uint32_t owner = (uint32_t)cur.verts[cn.first_vert + f.v[i]].owner;
+            ok = midpoint_xy(mp, owner, mirror, e.x[i], e.y[i], mc);
+            if (!ok) break;
+            const Vert &pv = prev.verts[(size_t)prev.verts[pn.first_vert + f.v[i]].owner];
+            const Node &on = prev.nodes[pv.node];
+            z_prev += on.trans[2] + (on.rot[6] * (double)pv.x + on.rot[7] * (double)pv.y +
+                                     on.rot[8] * (double)pv.z) / 4096.0;
+            const Vert &v = cur.verts[owner];
+            const Pose &p = mp.poses[v.node];
+            z_mid += p.t[2] + p.r[6] * v.x + p.r[7] * v.y + p.r[8] * v.z;
+        }
+        if (!ok || facing(e.x, e.y) >= 0) continue;
+        // Bit 4 marks a primitive with a fixed depth: it keeps its slot.
+        if (!(rd32(cn.prims + (uint32_t)f.prim * kPrimBytes) >> 24 & 0x10u)) {
+            auto depth = [&](double z) {
+                return (int64_t)std::floor(z * pn.zsf3 / 4096.0) >> pn.ot_shift;
+            };
+            e.slot = (uint32_t)std::clamp<int64_t>((int64_t)f.slot - (depth(z_mid) - depth(z_prev)),
+                                                   0, kOtEntries - 1);
+        }
+        out.push_back(e);
+    }
+    return out;
 }
 
 // A node's identity within the frame, given the index its walk pairs under.
@@ -1477,7 +1641,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     std::vector<uint8_t> placed(cur.walks.size(), 0);
     for (size_t i = 0; i < cur.walks.size(); ++i) {
         const int32_t w = walk_match[i];
-        placed[i] = w >= 0 && was_placed(prev.walks[w], cur.walks[i]);
+        placed[i] = w >= 0 && cur.walks[i].placed;
         st.placed += placed[i];
     }
     for (size_t i = 0; i < cur.nodes.size(); ++i)
@@ -1509,9 +1673,13 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     mp.turned.assign(cur.nodes.size(), 0);
     std::vector<WalkBlend> walks(cur.walks.size());
     std::vector<uint8_t> walk_ok(cur.walks.size(), 0);
+    std::vector<NodePairs> pairs(cur.walks.size());
+    for (size_t i = 0; i < cur.nodes.size(); ++i)
+        if (match[i] >= 0) pairs[cur.nodes[i].walk].emplace_back(&prev.nodes[(size_t)match[i]], &cur.nodes[i]);
     for (size_t i = 0; i < cur.walks.size(); ++i) {
         if (walk_match[i] < 0 || placed[i]) continue;
-        walk_ok[i] = blend_walk(prev.walks[(size_t)walk_match[i]], cur.walks[i], mp.alpha, walks[i]);
+        walk_ok[i] = blend_walk(prev.walks[(size_t)walk_match[i]], cur.walks[i], pairs[i],
+                                mp.alpha, walks[i]);
         st.turned += walk_ok[i] && walks[i].turned;
     }
     for (uint32_t i = 0; i < cur.nodes.size(); ++i) {
@@ -1549,12 +1717,19 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
     // proven per frame on every tagged vertex below.
     const uint32_t ot = rd32(kOtBasePtr);
     const uint32_t ot_end = ot + kOtEntries * 4;
+    // Which triangles frame n-1 drew, and where each slot's drawing starts.
+    std::unordered_set<uint64_t> prev_drawn;
+    for (const auto &t : prev.tags) prev_drawn.insert(face_key(t.second.node, t.second.prim));
+    std::vector<size_t> slot_start(kOtEntries, SIZE_MAX);
+    cur.faces.clear();
+    bool stored_mirror = false;
     uint32_t words[16];
     uint32_t addr = ot;
     for (uint32_t walked = 0; walked < kMaxPacketsWalked; ++walked) {
         const uint32_t tag = rd32(addr);
         const uint32_t len = tag >> 24;
         const bool ot_entry = addr >= ot && addr < ot_end;
+        if (ot_entry) slot_start[(addr - ot) / 4] = job.tris.size();
         if (len && !ot_entry) {
             const auto tagged = cur.tags.find(addr);
             uint32_t k = 0;
@@ -1581,6 +1756,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     for (int i = 0; i < p.n; ++i) { fx[i] = p.x[i]; fy[i] = p.y[i]; }
                     bool precise = false;   // the renderer draws a corner sub-pixel
                     bool have_prev = false; // the game's previous corners are known
+                    bool away = false;      // the in-between sees this face from behind
                     int32_t prev_x[3], prev_y[3];
                     if (tagged != cur.tags.end() && p.n == 3) {
                         // Regenerate this 3D packet's corners from the blended pose.
@@ -1612,6 +1788,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                             if (direct != mirror && g_form == FORM_UNKNOWN)
                                 g_form = direct ? FORM_DIRECT : FORM_MIRROR;
                             mirror = mirror && g_form != FORM_DIRECT;
+                            stored_mirror = mirror;
                             // Where the renderer will draw each corner of frame
                             // n (the same per-word lookup gpu.c does at draw
                             // time), as an offset from our exact projection.
@@ -1640,6 +1817,16 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                     ncr.x = p.x[i]; ncr.y = p.y[i];
                                 }
                             }
+                            if (cnt <= (int)std::size(Face{}.words)) {
+                                Face f{};
+                                f.node = tg.node; f.prim = tg.prim; f.slot = tg.slot;
+                                std::copy(tg.v, tg.v + 3, f.v);
+                                f.count = (uint8_t)cnt;
+                                f.precise = precise;
+                                std::copy(words, words + cnt, f.words);
+                                f.e1 = r.e1; f.tw = r.tw; f.mask = r.mask;
+                                cur.faces.push_back(f);
+                            }
                             double mx[3], my[3];
                             bool ok = true;
                             for (int i = 0; i < 3 && ok; ++i) ok = midpoint_xy(mp, owner[i], mirror, mx[i], my[i], mc);
@@ -1652,6 +1839,15 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                     else have_prev = false;
                                 }
                                 ++fc.interpolated;
+                                // New in frame n because it turned into view:
+                                // the game's own test decides whether the
+                                // in-between's pose has it in view yet.
+                                const int32_t pi = match[tg.node];
+                                away = pi >= 0 && !prev.faces.empty() && !mp.turned[tg.node] &&
+                                       facing(mx, my) >= 0 &&
+                                       !two_sided(n, tg.prim) &&
+                                       !prev_drawn.count(face_key((uint32_t)pi, tg.prim)) &&
+                                       faced_away(prev, prev.nodes[(size_t)pi], tg.v);
                             } else {
                                 ++fc.held;
                             }
@@ -1660,6 +1856,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                         ++fc.verify_fail;   // a tagged quad: its fourth corner has no source index
                         diagnose(cur, tagged->second, op, p.x, p.y, p.n, fc);
                     }
+                    if (away) { ++st.faces_out; continue; }
                     const int tris = p.n == 4 ? 2 : 1;
                     for (int t = 0; t < tris; ++t) {
                         const int a = t, b = t + 1, c = t + 2;   // PS1 quads: (0,1,2), (1,2,3)
@@ -1786,6 +1983,44 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         if (walked + 1 == kMaxPacketsWalked) ++fc.unsupported;
     }
     if (fc.verify_direct && fc.verify_mirror) ++fc.verify_fail;  // one game, one form
+
+    // Faces only frame n-1 drew, each put first in its slot.
+    std::vector<Extra> extra = hidden_faces(mp, stored_mirror, mc);
+    extra.erase(std::remove_if(extra.begin(), extra.end(),
+                               [&](const Extra &e) { return slot_start[e.slot] == SIZE_MAX; }),
+                extra.end());
+    if (!extra.empty()) {
+        std::stable_sort(extra.begin(), extra.end(), [&](const Extra &a, const Extra &b) {
+            return slot_start[a.slot] < slot_start[b.slot];
+        });
+        std::vector<PsxPresentationTriangle> merged;
+        merged.reserve(job.tris.size() + extra.size());
+        size_t done = 0;
+        Replay x = r;
+        x.tris = &merged;
+        for (const Extra &e : extra) {
+            const Face &f = *e.face;
+            PolyWords p;
+            if (!decode_poly(f.words, f.count, p)) continue;
+            const size_t at = slot_start[e.slot];
+            merged.insert(merged.end(), job.tris.begin() + (ptrdiff_t)done, job.tris.begin() + (ptrdiff_t)at);
+            done = at;
+            const uint32_t op = f.words[0] >> 24;
+            const bool tex = op & 4, raw = op & 1, semi = op & 2, gouraud = op & 0x10;
+            const uint32_t page = tex ? p.tpage : f.e1;
+            x.tw = f.tw; x.mask = f.mask;
+            TriUv uv;
+            if (tex) uv = native_tri_uv(p.x, p.y, p.u, p.v);
+            const bool dither = ((f.e1 >> 9) & 1) && (gouraud || (tex && !raw));
+            PsxPresentationMaterial pm = material(x, tex, raw, semi, page, p.clut, dither, uv.lim);
+            if (tex) pm.filter = native_filter(filter_mode, f.precise);
+            push_tri(x, push_material(x, pm), e.x, e.y, p.u, p.v, p.col, uv.du, uv.dv);
+            ++st.faces_in;
+        }
+        merged.insert(merged.end(), job.tris.begin() + (ptrdiff_t)done, job.tris.end());
+        for (size_t i = 0; i < merged.size(); ++i) merged[i].identity = i;
+        job.tris.swap(merged);
+    }
     // The other buffer: the drawing origin at the previous flip, when it
     // differs from this one. (The OT's E5 says 0,0 in every frame, so it
     // cannot tell the buffers apart.)
@@ -1940,6 +2175,7 @@ void on_flip(CPUState *, uint32_t) {
         g_env_prev_valid = true;
     }
     g_cap.objects = 0;
+    g_cap.marks_drawn.clear();
     g_cap.prims_seen.clear();
     g_cap.prim_errors = 0;
     g_cap.current_node = -1;
@@ -1965,6 +2201,8 @@ void on_session_reset() {
     g_pres = Presenter{};
     g_cap.prev.clear();
     g_cap.building.clear();
+    g_cap.marks.clear();
+    g_cap.marks_drawn.clear();
     g_cap.prims_seen.clear();
     g_env_prev_valid = false;
     g_active.store(0, std::memory_order_relaxed);
@@ -1975,6 +2213,8 @@ void on_savestate() {
     // A restored state has no previous scene to pair with.
     g_cap.prev.clear();
     g_cap.building.clear();
+    g_cap.marks.clear();
+    g_cap.marks_drawn.clear();
 }
 
 PSX_MOD_CONSTRUCTOR(smashing_smooth60_register) {
@@ -1987,6 +2227,11 @@ PSX_MOD_CONSTRUCTOR(smashing_smooth60_register) {
     psx_mod_register_function_entry_plugin(kPluginId, kFnNodeVertsMorph, on_node_verts_morph);
     psx_mod_register_function_entry_plugin(kPluginId, kFnNodePrims, on_node_prims);
     psx_mod_register_function_entry_plugin(kPluginId, kFnFlip, on_flip);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnSpawn, on_spawn);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnTurnFace, on_turn);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnTurnTo, on_turn);
+    for (const PlaceSite &p : kPlaceSites)
+        psx_mod_register_instruction_plugin(kPluginId, p.address, p.word, on_place);
     for (uint32_t site : kOtLinkSites)
         psx_mod_register_instruction_plugin(kPluginId, site, kOtLinkWord, on_ot_link);
 }

@@ -407,7 +407,9 @@ each one compares for itself. The panel counts all of these as `placed`.
 All fifteen level overlays were searched for position writes. The rest are
 moves along a path, snaps to a marker once the thing is already near it,
 things placed while hidden, things placed on another entity, or one-off
-scripted placements (some in Night and Savannah). The last kind isn't covered.
+scripted placements (some in Night and Savannah). The last kind wasn't covered
+here. It is since, and the table of kinds is gone: see
+[Placed outright](#placed-outright-every-one-by-the-instruction-22-december-2026).
 
 Desk test (five things sharing one model, a mesh and a whole entity blinking,
 crossings, a bird and a fish starting over, a new level part), run through the
@@ -546,7 +548,8 @@ step per update, passed to `0x8001fc74` / `0x8001fdac`; over the main executable
 and all fifteen overlays the largest smooth step is `0x190` (35 degrees). The
 smallest d-pad turn is `0x200` (45). No fixed step lies between those two. Some
 characters in Cover and Savannah turn toward someone in steps of `0x200`; those
-steps now show at 30 FPS. The panel counts sudden turns as `turned`.
+steps showed at 30 FPS until the next section. The panel counts sudden turns as
+`turned`.
 
 Desk test: a figure of six jointed boxes, posed and projected the way the game
 does it and run through the real hooks, 20 headings per row. Width in PS1
@@ -563,3 +566,82 @@ pixels, "off" is the worst corner against a figure posed at the wanted heading
 | 180 | 61.5 | 1.0 | 42.1 | 61.5 | 1.6 |
 
 Still figures: 0 of 12,018 corners off. "Newer frame" setting: 0 of 60,180.
+
+## Placed outright: every one, by the instruction (22 December 2026)
+
+The table of kinds covered four things. Read again, every store to an entity's
+position in the main executable and the fifteen level files falls into one of
+these groups:
+
+| kind of write | what the in-between does |
+|---|---|
+| along a path, root motion, riding or following something each frame | blends |
+| a step undone in the same update | blends (nothing moved) |
+| a snap onto a point the thing had walked up to | blends (a few units) |
+| put somewhere else outright | keeps frame n's place |
+
+The last group is 44 instructions in ten level files (`kPlaceSites` in
+`src/smashing_smooth60.cpp`, the same list in `game.toml`). An instruction hook
+on each marks the entity it moves, whatever kind it is. That replaces the table
+of kinds: logs, floes, turtles, crocodiles, the bird and the fish are in the
+list by the same stores that set their flag or state. A mark waits for the
+entity's next draw, because one thing's update can move another that has
+already been drawn. The set-up routine every new entity goes through
+(`0x8001e3dc`) marks too.
+
+All level files load at `0x801f6000`. None of the 44 addresses holds a store to
+`+0x1c` in more than one of them, and a hook runs only when the instruction in
+memory is the registered one. Recompiled with this `game.toml`, all 44 stores
+and the three routines get their hook.
+
+In Savannah those are: Eliza when she gets on the bongo (also when that scene is
+skipped), Eliza or the bongo set back along their trail (80 remembered points, back until
+at least `0x190` from whoever caught them), scene starts and ends, and Neil and
+Kip entering. In Night, contrary to the note above, the only outright
+placements are at set-up.
+
+## Turning, by the routine (22 December 2026)
+
+- **Stepped turns.** `0x8001fc74` and `0x8001fdac` turn an entity toward a point
+  by at most a given step. A hook on both records entity and step. A heading
+  change within that step is a turn on its way, whatever its size, so the wild
+  dogs in Savannah and the devils in Cover now turn at 60. A step of `0x800`
+  writes the heading whole and does not count.
+- **Whole writes** keep the size rule. Eliza's d-pad code adds the whole
+  difference every update; while she runs under a moving camera that is a stream
+  of small corrections. Going by routine alone would show those at 30.
+- **Faces.** The node renderer leaves out a one-sided face that points away, so
+  frame n's packets lack what a turn just hid. Those come from frame n-1's
+  packets when the game's own test (NCLIP, `0x80017fbc`) has them facing the
+  viewer in the in-between's pose. Each goes into the ordering-table slot it had,
+  moved by the change in its average depth. The other way round, a face that
+  turned into view in frame n is left out while the in-between still sees it from
+  behind. This applies to every blended thing: ordinary turns had the same gaps,
+  only narrower. The panel counts them as `faces +in -out`.
+- **An animation that turns.** The animals pacing in Night (`0x801f6840`:
+  nightwalkers, kinkajous, howlers) play a turning animation and, when it ends,
+  switch to another one and swing the heading by `0x800` in the same update
+  (`0x801f7304` to `0x801f7520`). If the heading takes over what the animation
+  did, nothing turns on screen, but the sudden-turn rule blended every joint half
+  a turn around the body. A sudden turn is now read both ways, inside the heading
+  and in the world, and the one in which the body moves less is used. That the
+  animations end turned around is inferred from the code; the animation data is
+  only on the disc. If they don't, the first reading wins and nothing changes.
+
+Desk test: a two-part figure, posed, culled, sorted and packed the way the game
+does it, run through the real hooks at 8 headings and cameras. The in-between
+is compared with what the game would draw at the wanted pose. Percent of the
+figure's pixels, worst case; "wrong face" includes seams between faces.
+
+| | missing before | now | wrong face before | now |
+|---|---|---|---|---|
+| standing still | 0.0 | 0.0 | 0.0 | 0.0 |
+| walking | 1.8 | 1.8 | 12.5 | 12.5 |
+| smooth turn 0x100 | 7.5 | 3.3 | 15.7 | 16.1 |
+| stepped turn 0x200 | 29.6 | 1.3 | 98.8 | 11.6 |
+| turn animation hands over | 75.1 | 2.2 | 69.2 | 8.0 |
+| quarter turn (whole) | 0.2 | 0.2 | 0.4 | 0.4 |
+| about-face (whole) | 0.1 | 0.1 | 0.4 | 0.4 |
+
+Things put somewhere outright are never drawn between the two places. None of
+this has been watched in the game yet.
