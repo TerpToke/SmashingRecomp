@@ -16,9 +16,14 @@ All notable changes to Smashing are recorded here. The format follows
 - Eight more finds under the family: a female bongo with a run of her own, a
   raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
   a vine sap icon, and a file called JON with Eliza inside.
-- Eleven recordings nothing in the game seems to play, ready to listen to on
-  the same tab. They have no names yet. They need a .cue with its .bin, or a
-  .chd, because an .iso leaves them out.
+- The small leftovers too, so the list is complete: a ball, a clump of grass,
+  three splashes, a piece of charcoal, and Eliza five more ways, two of them
+  in files called BEAR and SQUIRREL.
+- Eleven voice lines nothing in the game seems to play, ready to listen to on
+  the same tab, with what is said and who says it. Five are a retired lion with
+  advice for crossing the Nile, and in another Darwin gives away the secret of
+  monkey gloves. They need a .cue with its .bin, or a .chd, because an .iso
+  leaves them out.
 - Seven pictures the game never shows: a forest crossroads with an animal on
   every sign, two "We Win!" cards and a "We have to Start Over!".
 - A title tune and a drum loop nothing plays, put together from the notes and

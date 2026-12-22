@@ -78,7 +78,7 @@ index e19da69..32c9b14 100644
          static bool sound_ready = false;
          if (!sound_ready) {
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f97632a..9ce0ca2 100644
+index f97632a..621376c 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -206,7 +206,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
@@ -297,7 +297,7 @@ index f97632a..9ce0ca2 100644
      const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
      const ImVec2 gc(a.x + ground[0], a.y + ground[1]);
      dl->PushClipRect(a, b, true);
-@@ -2215,106 +2315,248 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+@@ -2215,106 +2315,249 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
          const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
          const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
          f.pixels.resize((size_t)tw * (size_t)tall * 4u);
@@ -477,7 +477,7 @@ index f97632a..9ce0ca2 100644
 +    dl->AddImage(t, ImVec2(B.x - c, B.y - c), B, ImVec2(1.0f - u, 1.0f - v), ImVec2(1.0f, 1.0f));
 +}
 +
-+// A stage's frame, with its name and a line or two along the top; returns
++// A stage's frame, with its name and up to three lines along the top; returns
 +// where what it shows can start.
 +float shell_find_stage(const LauncherTheme& th, ImVec2 sa, ImVec2 sb, float pad, const char* name, const char* about) {
 +    ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -499,7 +499,7 @@ index f97632a..9ce0ca2 100644
 +    }
 +    float ty = sa.y + pad - px(6.0f);
 +    ty += shell_text(dl, g_shell_display, ImVec2(sa.x + pad, ty), imcol(th.text), name, nullptr, 0.6f).y + px(2.0f);
-+    for (const std::string& t : shell_wrap_text(about, sb.x - sa.x - pad * 2.0f, 2)) {
++    for (const std::string& t : shell_wrap_text(about, sb.x - sa.x - pad * 2.0f, 3)) {
 +        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
 +        ty += ImGui::GetTextLineHeight();
 +    }
@@ -511,7 +511,7 @@ index f97632a..9ce0ca2 100644
 +    ShellFinds& f = g_shell_finds;
 +    const LauncherFinds* finds = launcher_theme_game_finds();
 +    ImDrawList* dl = ImGui::GetWindowDrawList();
-+    const float line = ImGui::GetTextLineHeight(), row_gap = px(12.0f);
++    const float line = ImGui::GetTextLineHeight();
      // A short window gets shorter rows before the page has to scroll.
      const float words = finds->about[0] ? line * 3.0f + px(8.0f) : 0.0f;
      const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
@@ -522,10 +522,11 @@ index f97632a..9ce0ca2 100644
 +    int cards = 0, tiles = 0;
 +    for (int i = 0; i < finds->count; ++i)
 +        if (f.model[i].actor) ++(finds->model[i].small ? tiles : cards);
-+    const int across = tiles > 8 ? 5 : 4, tile_rows = (tiles + across - 1) / across;
-+    const float tile_gap = px(8.0f), tile_w = (list_w - tile_gap * (across - 1)) / across;
-+    const float row_min = std::max(px(52.0f), line * 2.0f + px(14.0f));
-+    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(46.0f), std::min(tile_w, px(76.0f))) : 0.0f;
++    const bool many = tiles > 10;   // everything a bit tighter, to stay on one page
++    const int across = many ? 7 : tiles > 8 ? 5 : 4, tile_rows = (tiles + across - 1) / across;
++    const float row_gap = px(many ? 8.0f : 12.0f), tile_gap = px(many ? 6.0f : 8.0f), tile_w = (list_w - tile_gap * (across - 1)) / across;
++    const float row_min = std::max(px(many ? 44.0f : 52.0f), line * 2.0f + px(many ? 8.0f : 14.0f));
++    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(many ? 40.0f : 46.0f), std::min(tile_w, px(76.0f))) : 0.0f;
 +    const float tiles_h = tile_rows * (tile_h + tile_gap);
 +    const float row = std::clamp((room - words - tiles_h) / std::max(cards, 1) - row_gap, row_min, px(96.0f));
 +    const float h = std::max({px(340.0f), cards * (row + row_gap) + tiles_h + words, room});
@@ -562,13 +563,13 @@ index f97632a..9ce0ca2 100644
 -        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, b.x - px(12.0f) - tx).c_str());
 +        const ImVec2 ta(at.a.x + px(8.0f), at.a.y + px(6.0f));
 +        if (f.model[i].thumb.id) dl->AddImage(tid(f.model[i].thumb), ta, ImVec2(ta.x + side, ta.y + side));
-+        const float tx = ta.x + side + px(8.0f), ty = at.a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
++        const float tx = ta.x + side + px(8.0f), lead = row < px(52.0f) ? 0.0f : px(6.0f), ty = at.a.y + (row - line * 2.0f - lead) * 0.5f;
 +        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, at.b.x - px(12.0f) - tx).c_str());
          char meta[64];
 -        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(s.actor), ui_text("triangles"));
 -        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, b.x - px(12.0f) - tx).c_str());
 +        snprintf(meta, sizeof meta, "%d %s", psx_model_triangles(f.model[i].actor), ui_text("triangles"));
-+        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, at.b.x - px(12.0f) - tx).c_str());
++        dl->AddText(ImVec2(tx, ty + line + lead), imcol(th.text_muted), shell_fit_text(meta, at.b.x - px(12.0f) - tx).c_str());
          y += row + row_gap;
      }
 -    if (finds->about[0]) {
@@ -621,7 +622,7 @@ index f97632a..9ce0ca2 100644
          shell_draw_find(th, e, actor, ImVec2(sa.x + px(2.0f), ty + px(8.0f)), ImVec2(sb.x - px(2.0f), foot - px(16.0f)));
  
      ImGui::SetCursorScreenPos(ImVec2(sa.x + pad, foot));
-@@ -2331,6 +2573,252 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+@@ -2331,6 +2574,252 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
      const float hw = ImGui::CalcTextSize(hint).x;
      if (after + px(24.0f) + hw <= sb.x - pad)
          dl->AddText(ImVec2(sb.x - pad - hw, foot + (px(22.0f) - line) * 0.5f), imcol(th.text_muted, 0.8f), hint);
@@ -1176,7 +1177,7 @@ index ae442bc..588cd65 100644
      }
      fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index 91cebe0..3321bbd 100644
+index 91cebe0..3ddcb0f 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
 @@ -212,8 +212,8 @@ typedef struct {
@@ -1195,6 +1196,7 @@ index 91cebe0..3321bbd 100644
  //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
  //            ; name, file, offset, size, the poses to play (first-last, from 0;
 -//            ; one number holds still), then anything to say about it
+-#define LAUNCHER_FINDS 24
 +//            ; one number holds still), then anything to say about it.
 +//            ; "4-21 in place" keeps a run that covers ground on the spot
 +//   more   = Throne, ...                     ; the same, as a small tile under
@@ -1224,7 +1226,7 @@ index 91cebe0..3321bbd 100644
 +//
 +// The models, pictures, sounds and notes are four lists, with a switch
 +// between them once there is more than one.
- #define LAUNCHER_FINDS 24
++#define LAUNCHER_FINDS 32
  typedef struct {
      char name[32], file[64], about[200];
      unsigned offset, size;
