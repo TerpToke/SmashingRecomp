@@ -1,0 +1,397 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f48a96a..6d1f770 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -514,7 +514,7 @@ if(BUILD_TESTING)
+ 
+     add_executable(recomp-ui-launcher-mod-gate-test
+         tests/launcher_mod_gate_test.c src/common/crc32.c src/common/sha1.c
+-        src/common/launcher_mod_visibility.c
++        src/common/launcher_mod_visibility.c src/common/launcher_theme_overrides.c
+         src/common/sha256.c src/common/ips_patch.c src/consoles/psx/memcard_format.c)
+     target_include_directories(recomp-ui-launcher-mod-gate-test PRIVATE src src/common src/consoles/psx)
+     target_link_libraries(recomp-ui-launcher-mod-gate-test PRIVATE ${RUI_SDL_TARGET})
+diff --git a/docs/RUNTIME_UI.md b/docs/RUNTIME_UI.md
+index 9751fa1..edf3a4d 100644
+--- a/docs/RUNTIME_UI.md
++++ b/docs/RUNTIME_UI.md
+@@ -182,6 +182,9 @@ the same.
+   filtering and the internal resolution are not rows: psxrecomp's Image
+   Filtering and Internal Resolution mods own them, with the CRT Filter,
+   Enhanced Audio and Rewind mods (the Mods page; SETTINGS_STANDARD.md).
++- Order: provider rows, then the title's. A title can lay out the whole menu
++  with `RecompUiPsxTitleRows.layout` (row key, or a prefix ending in `*`, and
++  the section to file it in): the rows it names come first, in its order.
+ - Opens with F10 or Ctrl+L, or Select + L3; arrows / Enter / Esc or D-pad /
+   Cross / Circle navigate. Each opening starts at the first section.
+ - Selection: psxrecomp uses it when the title registers no provider, so
+diff --git a/docs/SETTINGS_STANDARD.md b/docs/SETTINGS_STANDARD.md
+index 36eb4ef..49cdd7a 100644
+--- a/docs/SETTINGS_STANDARD.md
++++ b/docs/SETTINGS_STANDARD.md
+@@ -40,6 +40,11 @@ psxrecomp tracker beads-eio.3.398.)
+    every row; `launcher_model_each_cycle_label` enumerates a cycle button's
+    values. No row hard-codes a wider constant of its own.
+ 
++   A PSX title can show one of its own mods as a switch at the top of
++   Settings > Display instead of on the Mods page (`[shell] display_mods` in
++   `theme_game.ini`). It is still a mod with the mod's saved state, and still
++   has one control.
++
+ Hosts follow the standard through the existing ABI: a row is offered only when
+ the host sets its capability (`GameInfo.has_*`, the profile's video caps and
+ `hide_audio_freq`). Moving a row to a mod means the host clears that
+diff --git a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/backends/imgui/launcher_psx_settings.inc
+index 8d40def..5c312d5 100644
+--- a/src/common/backends/imgui/launcher_psx_settings.inc
++++ b/src/common/backends/imgui/launcher_psx_settings.inc
+@@ -231,11 +231,12 @@ enum PsxSection { PSX_SEC_GENERAL, PSX_SEC_DISPLAY, PSX_SEC_PICTURE, PSX_SEC_PGX
+ static const char* const kPsxSectionNames[PSX_SEC_COUNT]={
+     "General","Display","Picture","PGXP","Audio","Input","Rewind","Hotkeys","Advanced"};
+ /* Rows the sidebar files somewhere other than the card the host's grouping
+- * gives them: the BIOS kernel switches are expert settings, the input timing
++ * gives them: the BIOS kernel switches and draw batching are expert settings, the input timing
+  * switch belongs with the rest of input, and the internal resolution sits on
+  * Display beside automatic resolution. -1 keeps a row where it was. */
+ static int psx_option_override(const char* id) {
+-    if (!strcmp(id,"video.bios_hle") || !strcmp(id,"runtime.bios_hle_keep_intro")) return PSX_SEC_ADVANCED;
++    if (!strcmp(id,"video.bios_hle") || !strcmp(id,"runtime.bios_hle_keep_intro") ||
++        !strcmp(id,"video.texture_window_batching")) return PSX_SEC_ADVANCED;
+     if (!strcmp(id,"video.low_latency_input")) return PSX_SEC_INPUT;
+     if (!strcmp(id,"video.internal_resolution")) return PSX_SEC_DISPLAY;
+     return -1;
+@@ -319,10 +320,42 @@ static void psx_package_group(LauncherModel* m,const char* package) {
+         ImGui::PopID(); ImGui::PopID();
+     }
+ }
++/* The title's own Display switches ([shell] display_mods): one row per feature,
++ * then its options while it is on. The Mods page leaves these packages out, so
++ * each has one control; the saved choice is the mod's own either way. */
++static void psx_title_display_mods(LauncherModel* m) {
++    const auto* p=m->mods;
++    if (!p || !p->feature_count || !p->feature_get || !p->feature_enable) return;
++    for (int i=0,n=p->feature_count(p->ctx);i<n;++i) {
++        RecompLauncherCModFeature f{};
++        if (!p->feature_get(p->ctx,i,&f) || !launcher_theme_game_display_mod(f.package_id) ||
++            !launcher_mod_feature_listed(p,&f)) continue;
++        ImGui::PushID(f.package_id); ImGui::PushID(f.id);
++        ImGui::BeginDisabled(!launcher_model_can_open_mods(m));
++        bool enabled=f.enabled!=0;
++        row_label_right(f.name,*g_th,ImGui::GetFrameHeight());
++        if (ImGui::Checkbox("##enabled",&enabled)) change_mod_feature(m,f,enabled);
++        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
++            ImGui::BeginTooltip(); ImGui::PushTextWrapPos(px(360));
++            ImGui::TextUnformatted(f.description);
++            if (f.status[0]) ImGui::TextUnformatted(f.status);
++            ImGui::PopTextWrapPos(); ImGui::EndTooltip();
++        }
++        if (f.enabled && p->feature_option_get && p->feature_set_option)
++            for (int j=0;j<f.option_count;++j) {
++                RecompLauncherCModOption o{};
++                if (p->feature_option_get(p->ctx,f.package_id,f.id,j,&o) && !o.device_option)
++                    draw_mod_feature_option(m,f,o);
++            }
++        ImGui::EndDisabled();
++        ImGui::PopID(); ImGui::PopID();
++    }
++}
+ /* The picture rows inside the Display card. A host that lists its own
+  * resolutions gets a native Internal resolution row there instead of the
+  * resolution package; a host with a PGXP page has the PGXP rows on that page. */
+ static void draw_psx_picture_controls(LauncherModel* m) {
++    psx_title_display_mods(m);
+     if (!launcher_model_internal_resolution_offered(m)) psx_package_group(m,"psx.enhancement.internal-resolution");
+     psx_runtime_group(m,"display","Picture");
+     if (!psx_has_pgxp_page(m)) psx_package_group(m,"psx.enhancement.pgxp");
+diff --git a/src/common/launcher_mod_feature_actions.h b/src/common/launcher_mod_feature_actions.h
+index 421c156..25a6158 100644
+--- a/src/common/launcher_mod_feature_actions.h
++++ b/src/common/launcher_mod_feature_actions.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "launcher_model.h"
+ #include "launcher_mod_visibility.h"
++#include "launcher_theme_overrides.h"
+ 
+ #include <string.h>
+ 
+@@ -14,6 +15,7 @@ static inline const char* launcher_settings_group(const char* package) {
+     if (!strcmp(package, "psx.enhancement.enhanced-audio") ||
+         !strcmp(package, "psx.feature.rewind")) return "General";
+     if (!strcmp(package, "psx.runtime.settings")) return "Runtime";
++    if (launcher_theme_game_display_mod(package)) return "Display";  /* the title's choice */
+     return NULL;
+ }
+ 
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index cd64d44..9b5ff0d 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -298,6 +298,7 @@ static int shell_entry(const char* line, const char* end, LauncherShell* out) {
+         {"window", out->window, sizeof out->window, 0},
+         {"window_min", out->window_min, sizeof out->window_min, 0},
+         {"window_fill", out->window_fill, sizeof out->window_fill, 0},
++        {"display_mods", out->display_mods, sizeof out->display_mods, 0},
+     };
+     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+         if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
+@@ -329,6 +330,20 @@ int launcher_shell_parse(const char* text, LauncherShell* out) {
+ 
+ const LauncherShell* launcher_theme_game_shell(void) { return &g_game_shell; }
+ 
++int launcher_theme_game_display_mod(const char* package) {
++    if (!package || !package[0]) return 0;
++    const size_t n = strlen(package);
++    for (const char* p = g_game_shell.display_mods; *p;) {
++        const char* comma = strchr(p, ',');
++        const char *b = p, *e = comma ? comma : p + strlen(p);
++        trim(&b, &e);
++        if ((size_t)(e - b) == n && strncmp(b, package, n) == 0) return 1;
++        if (!comma) break;
++        p = comma + 1;
++    }
++    return 0;
++}
++
+ int launcher_theme_game_wants_frameless(void) {
+     return g_game_shell.style[0] && strcmp(g_game_shell.frame, "borderless") == 0;
+ }
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 93828de..45bc035 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -103,6 +103,9 @@ const LauncherSound* launcher_theme_game_sound(void);
+ //   window_fill  = 72                        ; first open on a roomy display: grow,
+ //                                            ; keeping the shape, to this percent of
+ //                                            ; the work area (default: don't grow)
++//   display_mods = pkg.id, other.id          ; PSX: mod packages whose switches sit
++//                                            ; at the top of Settings > Display
++//                                            ; instead of on the Mods page
+ typedef struct {
+     char style[16];
+     char scene[96], logo[96], icon[96], display_font[96], kicker_font[96];
+@@ -110,10 +113,13 @@ typedef struct {
+     char best_resolution[64];
+     char frame[16];
+     char window[24], window_min[24], window_fill[8];
++    char display_mods[192];
+ } LauncherShell;
+ 
+ int launcher_shell_parse(const char* text, LauncherShell* out);
+ const LauncherShell* launcher_theme_game_shell(void);
++/* Whether the title's [shell] display_mods lists this mod package. */
++int launcher_theme_game_display_mod(const char* package);
+ /* [shell] style set and frame = borderless: the launcher draws its own title
+  * strip, so its window is created without the system frame. */
+ int launcher_theme_game_wants_frameless(void);
+diff --git a/src/common/recomp_runtime_settings.c b/src/common/recomp_runtime_settings.c
+index 5358de4..1593780 100644
+--- a/src/common/recomp_runtime_settings.c
++++ b/src/common/recomp_runtime_settings.c
+@@ -39,6 +39,44 @@ static void add_item(RecompRuntimeUiItem *items, size_t *count,
+     item->choice_values = choice_values;
+ }
+ 
++static int place_matches(const RecompRuntimeUiPlace *place, const char *key) {
++    const size_t n = place->key ? strlen(place->key) : 0;
++    if (!n || !key) return 0;
++    if (place->key[n - 1] == '*') return strncmp(place->key, key, n - 1) == 0;
++    return strcmp(place->key, key) == 0;
++}
++
++/* Reorders items (and their confirm prompts, when there are any) by the host's
++ * layout. Returns 0 when out of memory, with both arrays untouched. */
++static int apply_layout(RecompRuntimeUiItem *items, const char **prompts, size_t count,
++                        const RecompRuntimeUiPlace *layout, size_t layout_count) {
++    if (!layout || !layout_count || !count) return 1;
++    RecompRuntimeUiItem *moved = (RecompRuntimeUiItem *)calloc(count, sizeof(*moved));
++    const char **moved_prompts = (const char **)calloc(count, sizeof(*moved_prompts));
++    unsigned char *taken = (unsigned char *)calloc(count, 1);
++    if (!moved || !moved_prompts || !taken) {
++        free(moved); free(moved_prompts); free(taken);
++        return 0;
++    }
++    size_t out = 0;
++    /* The extra pass takes every row the layout did not name. */
++    for (size_t p = 0; p <= layout_count; ++p) {
++        const RecompRuntimeUiPlace *place = p < layout_count ? &layout[p] : NULL;
++        for (size_t i = 0; i < count; ++i) {
++            if (taken[i] || (place && !place_matches(place, items[i].key))) continue;
++            taken[i] = 1;
++            moved[out] = items[i];
++            if (place && place->section) moved[out].section = place->section;
++            if (prompts) moved_prompts[out] = prompts[i];
++            ++out;
++        }
++    }
++    memcpy(items, moved, count * sizeof(*items));
++    if (prompts) memcpy(prompts, moved_prompts, count * sizeof(*prompts));
++    free(moved); free(moved_prompts); free(taken);
++    return 1;
++}
++
+ RecompRuntimeUi *recomp_runtime_ui_create_standard(
+     const RecompRuntimeUiStandardConfig *standard) {
+     if (!standard) return NULL;
+@@ -203,6 +241,11 @@ RecompRuntimeUi *recomp_runtime_ui_create_standard(
+         count += standard->extra_item_count;
+     }
+ 
++    if (!apply_layout(items, confirm_prompts, count, standard->layout, standard->layout_count)) {
++        free(items); free(confirm_prompts); free(view_choices); free(view_values);
++        return NULL;
++    }
++
+     RecompRuntimeUiConfig menu = standard->menu;
+     menu.items = items;
+     menu.item_count = count;
+diff --git a/src/consoles/psx/psx_menu_provider.cpp b/src/consoles/psx/psx_menu_provider.cpp
+index c6eef11..9ccf81b 100644
+--- a/src/consoles/psx/psx_menu_provider.cpp
++++ b/src/consoles/psx/psx_menu_provider.cpp
+@@ -430,6 +430,10 @@ int p_attach(void *, void *, void *, const PsxMenuHost *host) {
+     }
+     cfg.extra_items = g_items;
+     cfg.extra_item_count = n;
++    if (g_has_title) {
++        cfg.layout = g_title.layout;
++        cfg.layout_count = g_title.layout_count;
++    }
+     g_ui = recomp_runtime_ui_create_standard(&cfg);
+     if (!g_ui) { g_host = nullptr; return 0; }
+     return 1;
+diff --git a/src/recomp_runtime_ui.h b/src/recomp_runtime_ui.h
+index 272b19b..d96c7e8 100644
+--- a/src/recomp_runtime_ui.h
++++ b/src/recomp_runtime_ui.h
+@@ -218,6 +218,14 @@ enum {
+     RECOMP_RUNTIME_UI_STANDARD_STATE_SLOT        = UINT64_C(1) << 21,
+ };
+ 
++/* Where a row goes in the finished menu (RecompRuntimeUiStandardConfig.layout).
++ * `key` names one row, or every row starting with it when it ends in '*'.
++ * `section` files the row there; NULL leaves it in its own section. */
++typedef struct RecompRuntimeUiPlace {
++    const char *key;
++    const char *section;
++} RecompRuntimeUiPlace;
++
+ typedef struct RecompRuntimeUiStandardConfig {
+     RecompRuntimeUiConfig menu;
+     RecompRuntimeUiStandardFeatures features;
+@@ -230,6 +238,12 @@ typedef struct RecompRuntimeUiStandardConfig {
+     const RecompRuntimeUiItem *extra_items;
+     size_t extra_item_count;
+     int state_slot_count;            /* default: 10 */
++    /* Optional: the host's own order over the standard and extra rows. The rows
++     * it names come first, in its order; the rest follow as they were. Sections
++     * show in the order of their first row. Strings must outlive the menu;
++     * names of rows the menu does not have are ignored. */
++    const RecompRuntimeUiPlace *layout;
++    size_t layout_count;
+ } RecompRuntimeUiStandardConfig;
+ 
+ /*
+diff --git a/src/recomp_ui_psx_menu.h b/src/recomp_ui_psx_menu.h
+index fb08cc1..232e7b1 100644
+--- a/src/recomp_ui_psx_menu.h
++++ b/src/recomp_ui_psx_menu.h
+@@ -36,6 +36,7 @@ extern "C" {
+ 
+ struct PsxMenuProvider;
+ struct RecompRuntimeUiItem;
++struct RecompRuntimeUiPlace;
+ const struct PsxMenuProvider *recomp_ui_psx_menu_provider(void);
+ 
+ /* For hosts and tests without SDL events: one RecompRuntimeUiInput press
+@@ -81,7 +82,13 @@ typedef struct RecompUiPsxTitleRows {
+     void (*hud_setup)(void *context, void *imgui_font_atlas);
+     int (*hud_active)(void *context);
+     void (*hud_draw)(void *context, int width, int height);
++    /* Optional: the title's own order for the whole menu, provider rows
++     * included (RecompRuntimeUiStandardConfig.layout, recomp_runtime_ui.h).
++     * NULL keeps the default order. */
++    const struct RecompRuntimeUiPlace *layout;
++    size_t layout_count;
+ } RecompUiPsxTitleRows;
++#define RECOMP_UI_PSX_MENU_HAS_LAYOUT 1
+ #define RECOMP_UI_PSX_MENU_HAS_TITLE_HUD 1
+ void recomp_ui_psx_menu_set_title_rows(const RecompUiPsxTitleRows *rows);
+ 
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index a6ee21b..a4a3172 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -131,8 +131,26 @@ static int test_shell_window(void) {
+                   strcmp(s.window_fill, "75") == 0, "[shell] window, window_min, window_fill");
+ }
+ 
++static int test_shell_display_mods(void) {
++    const char* path = "launcher_theme_display_mods_test.ini";
++    int ok = expect(!launcher_theme_game_display_mod("a.title.fps"), "[shell] display_mods unset");
++    FILE* f = fopen(path, "wb");
++    if (!expect(f != NULL, "display_mods test file")) return 0;
++    fputs("[shell]\nstyle = expedition\ndisplay_mods = a.title.fps , b.title.crop ; two\n", f);
++    fclose(f);
++    launcher_theme_load_game_overrides(path);
++    remove(path);
++    ok &= expect(launcher_theme_game_display_mod("a.title.fps"), "[shell] display_mods first");
++    ok &= expect(launcher_theme_game_display_mod("b.title.crop"), "[shell] display_mods second");
++    ok &= expect(!launcher_theme_game_display_mod("a.title"), "[shell] display_mods whole names only");
++    ok &= expect(!launcher_theme_game_display_mod(""), "[shell] display_mods empty name");
++    launcher_theme_load_game_overrides(NULL);
++    return ok;
++}
++
+ int main(void) {
+     int ok = 1;
++    ok &= test_shell_display_mods();
+     ok &= test_update_section();
+     ok &= test_shell_frame();
+     ok &= test_shell_window();
+diff --git a/tests/psx_menu_title_rows_test.cpp b/tests/psx_menu_title_rows_test.cpp
+index e51197b..86cafc9 100644
+--- a/tests/psx_menu_title_rows_test.cpp
++++ b/tests/psx_menu_title_rows_test.cpp
+@@ -236,6 +236,41 @@ int main() {
+     in(T);
+     CHECK(p->is_open(p->ctx));
+ 
++    // A layout orders the whole menu: named rows first, in its order, filed
++    // where it says; a "*" takes every match; unknown names are ignored; the
++    // rest keep their order. A moved standard action still asks twice.
++    in(T);
++    p->detach(p->ctx);
++    {
++        static const RecompRuntimeUiPlace kLayout[] = {
++            {RECOMP_RUNTIME_UI_KEY_RESUME, "Game"},
++            {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
++            {"no.such.row", "Nowhere"},
++            {"title.*", nullptr},
++            {"graphics.vsync", "Display"},
++        };
++        RecompUiPsxTitleRows laid = rows;
++        laid.layout = kLayout;
++        laid.layout_count = sizeof kLayout / sizeof kLayout[0];
++        recomp_ui_psx_menu_set_title_rows(&laid);
++        CHECK(p->attach(p->ctx, nullptr, nullptr, &host) == 1);
++        in(T);
++        RecompRuntimeUi *u = rui_psx::model();
++        CHECK(u->section_count > 3 && !std::strcmp(u->sections[0], "Game") &&
++              !std::strcmp(u->sections[1], "Smashing") && !std::strcmp(u->sections[2], "Display"));
++        for (size_t i = 0; i < u->section_count; ++i) CHECK(std::strcmp(u->sections[i], "Nowhere"));
++        CHECK(!std::strcmp(u->config.items[0].key, RECOMP_RUNTIME_UI_KEY_RESUME));
++        CHECK(go("Display", "graphics.vsync"));
++        CHECK(!go("Graphics", "graphics.vsync"));
++        CHECK(go("System", RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU));   // not named: stays put
++        CHECK(go("Smashing", "title.perf"));
++        CHECK(go("Game", RECOMP_RUNTIME_UI_KEY_QUIT));
++        g_exit = -1;
++        in(A); CHECK(g_exit == -1);
++        in(A); CHECK(g_exit == PSX_MENU_EXIT_QUIT);
++        if (!p->is_open(p->ctx)) in(T);
++    }
++
+     // Clearing the rows: the next attach has no Smashing section.
+     in(T);
+     p->detach(p->ctx);
