@@ -28,12 +28,41 @@ All 46 have been named and checked by loading each one.
 - The level state lives behind a pointer at `0x8008DA88` (`-32232(gp)`),
   which points to `0x800CB29C`. In that block: `+0x01` is the current level,
   `+0x18` bits 0 and 1 mean "change pending / running", `+0x1C` is the entry
-  point within the level and `+0x1D` is the next level.
+  point within the level and `+0x1D` is the next level. The entry is copied
+  to `+0x03`, the current camera (level part).
 - Every exit and door calls one routine, `go_to_level(id, entry = 1)` at
   `0x8001B7C0`. It writes the next level and raises the pending flag.
 - A check called once a frame from the main loop (`0x80010EA4`) at
   `0x8001D2D0` sees the flag and loads the level through `0x8001CCB4`.
   `0x8001CB3C` starts a level; the boot code calls it with 35 (TITL).
+
+## Which entry each level starts on
+
+The entry picks the opening camera, not where the player stands; the player's
+place is fixed in the level data. Doors are zones in the level files (record
+type `0x0E`, class 5): the level name is at `+0x34` and the entry at `+0x4C`.
+All 46 level files and every `go_to_level` call were checked (December 2026).
+Every first arrival uses entry 1, except one:
+
+- **24 (JING)**, the Sphinx's throne room, is entered with **2**, by the doors
+  in both JINE and JINF. Donnie starts beside the door at the side of the room,
+  and only camera 2 shows him there. Camera 1 looks at the throne wall. Opening
+  on camera 1 looks like an empty room with a staff in it.
+
+No door leads to **23 (JINF)**: JINE's door goes straight to JING. JINF has its
+own switches and its own door to JING, so it looks like a room that was cut
+from the route.
+
+## The Sphinx's throne room
+
+The player is Donnie. He picks up the staff and plants it on two of the nine
+floor spots, numbered 1 to 9 in rows from the throne side. Spot 3 (the row
+nearest the throne, right) turns on the first light; then spot 5 (the centre)
+turns on the second and opens the throne door (`0x801F8480` in SPHX.BIN). From
+there Donnie walks to the throne by himself and the chapter ends. Spot 5 does
+nothing until spot 3 has been used.
+
+## The camera lens
 
 Loading a level does not set the camera lens. `set_lens(h)` at `0x8001AFC0`
 stores the lens at `0x800C94E0` and tail-calls `SetGeomScreen`. Only the

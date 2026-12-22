@@ -67,6 +67,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -104,21 +105,44 @@ constexpr double kCutCameraDegrees = 30.0;
 constexpr double kCutCameraMove = 2048.0;
 constexpr double kCutMinMatchedNodes = 0.5;
 
-// Jump guard, per drawn thing: when any of its corners moves further on screen
-// than kJumpPixels and more than kJumpRatio times what it moved in recent
-// steps, it did not travel there. It was put there (a log that leaves one
-// side of the river re-enters at the other) or its animation restarted, and a
-// halfway position would be one the game never passes through. It then keeps
-// frame n's position for that one in-between. Chosen values, not measured.
-constexpr int32_t kJumpPixels = 6;
-constexpr int32_t kJumpRatio = 4;
-
 // 0x8001e2e4 draws one game entity (s1): it poses the entity's model, which
 // every entity of that kind shares, and walks it with the call that returns
 // here. The model pointer comes from a table indexed by entity +0x2c.
 constexpr uint32_t kEntityDrawReturn = 0x8001E39Cu;
 constexpr uint32_t kModelTable = 0x800C8AF8u;
 constexpr uint32_t kEntityModelIndex = 0x2Cu;
+
+// Some things are put straight at a new place while they stay visible. Such a
+// thing did not travel there, so it has no halfway position. The game says when
+// it happens, and each kind below has its own sign, read from its update code:
+//   flag   set in the update that does it, cleared by the next one (logs, floes,
+//          turtles and crocodiles leaving one side of the river for the other)
+//   states the update that does it always goes from one of `from` to `to`, and
+//          no other update does (the bird starting its next flight, a fish
+//          starting over at the river's edge)
+// They all start over as well when Eliza enters another part of the level
+// (level state +3), which each kind checks for in its own update.
+// A kind is recognised by its update (+0x30) and release (+0x3c) routines,
+// which no other kind shares.
+constexpr uint32_t kEntityUpdate = 0x30u;
+constexpr uint32_t kEntityRelease = 0x3Cu;
+constexpr uint32_t kEntityState = 0x5Eu;
+constexpr uint32_t kEntityCrossed = 0xAFu;
+constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
+constexpr uint32_t kLevelPart = 3u;
+struct PlacedKind {
+    uint32_t update, release;
+    uint32_t flag;           // entity offset of the flag, 0: goes by state
+    uint32_t from;           // bit n: state n
+    uint32_t to;
+};
+constexpr PlacedKind kPlacedKinds[] = {
+    {0x801F9540u, 0x801F9E18u, kEntityCrossed, 0, 0},              // RAVEN: log, iceberg
+    {0x801F8B40u, 0x801F99A0u, kEntityCrossed, 0, 0},              // NILE: turtle, croc
+    {0x801F8420u, 0x801F8854u, 0, 1u << 0 | 1u << 2, 3},           // NILE: vulture
+    {0x801F8630u, 0x801F93FCu, 0,                                  // RAVEN: fish, fishrescue
+     1u << 1 | 1u << 6 | 1u << 7 | 1u << 8, 2},
+};
 
 enum { R_A0 = 4, R_A1 = 5, R_A2 = 6, R_A3 = 7, R_T1 = 9, R_S1 = 17, R_S3 = 19, R_RA = 31 };
 
@@ -131,8 +155,6 @@ struct Vert {
     uint8_t weld;        // byte 7: weld slot
     int32_t owner;       // index of the vertex whose screen position this one uses
     uint32_t node;       // index into Scene::nodes
-    int16_t sx, sy;      // projected with the node's own matrix
-    bool on;             // in front of the near limit (sx, sy usable)
 };
 
 // One walk of a model's node tree: one drawn thing.
@@ -140,9 +162,10 @@ struct Walk {
     uint32_t object;         // the model
     uint32_t entity;         // the game entity it was drawn for (0: not known)
     uint32_t ordinal;        // earlier walks this frame with the same object and entity
-    // Furthest any corner moved on screen in recent steps, halving each frame:
-    // animations that hold a pose for a frame or two alternate 0 and a step.
-    int32_t recent = 0;
+    int32_t kind;            // index into kPlacedKinds (-1: none of them)
+    uint32_t state;          // of those kinds: entity state after this frame's update,
+    uint32_t part;           //   level part it ran in,
+    bool flagged;            //   and whether its flag was set
 };
 
 struct Node {
@@ -173,6 +196,7 @@ enum { NAT_UNKNOWN = 0, NAT_INTEGER, NAT_PRECISE };
 struct NativeCorner {
     uint8_t kind = NAT_UNKNOWN;
     float dx = 0, dy = 0;    // native position - exact projection (native pixels)
+    int32_t x = 0, y = 0;    // the packet's own whole pixel
 };
 
 struct Scene {
@@ -249,10 +273,39 @@ uint32_t drawn_entity(const CPUState *cpu, uint32_t model) {
     return e;
 }
 
+uint32_t rd8(uint32_t a) { return (rd32(a & ~3u) >> ((a & 3u) * 8)) & 0xFFu; }
+
+// The draw runs right after the entity's update, so this is what that saw.
+void read_placed(Walk &w) {
+    w.kind = -1;
+    if (!w.entity) return;
+    const uint32_t update = rd32(w.entity + kEntityUpdate);
+    const uint32_t release = rd32(w.entity + kEntityRelease);
+    for (size_t i = 0; i < std::size(kPlacedKinds); ++i) {
+        const PlacedKind &k = kPlacedKinds[i];
+        if (update != k.update || release != k.release) continue;
+        w.kind = (int32_t)i;
+        w.state = rd8(w.entity + kEntityState) | rd8(w.entity + kEntityState + 1) << 8;
+        w.flagged = k.flag && rd8(w.entity + k.flag) != 0;
+        const uint32_t level = rd32(kLevelStatePtr);
+        w.part = level >= 0x80000000u && level < 0x80200000u ? rd8(level + kLevelPart) : 0;
+        return;
+    }
+}
+
+// True when the game put this thing at a new place since the frame before.
+bool was_placed(const Walk &prev, const Walk &cur) {
+    if (cur.kind < 0 || prev.kind != cur.kind) return false;
+    if (cur.flagged || prev.part != cur.part) return true;
+    const PlacedKind &k = kPlacedKinds[cur.kind];
+    return !k.flag && cur.state == k.to && prev.state < 32 && (k.from >> prev.state & 1u);
+}
+
 void begin_walk(uint32_t object, uint32_t entity) {
     Walk w{};
     w.object = object;
     w.entity = entity;
+    read_placed(w);
     for (const Walk &o : g_cap.building.walks)
         if (o.object == object && o.entity == entity) ++w.ordinal;
     g_cap.building.walks.push_back(w);
@@ -269,9 +322,6 @@ void on_object_root(CPUState *cpu, uint32_t) {
     begin_walk(g_cap.object, drawn_entity(cpu, g_cap.object));
     reset_welds();
 }
-
-bool gte_rtps(const int32_t *rot, const int32_t *trans, const Node &n, int32_t vx, int32_t vy,
-              int32_t vz, int32_t &sx, int32_t &sy);
 
 void capture_node(CPUState *cpu, bool morph) {
     Scene &s = g_cap.building;
@@ -323,10 +373,6 @@ void capture_node(CPUState *cpu, bool morph) {
             int32_t &slot = g_cap.weld[v.weld];
             if (slot < 0) slot = self; else v.owner = slot;
         }
-        int32_t sx = 0, sy = 0;
-        v.on = gte_rtps(n.rot, n.trans, n, v.x, v.y, v.z, sx, sy);
-        v.sx = (int16_t)sx;
-        v.sy = (int16_t)sy;
         s.verts.push_back(v);
     }
     s.nodes.push_back(n);
@@ -811,7 +857,7 @@ PsxPresentationMaterial material(const Replay &r, bool textured, bool raw, bool 
 }
 
 void push_tri(Replay &r, uint32_t mat, const double *x, const double *y,
-              const int *u, const int *v, const uint32_t *col) {
+              const int *u, const int *v, const uint32_t *col, double du = 0, double dv = 0) {
     PsxPresentationTriangle t{};
     t.identity = r.tris->size();
     t.resource = mat;
@@ -819,7 +865,7 @@ void push_tri(Replay &r, uint32_t mat, const double *x, const double *y,
     for (int i = 0; i < 3; ++i) {
         PsxPresentationDrawVertex &d = t.vertices[i];
         d.x = x[i]; d.y = y[i]; d.reciprocal_z = 1.0;
-        d.uv[0] = (float)u[i]; d.uv[1] = (float)v[i];
+        d.uv[0] = (float)(u[i] + du); d.uv[1] = (float)(v[i] + dv);
         d.color[0] = (float)(col[i] & 0xFF) / 255.0f;
         d.color[1] = (float)((col[i] >> 8) & 0xFF) / 255.0f;
         d.color[2] = (float)((col[i] >> 16) & 0xFF) / 255.0f;
@@ -906,6 +952,43 @@ bool copy_rect(Replay &r, const uint32_t *w, FrameCounters &fc) {
     return true;
 }
 
+// A single line (GP0 0x40-0x47 flat, 0x50-0x57 shaded) as the native renderer
+// draws it above 1x: a quad one native pixel thick, one pixel per step along
+// the longer axis, with both end pixels covered (line_to_quad in
+// gpu_gl_renderer.c). It stays at frame n's position, like a sprite.
+void replay_line(Replay &r, const uint32_t *w) {
+    const uint32_t op = w[0] >> 24;
+    const bool shaded = op & 0x10, semi = op & 2;
+    const uint32_t v0 = w[1], v1 = w[shaded ? 3 : 2];
+    const int32_t ix0 = sext11(v0 & 0xFFFFu), iy0 = sext11(v0 >> 16);
+    const int32_t ix1 = sext11(v1 & 0xFFFFu), iy1 = sext11(v1 >> 16);
+    // The GPU itself skips a line longer than this.
+    if (std::abs(ix1 - ix0) >= 1024 || std::abs(iy1 - iy0) >= 512) return;
+    const double x0 = ix0 + 0.5, y0 = iy0 + 0.5, x1 = ix1 + 0.5, y1 = iy1 + 0.5;
+    const double dx = x1 - x0, dy = y1 - y0;
+    double ex, ey, nx = 0, ny = 0;   // half a pixel along, and across
+    if (std::fabs(dx) >= std::fabs(dy)) {
+        ex = dx < 0 ? -0.5 : 0.5;
+        ey = dx != 0 ? ex * dy / dx : 0.0;
+        ny = 0.5;
+    } else {
+        ey = dy < 0 ? -0.5 : 0.5;
+        ex = ey * dx / dy;
+        nx = 0.5;
+    }
+    const double ax = x0 - ex, ay = y0 - ey, bx = x1 + ex, by = y1 + ey;
+    const uint32_t c0 = w[0] & 0xF8F8F8u, c1 = shaded ? w[2] & 0xF8F8F8u : c0;
+    const int none[4] = {0, 0, 0, 0}, zuv[3] = {0, 0, 0};
+    const bool dither = shaded && ((r.e1 >> 9) & 1);
+    const uint32_t mat = push_material(r, material(r, false, false, semi, r.e1, 0, dither, none));
+    { const double tx[3] = {ax - nx, bx - nx, ax + nx}, ty[3] = {ay - ny, by - ny, ay + ny};
+      const uint32_t col[3] = {c0, c1, c0};
+      push_tri(r, mat, tx, ty, zuv, zuv, col); }
+    { const double tx[3] = {bx - nx, ax + nx, bx + nx}, ty[3] = {by - ny, ay + ny, by + ny};
+      const uint32_t col[3] = {c1, c0, c1};
+      push_tri(r, mat, tx, ty, zuv, zuv, col); }
+}
+
 struct PolyWords {
     int n;
     uint32_t xy_word[4];   // index of each corner's position word in the command
@@ -942,17 +1025,42 @@ bool decode_poly(const uint32_t *w, uint32_t count, PolyWords &p) {
     return true;
 }
 
-// Sampling bounds and center-sample compensation for one triangle, from the
-// game's own (frame n) screen positions.
-void tri_uv(const int32_t *xs, const int32_t *ys, int *us, int *vs, int lim[4]) {
+// How the native renderer samples one triangle's texture, given the whole-pixel
+// corners the game drew it with: sampling bounds, and the part of a texel it
+// adds along each axis (center-sample compensation, gpu_uv.h).
+struct TriUv {
+    double du = 0, dv = 0;
+    int lim[4] = {0, 0, 255, 255};
+};
+
+TriUv native_tri_uv(const int32_t *xs, const int32_t *ys, const int *us, const int *vs) {
+    TriUv t;
 #ifdef SMOOTH60_SHARED_UV
     const int x[3] = {xs[0], xs[1], xs[2]}, y[3] = {ys[0], ys[1], ys[2]};
-    psx_uv_tri_center_sample(x, y, us, vs, 0, lim);
+    float off[2];
+    psx_uv_tri_center_sample(x, y, us, vs, 0, off, t.lim);
+    t.du = off[0];
+    t.dv = off[1];
 #else
     (void)xs; (void)ys;
-    lim[0] = std::min({us[0], us[1], us[2]}); lim[2] = std::max({us[0], us[1], us[2]});
-    lim[1] = std::min({vs[0], vs[1], vs[2]}); lim[3] = std::max({vs[0], vs[1], vs[2]});
+    t.lim[0] = std::min({us[0], us[1], us[2]}); t.lim[2] = std::max({us[0], us[1], us[2]});
+    t.lim[1] = std::min({vs[0], vs[1], vs[2]}); t.lim[3] = std::max({vs[0], vs[1], vs[2]});
 #endif
+    return t;
+}
+
+// The in-between's sampling lies between its two native frames', as its
+// corners do. Worked out from the in-between's own fractional corners instead,
+// rounded down, it would follow a shape neither native frame had.
+TriUv blend_tri_uv(const TriUv &prev, const TriUv &cur, double alpha) {
+    TriUv t;
+    t.du = (1 - alpha) * prev.du + alpha * cur.du;
+    t.dv = (1 - alpha) * prev.dv + alpha * cur.dv;
+    for (int i = 0; i < 2; ++i) {
+        t.lim[i] = std::min(prev.lim[i], cur.lim[i]);
+        t.lim[i + 2] = std::max(prev.lim[i + 2], cur.lim[i + 2]);
+    }
+    return t;
 }
 
 // Diagnostics for a tagged packet that failed the check: which nearby
@@ -1045,6 +1153,16 @@ bool exact_vertex_xy(const Scene &s, uint32_t owner, bool mirror, double &px, do
     return exact_xy(n, c[0], c[1], c[2], mirror, px, py);
 }
 
+// Where the game drew vertex `owner` in the previous frame, or null.
+const NativeCorner *prev_corner(const Midpoint &mp, uint32_t owner) {
+    const uint32_t ni = mp.cur->verts[owner].node;
+    const int32_t pi = (*mp.match)[ni];
+    if (pi < 0) return nullptr;
+    const size_t i = mp.prev->nodes[(size_t)pi].first_vert + (owner - mp.cur->nodes[ni].first_vert);
+    if (i >= mp.prev->native.size() || mp.prev->native[i].kind == NAT_UNKNOWN) return nullptr;
+    return &mp.prev->native[i];
+}
+
 struct MidpointCounts { uint32_t anchored = 0, gte_grid = 0; };
 
 bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &py,
@@ -1068,14 +1186,17 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
     if (Z * 2 <= h) return false;     // past the GTE's near limit
 
     // Anchor to where the renderer actually drew this corner in the two
-    // native frames around the in-between. When either frame drew it off the
-    // whole-pixel grid (PGXP geometry correction), the in-between carries
-    // the blend of both frames' offsets from the exact projection: a corner
-    // that does not move then lands exactly where both native frames put it.
+    // native frames around the in-between: the blend of both frames' offsets
+    // from the exact projection. A corner that does not move then lands
+    // exactly where both native frames put it (the GTE's whole pixel, or off
+    // it with PGXP geometry correction), and one that moves lands between
+    // its two native positions. Rounding the in-between to whole pixels
+    // instead splits things that move less than a pixel a frame: some corners
+    // of one flat piece round forward and the others back.
     static const NativeCorner kNone;
     const NativeCorner &nc = owner < mp.cur->native.size() ? mp.cur->native[owner] : kNone;
     const NativeCorner &np = prev_index < mp.prev->native.size() ? mp.prev->native[prev_index] : kNone;
-    if (nc.kind == NAT_PRECISE || np.kind == NAT_PRECISE) {
+    if (nc.kind != NAT_UNKNOWN || np.kind != NAT_UNKNOWN) {
         double ex, ey;
         if (!exact_xy(cn, X, Y, Z, mirror, ex, ey)) return false;
         double dx, dy;
@@ -1086,18 +1207,18 @@ bool midpoint_xy(Midpoint &mp, uint32_t owner, bool mirror, double &px, double &
             const NativeCorner &k = nc.kind != NAT_UNKNOWN ? nc : np;
             dx = k.dx; dy = k.dy;
         }
-        px = ex + dx;
-        py = ey + dy;
+        // To the renderer's own 16.16, so that float noise cannot move an
+        // unmoved corner across a pixel edge.
+        px = std::round((ex + dx) * 65536.0) / 65536.0;
+        py = std::round((ey + dy) * 65536.0) / 65536.0;
         ++mc.anchored;
         return true;
     }
 
-    // Both native frames draw this corner on the packet's whole pixel. The
-    // in-between is what the GTE itself would produce if the game had fed
-    // it the blended pose: matrix and vertex quantized to the registers the
-    // game loads (4.12 rotation, integer translation, int16 vertex), then
-    // RTPS bit for bit. A node that did not move then lands on exactly the
-    // native frames' pixels; one that moves stays on their pixel grid.
+    // Neither frame's position is known. The in-between is what the GTE
+    // itself would produce if the game had fed it the blended pose: matrix
+    // and vertex quantized to the registers the game loads (4.12 rotation,
+    // integer translation, int16 vertex), then RTPS bit for bit.
     int32_t rot[9], trans[3];
     for (int i = 0; i < 9; ++i) rot[i] = (int32_t)std::lround(p.r[i] * 4096.0);
     for (int i = 0; i < 3; ++i) trans[i] = (int32_t)std::lround(p.t[i]);
@@ -1193,39 +1314,6 @@ void note_edge(Replay &r, FrameCounters &fc, uint32_t op, double x0, double y0, 
     }
 }
 
-// Measures how far each walk moved on screen since prev and unpairs the ones
-// that jumped (see kJumpPixels). The whole walk is held, never single nodes,
-// so a character cannot come apart. Returns how many were held.
-uint32_t hold_jumps(const Scene &prev, Scene &cur, const std::vector<int32_t> &walk_match,
-                    std::vector<int32_t> &match) {
-    std::vector<int32_t> step(cur.walks.size(), 0);
-    for (size_t i = 0; i < cur.nodes.size(); ++i) {
-        if (match[i] < 0) continue;
-        const Node &n = cur.nodes[i], &p = prev.nodes[(size_t)match[i]];
-        int32_t &far = step[n.walk];
-        for (uint32_t k = 0; k < n.vert_count; ++k) {
-            const Vert &a = prev.verts[p.first_vert + k], &b = cur.verts[n.first_vert + k];
-            if (a.on && b.on) far = std::max({far, std::abs(b.sx - a.sx), std::abs(b.sy - a.sy)});
-        }
-    }
-    std::vector<uint8_t> held(cur.walks.size(), 0);
-    uint32_t count = 0;
-    for (size_t i = 0; i < cur.walks.size(); ++i) {
-        if (walk_match[i] < 0) continue;
-        const int32_t before = prev.walks[(size_t)walk_match[i]].recent;
-        held[i] = step[i] > kJumpPixels && step[i] > before * kJumpRatio;
-        count += held[i];
-        // A jump counts as fast motion, but not at its full size: something
-        // that really did start moving that fast is smoothed from the next
-        // step on, and a second jump soon after is still seen as one.
-        const int32_t moved = held[i] ? std::min(step[i], kJumpRatio * std::max(before, kJumpPixels)) : step[i];
-        cur.walks[i].recent = std::max(moved, before / 2);
-    }
-    for (size_t i = 0; i < cur.nodes.size(); ++i)
-        if (held[cur.nodes[i].walk]) match[i] = -1;
-    return count;
-}
-
 bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                SmashingSmooth60Stats &st) {
     // Pair nodes by explicit identity: the thing drawn (entity and model),
@@ -1262,7 +1350,15 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
         ++st.cuts;
         return false;
     }
-    st.jumped = hold_jumps(prev, cur, walk_match, match);
+    // A thing the game just put at a new place stays at frame n.
+    std::vector<uint8_t> placed(cur.walks.size(), 0);
+    for (size_t i = 0; i < cur.walks.size(); ++i) {
+        const int32_t w = walk_match[i];
+        placed[i] = w >= 0 && was_placed(prev.walks[w], cur.walks[i]);
+        st.placed += placed[i];
+    }
+    for (size_t i = 0; i < cur.nodes.size(); ++i)
+        if (placed[cur.nodes[i].walk]) match[i] = -1;
 
     Midpoint mp;
     MidpointCounts mc;
@@ -1351,6 +1447,8 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     double fx[4], fy[4];
                     for (int i = 0; i < p.n; ++i) { fx[i] = p.x[i]; fy[i] = p.y[i]; }
                     bool precise = false;   // the renderer draws a corner sub-pixel
+                    bool have_prev = false; // the game's previous corners are known
+                    int32_t prev_x[3], prev_y[3];
                     if (tagged != cur.tags.end() && p.n == 3) {
                         // Regenerate this 3D packet's corners from the blended pose.
                         const Tag &tg = tagged->second;
@@ -1406,13 +1504,20 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                     ncr.kind = src != PGXP_SRC_NATIVE ? NAT_PRECISE : NAT_INTEGER;
                                     ncr.dx = (float)(x16 / 65536.0 - ex);
                                     ncr.dy = (float)(y16 / 65536.0 - ey);
+                                    ncr.x = p.x[i]; ncr.y = p.y[i];
                                 }
                             }
                             double mx[3], my[3];
                             bool ok = true;
                             for (int i = 0; i < 3 && ok; ++i) ok = midpoint_xy(mp, owner[i], mirror, mx[i], my[i], mc);
                             if (ok) {
-                                for (int i = 0; i < 3; ++i) { fx[i] = mx[i]; fy[i] = my[i]; }
+                                have_prev = true;
+                                for (int i = 0; i < 3; ++i) {
+                                    fx[i] = mx[i]; fy[i] = my[i];
+                                    const NativeCorner *pc = prev_corner(mp, owner[i]);
+                                    if (pc) { prev_x[i] = pc->x; prev_y[i] = pc->y; }
+                                    else have_prev = false;
+                                }
                                 ++fc.interpolated;
                             } else {
                                 ++fc.held;
@@ -1425,22 +1530,16 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     const int tris = p.n == 4 ? 2 : 1;
                     for (int t = 0; t < tris; ++t) {
                         const int a = t, b = t + 1, c = t + 2;   // PS1 quads: (0,1,2), (1,2,3)
-                        int32_t xs[3] = {p.x[a], p.x[b], p.x[c]}, ys[3] = {p.y[a], p.y[b], p.y[c]};
-                        int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
-                        int lim[4] = {0, 0, 255, 255};
-                        // Center-sample compensation follows the triangle's
-                        // own shape, as each native frame's does: for a
-                        // moved triangle, its in-between corners.
-                        if (fx[a] != p.x[a] || fx[b] != p.x[b] || fx[c] != p.x[c] ||
-                            fy[a] != p.y[a] || fy[b] != p.y[b] || fy[c] != p.y[c]) {
-                            const int32_t idx[3] = {a, b, c};
-                            for (int q = 0; q < 3; ++q) {
-                                xs[q] = (int32_t)std::floor(fx[idx[q]]);
-                                ys[q] = (int32_t)std::floor(fy[idx[q]]);
-                            }
+                        const int32_t xs[3] = {p.x[a], p.x[b], p.x[c]}, ys[3] = {p.y[a], p.y[b], p.y[c]};
+                        const int us[3] = {p.u[a], p.u[b], p.u[c]}, vs[3] = {p.v[a], p.v[b], p.v[c]};
+                        TriUv uv;
+                        if (tex) {
+                            uv = native_tri_uv(xs, ys, us, vs);
+                            // Only a tagged triangle has previous corners (a, b, c = 0, 1, 2).
+                            if (have_prev)
+                                uv = blend_tri_uv(native_tri_uv(prev_x, prev_y, us, vs), uv, mp.alpha);
                         }
-                        if (tex) tri_uv(xs, ys, us, vs, lim);
-                        PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, lim);
+                        PsxPresentationMaterial pm = material(r, tex, raw, semi, page, p.clut, dither, uv.lim);
                         if (tex) pm.filter = native_filter(filter_mode, precise);
                         const uint32_t mat = push_material(r, pm);
                         const double tx[3] = {fx[a], fx[b], fx[c]}, ty[3] = {fy[a], fy[b], fy[c]};
@@ -1448,7 +1547,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                                   std::max({tx[0], tx[1], tx[2]}), std::max({ty[0], ty[1], ty[2]}),
                                   p.col[a], semi ? (int)((page >> 5) & 3) : -1);
                         const uint32_t col[3] = {p.col[a], p.col[b], p.col[c]};
-                        push_tri(r, mat, tx, ty, us, vs, col);
+                        push_tri(r, mat, tx, ty, us, vs, col, uv.du, uv.dv);
                     }
                 } else if (op >= 0x60 && op < 0x80) {
                     const bool tex = op & 4, raw = op & 1, semi = op & 2;
@@ -1537,8 +1636,10 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
                     }
                 } else if (op == 0xE3 || op == 0xE4) {
                     // Drawing area: the frame's own buffer setup.
+                } else if (op >= 0x40 && op < 0x60 && !(op & 8)) {
+                    replay_line(r, words);
                 } else if (op >= 0x40 && op < 0x60) {
-                    ++fc.lines;
+                    ++fc.lines;   // polylines
                 } else {
                     if (!fc.unsupported_op) fc.unsupported_op = op | 0x100u;
                     ++fc.unsupported;
