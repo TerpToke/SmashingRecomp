@@ -1,0 +1,367 @@
+diff --git a/docs/SETTINGS_STANDARD.md b/docs/SETTINGS_STANDARD.md
+index 749b054..661a7e8 100644
+--- a/docs/SETTINGS_STANDARD.md
++++ b/docs/SETTINGS_STANDARD.md
+@@ -43,7 +43,9 @@ psxrecomp tracker beads-eio.3.398.)
+    A PSX title can show one of its own mods as a switch at the top of
+    Settings > Display instead of on the Mods page (`[shell] display_mods` in
+    `theme_game.ini`). It is still a mod with the mod's saved state, and still
+-   has one control.
++   has one control. `[shell] best_mods` makes mods part of the picture presets:
++   Best turns them on, Faithful turns them off, and nothing changes until the
++   player presses one.
+ 
+ Hosts follow the standard through the existing ABI: a row is offered only when
+ the host sets its capability (`GameInfo.has_*`, the profile's video caps and
+diff --git a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/backends/imgui/launcher_psx_settings.inc
+index ce72cde..8d45ef9 100644
+--- a/src/common/backends/imgui/launcher_psx_settings.inc
++++ b/src/common/backends/imgui/launcher_psx_settings.inc
+@@ -133,6 +133,26 @@ template <typename Fn> static int psx_preset_each(LauncherModel* m, Fn&& fn) {
+     }
+     return count;
+ }
++/* The title's own mods that belong to a preset ([shell] best_mods): Best turns
++ * them on and Faithful turns them off. Calls fn for each; returns how many. */
++template <typename Fn> static int psx_preset_mods(LauncherModel* m, Fn&& fn) {
++    const auto* p=m->mods;
++    if (!p || !p->feature_count || !p->feature_get || !p->feature_enable) return 0;
++    int count=0;
++    for (int i=0,n=p->feature_count(p->ctx); i<n; ++i) {
++        RecompLauncherCModFeature f{};
++        if (!p->feature_get(p->ctx,i,&f) || !launcher_theme_game_best_mod(f.package_id) ||
++            !launcher_mod_feature_listed(p,&f)) continue;
++        ++count; fn(f);
++    }
++    return count;
++}
++// Those mods by name, for the presets' own words: "60 FPS". Empty when none.
++static std::string psx_preset_mod_names(LauncherModel* m) {
++    std::string names;
++    psx_preset_mods(m,[&](const RecompLauncherCModFeature& f) { names+=(names.empty() ? "" : ", ")+std::string(ui_text(f.name)); });
++    return names;
++}
+ static bool psx_preset_ready(LauncherModel* m) {
+     const auto* p=m->mods;
+     return p && p->feature_option_get && p->feature_set_option &&
+@@ -144,7 +164,11 @@ static bool psx_preset_available(LauncherModel* m) {
+            psx_preset_each(m,[](const PsxPresetValue&,const RecompLauncherCModFeature&,
+                                 const RecompLauncherCModOption&) { return true; })>0;
+ }
+-static int psx_current_preset(LauncherModel* m) {
++/* 0 Faithful, 1 Best, -1 neither. `best_but_mods` reports a picture that is
++ * Best in every setting with one of the preset's mods still off: what a player
++ * who chose Best before the title added the mod has. */
++static int psx_current_preset(LauncherModel* m, bool* best_but_mods=nullptr) {
++    if (best_but_mods) *best_but_mods=false;
+     if (!psx_preset_available(m)) return -1;
+     bool faithful=true,best=true;
+     psx_preset_each(m,[&](const PsxPresetValue& item,const RecompLauncherCModFeature&,
+@@ -161,7 +185,10 @@ static int psx_current_preset(LauncherModel* m) {
+     // Both are 4:3, with original motion and no adaptive widescreen or shader.
+     if (m->s.renderer!=1 || m->s.aspect_index || m->s.widescreen ||
+         m->s.frame_interp || m->s.frame_generation) return -1;
+-    return faithful ? 0 : best ? 1 : -1;
++    bool mods_on=true,mods_off=true;
++    psx_preset_mods(m,[&](const RecompLauncherCModFeature& f) { (f.enabled ? mods_off : mods_on)=false; });
++    if (best_but_mods) *best_but_mods=best && !mods_on;
++    return faithful && mods_off ? 0 : best && mods_on ? 1 : -1;
+ }
+ static bool psx_apply_preset(LauncherModel* m, bool best) {
+     if (!psx_preset_available(m)) return false;
+@@ -176,6 +203,11 @@ static bool psx_apply_preset(LauncherModel* m, bool best) {
+     launcher_model_set_renderer(m,1); // PSX ABI: software=0, OpenGL=1.
+     m->s.aspect_index=0; m->s.widescreen=0;
+     m->s.frame_interp=0; m->s.frame_generation=0;
++    bool mods_ok=true;
++    psx_preset_mods(m,[&](const RecompLauncherCModFeature& f) {
++        if ((f.enabled!=0)!=best && !launcher_mod_enable_feature(m,&f,best ? 1 : 0)) mods_ok=false;
++    });
++    if (!mods_ok) { mod_note_error(m); return false; }
+     if (m->has_bios && m->bios_verify_for_rom_cb) launcher_model_refresh_bios_status(m);
+     return true;
+ }
+@@ -195,6 +227,8 @@ static void draw_psx_presets(LauncherModel* m) {
+             "Both use 4:3 and keep original game timing and motion. A preset sets only the settings this game offers. "
+             "Audio, bindings, cards and game-specific tuning are retained. "
+             "Applies next launch; explicit command-line and environment overrides still win.");
++        const std::string mods=psx_preset_mod_names(m);
++        if (!mods.empty()) ImGui::Text("Best also turns on %s; Faithful turns it off.",mods.c_str());
+         ImGui::PopTextWrapPos(); ImGui::EndTooltip();
+     }
+     ImGui::Spacing();
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index c9cb88d..4ed9271 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -604,6 +604,25 @@ std::string shell_fit_text(const char* text, float width) {
+     }
+     return t + "\xE2\x80\xA6";
+ }
++// The text on up to `lines` lines, broken at spaces; only the last is cut short.
++std::vector<std::string> shell_wrap_text(std::string text, float width, int lines) {
++    std::vector<std::string> out;
++    while (--lines > 0 && ImGui::CalcTextSize(text.c_str()).x > width) {
++        size_t cut = 0;   // the last space that still fits
++        for (size_t at = text.find(' '); at != std::string::npos; at = text.find(' ', at + 1)) {
++            if (ImGui::CalcTextSize(text.c_str(), text.c_str() + at).x > width) break;
++            cut = at;
++        }
++        if (!cut) break;
++        std::string line = text.substr(0, cut);
++        const size_t end = line.find_last_not_of(" \xC2\xB7");   // no dangling dot separator
++        line.resize(end == std::string::npos ? 0 : end + 1);
++        out.push_back(line);
++        text.erase(0, text.find_first_not_of(' ', cut));
++    }
++    out.push_back(shell_fit_text(text.c_str(), width));
++    return out;
++}
+ 
+ 
+ // A card: the panel colour a touch translucent so the scene shows through.
+@@ -640,11 +659,16 @@ void shell_draw_picture_card(LauncherModel* m, const LauncherTheme& th, float w)
+     const ImVec2 o = ImGui::GetCursorScreenPos();
+     const float h = px(92.0f), pad = px(18.0f);
+     shell_card_rect(dl, th, o, ImVec2(o.x + w, o.y + h));
+-    const int cur = psx_current_preset(m);
++    bool best_but_mods = false;
++    const int cur = psx_current_preset(m, &best_but_mods);
+     shell_text(dl, g_shell_bold, ImVec2(o.x + pad, o.y + pad - px(2.0f)), imcol(th.text), ui_text("Picture"));
+-    const char* note = cur == 0 ? "Native resolution, as the PlayStation drew it."
+-                     : cur == 1 ? "High resolution, corrected geometry and filtering."
+-                                : "Custom: set in Settings.";
++    const std::string mods = psx_preset_mod_names(m);   // what the title adds to Best, by name
++    std::string note = ui_text(cur == 0 ? "Native resolution, as the PlayStation drew it."
++                             : cur == 1 ? "High resolution, corrected geometry and filtering."
++                                        : "Custom: set in Settings.");
++    if (!mods.empty() && cur == 0) note = ui_text("Native resolution and frame rate, as the PlayStation drew it.");
++    if (!mods.empty() && cur == 1) note = mods + ui_text(", high resolution, corrected geometry and filtering.");
++    if (best_but_mods) note = std::string(ui_text("Best, without")) + " " + mods + ". " + ui_text("Press Best to add it.");
+     // Faithful | Best, a segmented control on the right.
+     const char* names[2] = {ui_text("Faithful"), ui_text("Best")};
+     bool tip = false;
+@@ -652,22 +676,11 @@ void shell_draw_picture_card(LauncherModel* m, const LauncherTheme& th, float w)
+     // The note keeps clear of the control: it wraps onto a second line where
+     // the card is narrow, and only then is cut short.
+     const float note_w = std::max(px(40.0f), w - pad * 2.0f - seg_w * 2.0f - px(16.0f));
+-    const float note_y = o.y + pad + px(22.0f);
+-    const std::string text = ui_text(note);
+-    if (ImGui::CalcTextSize(text.c_str()).x <= note_w) {
+-        shell_text(dl, nullptr, ImVec2(o.x + pad, note_y), imcol(th.text_muted), text.c_str());
+-    } else {
+-        size_t cut = 0;   // the last space that still fits on the first line
+-        for (size_t at = text.find(' '); at != std::string::npos; at = text.find(' ', at + 1)) {
+-            if (ImGui::CalcTextSize(text.c_str(), text.c_str() + at).x > note_w) break;
+-            cut = at;
+-        }
+-        const std::string first = cut ? text.substr(0, cut) : shell_fit_text(text.c_str(), note_w);
+-        const std::string rest = cut ? shell_fit_text(text.c_str() + cut + 1, note_w) : std::string();
+-        shell_text(dl, nullptr, ImVec2(o.x + pad, note_y - px(8.0f)), imcol(th.text_muted), first.c_str());
+-        if (!rest.empty())
+-            shell_text(dl, nullptr, ImVec2(o.x + pad, note_y - px(8.0f) + ImGui::GetTextLineHeight()),
+-                       imcol(th.text_muted), rest.c_str());
++    const std::vector<std::string> lines = shell_wrap_text(note, note_w, 2);
++    float note_y = o.y + pad + px(22.0f) - (lines.size() > 1 ? px(8.0f) : 0.0f);
++    for (const std::string& line : lines) {
++        shell_text(dl, nullptr, ImVec2(o.x + pad, note_y), imcol(th.text_muted), line.c_str());
++        note_y += ImGui::GetTextLineHeight();
+     }
+     const ImVec2 sa(o.x + w - pad - seg_w * 2.0f, o.y + (h - seg_h) * 0.5f);
+     dl->AddRectFilled(sa, ImVec2(sa.x + seg_w * 2.0f, sa.y + seg_h), imcol(th.background, 0.6f), seg_h * 0.5f);
+@@ -1474,16 +1487,19 @@ void shell_draw_save_card(LauncherModel* m, const LauncherTheme& th, ImVec2 o, f
+ // The line under the headline: what the save says, in a few words.
+ std::string shell_progress_line(const LauncherMap* map) {
+     std::string complete, partial;
++    int whole = 0;
+     for (int i = 0; i < map->stop_count; ++i) {
+         const LauncherMapStop& stop = map->stops[i];
+         const int d = shell_stop_done(stop);
+-        if (stop.flag_count && d == stop.flag_count) complete += (complete.empty() ? "" : ", ") + std::string(stop.name);
++        if (stop.flag_count && d == stop.flag_count) ++whole, complete += (complete.empty() ? "" : ", ") + std::string(stop.name);
+         else if (d > 0 && partial.empty()) {
+             char buf[64];
+             snprintf(buf, sizeof buf, "%s %d of %d", stop.name, d, stop.flag_count);
+             partial = buf;
+         }
+     }
++    // All of them: the list would only repeat the map beside it.
++    if (whole > 1 && whole == map->stop_count) return ui_text("The whole map is complete");
+     std::string out = complete.empty() ? "" : complete + " " + ui_text("complete");
+     if (!partial.empty()) out += (out.empty() ? "" : "  \xC2\xB7  ") + partial;
+     return out;
+@@ -1703,8 +1719,10 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+         }
+         y += px(10.0f);
+         if (!progress.empty()) {
+-            if (draw) dl->AddText(ImVec2(o.x, y), imcol(th.text_muted), shell_fit_text(progress.c_str(), left_w).c_str());
+-            y += ImGui::GetTextLineHeight();
++            for (const std::string& line : shell_wrap_text(progress, left_w, 2)) {
++                if (draw) dl->AddText(ImVec2(o.x, y), imcol(th.text_muted), line.c_str());
++                y += ImGui::GetTextLineHeight();
++            }
+         }
+         y += px(30.0f);
+         if (draw) {
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 9b5ff0d..39028c6 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -299,6 +299,7 @@ static int shell_entry(const char* line, const char* end, LauncherShell* out) {
+         {"window_min", out->window_min, sizeof out->window_min, 0},
+         {"window_fill", out->window_fill, sizeof out->window_fill, 0},
+         {"display_mods", out->display_mods, sizeof out->display_mods, 0},
++        {"best_mods", out->best_mods, sizeof out->best_mods, 0},
+     };
+     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+         if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
+@@ -330,10 +331,10 @@ int launcher_shell_parse(const char* text, LauncherShell* out) {
+ 
+ const LauncherShell* launcher_theme_game_shell(void) { return &g_game_shell; }
+ 
+-int launcher_theme_game_display_mod(const char* package) {
++static int shell_list_has(const char* list, const char* package) {
+     if (!package || !package[0]) return 0;
+     const size_t n = strlen(package);
+-    for (const char* p = g_game_shell.display_mods; *p;) {
++    for (const char* p = list; *p;) {
+         const char* comma = strchr(p, ',');
+         const char *b = p, *e = comma ? comma : p + strlen(p);
+         trim(&b, &e);
+@@ -344,6 +345,14 @@ int launcher_theme_game_display_mod(const char* package) {
+     return 0;
+ }
+ 
++int launcher_theme_game_display_mod(const char* package) {
++    return shell_list_has(g_game_shell.display_mods, package);
++}
++
++int launcher_theme_game_best_mod(const char* package) {
++    return shell_list_has(g_game_shell.best_mods, package);
++}
++
+ int launcher_theme_game_wants_frameless(void) {
+     return g_game_shell.style[0] && strcmp(g_game_shell.frame, "borderless") == 0;
+ }
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 45bc035..afd4a06 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -106,6 +106,8 @@ const LauncherSound* launcher_theme_game_sound(void);
+ //   display_mods = pkg.id, other.id          ; PSX: mod packages whose switches sit
+ //                                            ; at the top of Settings > Display
+ //                                            ; instead of on the Mods page
++//   best_mods    = pkg.id                    ; PSX: mod packages the Best picture
++//                                            ; preset turns on and Faithful off
+ typedef struct {
+     char style[16];
+     char scene[96], logo[96], icon[96], display_font[96], kicker_font[96];
+@@ -114,12 +116,15 @@ typedef struct {
+     char frame[16];
+     char window[24], window_min[24], window_fill[8];
+     char display_mods[192];
++    char best_mods[192];
+ } LauncherShell;
+ 
+ int launcher_shell_parse(const char* text, LauncherShell* out);
+ const LauncherShell* launcher_theme_game_shell(void);
+ /* Whether the title's [shell] display_mods lists this mod package. */
+ int launcher_theme_game_display_mod(const char* package);
++/* Whether the title's [shell] best_mods lists this mod package. */
++int launcher_theme_game_best_mod(const char* package);
+ /* [shell] style set and frame = borderless: the launcher draws its own title
+  * strip, so its window is created without the system frame. */
+ int launcher_theme_game_wants_frameless(void);
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index a4a3172..c12d45a 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -136,13 +136,15 @@ static int test_shell_display_mods(void) {
+     int ok = expect(!launcher_theme_game_display_mod("a.title.fps"), "[shell] display_mods unset");
+     FILE* f = fopen(path, "wb");
+     if (!expect(f != NULL, "display_mods test file")) return 0;
+-    fputs("[shell]\nstyle = expedition\ndisplay_mods = a.title.fps , b.title.crop ; two\n", f);
++    fputs("[shell]\nstyle = expedition\ndisplay_mods = a.title.fps , b.title.crop ; two\nbest_mods = a.title.fps\n", f);
+     fclose(f);
+     launcher_theme_load_game_overrides(path);
+     remove(path);
+     ok &= expect(launcher_theme_game_display_mod("a.title.fps"), "[shell] display_mods first");
+     ok &= expect(launcher_theme_game_display_mod("b.title.crop"), "[shell] display_mods second");
+     ok &= expect(!launcher_theme_game_display_mod("a.title"), "[shell] display_mods whole names only");
++    ok &= expect(launcher_theme_game_best_mod("a.title.fps"), "[shell] best_mods listed");
++    ok &= expect(!launcher_theme_game_best_mod("b.title.crop"), "[shell] best_mods is its own list");
+     ok &= expect(!launcher_theme_game_display_mod(""), "[shell] display_mods empty name");
+     launcher_theme_load_game_overrides(NULL);
+     return ok;
+diff --git a/tests/psx_settings_draw_test.cpp b/tests/psx_settings_draw_test.cpp
+index 582b6d0..6df6673 100644
+--- a/tests/psx_settings_draw_test.cpp
++++ b/tests/psx_settings_draw_test.cpp
+@@ -4,6 +4,8 @@
+ #include "../src/third_party/imgui/imgui_internal.h"
+ #include "player_settings.h"
+ #include "launcher_profile.h"
++#include <fstream>
++#include <map>
+ #include <set>
+ #include <cassert>
+ #include "../src/third_party/stb_image_write.h"
+@@ -165,6 +167,50 @@ static size_t provider_controls() {
+     }
+     return n;
+ }
++// A title's mod in the picture presets ([shell] best_mods), with real state.
++static bool preset_mod_on=false;
++static std::map<std::string,std::string> preset_values;
++static int preset_features(void*){return 4;}
++static int preset_feature(void* ctx,int index,RecompLauncherCModFeature* out){
++    if(index<3)return feature(ctx,index,out);
++    if(index!=3)return 0;
++    *out={};out->enabled=preset_mod_on;
++    std::snprintf(out->package_id,sizeof out->package_id,"a.title.fps");
++    std::snprintf(out->id,sizeof out->id,"fps");std::snprintf(out->name,sizeof out->name,"60 FPS");
++    return 1;
++}
++static int preset_option(void* ctx,const char* package,const char* group,int index,RecompLauncherCModOption* out){
++    if(strcmp(package,"psx.runtime.settings") || !option(ctx,package,group,index,out))return 0;
++    const auto found=preset_values.find(out->id);
++    std::snprintf(out->value,sizeof out->value,"%s",found==preset_values.end()?"unset":found->second.c_str());
++    return 1;
++}
++static int preset_enable(void*,const char* package,const char*,int on){
++    assert(!strcmp(package,"a.title.fps"));preset_mod_on=on!=0;return 1;
++}
++static int preset_set(void*,const char*,const char*,const char* id,const char* value){preset_values[id]=value;return 1;}
++static void preset_mods(LauncherModel& model,RecompLauncherCGameInfo& game){
++    const char* ini="psx_settings_draw_test.ini";
++    {std::ofstream out(ini);out<<"[shell]\nstyle = expedition\nbest_mods = a.title.fps\n";}
++    launcher_theme_load_game_overrides(ini);std::remove(ini);
++    assert(launcher_theme_game_best_mod("a.title.fps"));
++    RecompLauncherCModProvider provider{};
++    provider.feature_count=preset_features;provider.feature_get=preset_feature;provider.feature_option_get=preset_option;
++    provider.feature_enable=preset_enable;provider.feature_set_option=preset_set;
++    const auto* saved=model.mods;model.mods=&provider;game.mods=&provider;
++    model.rom_present=true;model.verify.verdict=1; // presets wait for a verified disc
++    std::snprintf(model.rom_full,sizeof model.rom_full,"disc.cue");
++    assert(psx_current_preset(&model)==-1 && !preset_mod_on); // drawing or asking changes nothing
++    assert(psx_apply_preset(&model,true) && preset_mod_on && psx_current_preset(&model)==1);
++    // Best from before the title had the mod: every setting right, the mod off.
++    bool best_but_mods=false;preset_mod_on=false;
++    assert(psx_current_preset(&model,&best_but_mods)==-1 && best_but_mods && !preset_mod_on);
++    assert(psx_apply_preset(&model,true) && preset_mod_on);
++    assert(psx_apply_preset(&model,false) && !preset_mod_on);
++    assert(psx_current_preset(&model,&best_but_mods)==0 && !best_but_mods);
++    preset_mod_on=true;assert(psx_current_preset(&model)==-1); // Faithful with the mod on is neither
++    model.mods=saved;game.mods=saved;
++}
+ int main() {
+     RecompLauncherCModProvider provider{};
+     provider.feature_count=features;provider.feature_get=feature;provider.feature_option_get=option;
+@@ -244,6 +290,7 @@ int main() {
+         model.internal_resolution_labels=nullptr;model.internal_resolution_values=nullptr;
+         model.num_internal_resolutions=0;model.has_supersampling=had_supersampling;
+     }
++    preset_mods(model,game);
+     if (const char* folder=std::getenv("RUI_LAYOUT_CAPTURE_DIR")) render_sections(model,theme,folder);
+     ImGui::DestroyContext();
+     puts("PASS: production Settings drawer General default/reentry,rows in their own Display/Graphics/PGXP sections,every provider control+6 real widgets,preserved values,built-in grouping,plugin boundary;CPU-only");

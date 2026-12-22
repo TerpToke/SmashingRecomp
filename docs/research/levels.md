@@ -83,7 +83,9 @@ into them has been found in normal play.
 
 - **14, GEYX:** a bare purple grid floor on a grey checkerboard, with a very
   high camera. Eliza is there with a golf club and can hit a ball; there is
-  no course.
+  no course. The camera really is that high: it is the same with the lens
+  bug from picking levels in the Comvee fixed (0.4.1), seen in game on
+  2026-12-22.
 - **15, GEYZ:** a playable greybox golf hole: a wireframe-grid green, a
   bunker, a pond, a ramp, and a flag with a cup. Eliza has her club.
 
