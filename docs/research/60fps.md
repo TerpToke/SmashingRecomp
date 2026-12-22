@@ -480,7 +480,12 @@ What is left:
   than whole-pixel corners explain, and fits the renderer's texel step.
 - An earlier reading, the lower halves leading by 0.2 pixels in the 18:07
   record, came from crops that included the wake. Disregard it.
-- Not changed here: 60 FPS leaves the game's own images alone.
+- Fixed in the renderer (psxrecomp PR 9), with 60 FPS on or off. Cam chose this
+  because it brings the picture closer to the PS1, which starts every texture
+  coordinate half a texel in and has no special case for level triangles. The
+  step now changes smoothly with the texture's scale. In the desk test the gap
+  between two halves fell from 1 texel to 0.09 at most. The in-betweens blend
+  the same values.
 
 ## Rain kept a whole level at 30 (21 December 2026)
 

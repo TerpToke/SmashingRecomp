@@ -1026,8 +1026,8 @@ bool decode_poly(const uint32_t *w, uint32_t count, PolyWords &p) {
 }
 
 // How the native renderer samples one triangle's texture, given the whole-pixel
-// corners the game drew it with: sampling bounds, and the texel step it adds
-// along an axis the texture runs backwards on (center-sample compensation).
+// corners the game drew it with: sampling bounds, and the part of a texel it
+// adds along each axis (center-sample compensation, gpu_uv.h).
 struct TriUv {
     double du = 0, dv = 0;
     int lim[4] = {0, 0, 255, 255};
@@ -1037,10 +1037,10 @@ TriUv native_tri_uv(const int32_t *xs, const int32_t *ys, const int *us, const i
     TriUv t;
 #ifdef SMOOTH60_SHARED_UV
     const int x[3] = {xs[0], xs[1], xs[2]}, y[3] = {ys[0], ys[1], ys[2]};
-    int u[3] = {us[0], us[1], us[2]}, v[3] = {vs[0], vs[1], vs[2]};
-    psx_uv_tri_center_sample(x, y, u, v, 0, t.lim);
-    t.du = u[0] - us[0];   // the same step on all three corners
-    t.dv = v[0] - vs[0];
+    float off[2];
+    psx_uv_tri_center_sample(x, y, us, vs, 0, off, t.lim);
+    t.du = off[0];
+    t.dv = off[1];
 #else
     (void)xs; (void)ys;
     t.lim[0] = std::min({us[0], us[1], us[2]}); t.lim[2] = std::max({us[0], us[1], us[2]});
@@ -1050,10 +1050,8 @@ TriUv native_tri_uv(const int32_t *xs, const int32_t *ys, const int *us, const i
 }
 
 // The in-between's sampling lies between its two native frames', as its
-// corners do. The compensation applies only to a triangle whose texture axis
-// is exactly level on whole pixels, so it cannot be worked out from the
-// in-between's own fractional corners: that steps one half of a flat piece by
-// up to a texel in every in-between, though neither native frame does.
+// corners do. Worked out from the in-between's own fractional corners instead,
+// rounded down, it would follow a shape neither native frame had.
 TriUv blend_tri_uv(const TriUv &prev, const TriUv &cur, double alpha) {
     TriUv t;
     t.du = (1 - alpha) * prev.du + alpha * cur.du;
