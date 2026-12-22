@@ -12,11 +12,27 @@ All notable changes to Smashing are recorded here. The format follows
 - 60 FPS: ice floes and logs in Raven Lunatics no longer flicker when a floe
   melts or freezes again, or when one leaves one side of the river and comes
   back on the other. The in-between pictures mixed up floes that look alike.
+  The Nile's turtles and crocodiles cross the same way and get the same fix.
+- 60 FPS: the bird over the Nile and the fish in Raven Lunatics no longer flash
+  halfway across the picture when the game sends them back to their start.
+- 60 FPS: slow things, like the Nile's turtles, no longer flicker as if split
+  along a diagonal. The in-between pictures rounded each corner to a whole
+  PlayStation pixel, and now place it between the two game frames.
+  Their textures also follow the two game frames, so one half no longer shifts
+  on its own.
+- 3D textures: one half of a flat piece, like a turtle's shell, no longer jumps
+  by a texel. This was the PC renderer, with 60 FPS on or off.
+- 60 FPS: Grin and Capybara It now runs at 60. Its rain kept the whole level at
+  30.
 - Level select: picking a level while inside the Comvee (the Game Select
   room) no longer shrinks everything 3D toward the middle of the picture. In
   Raven Lunatics that put Eliza in the water instead of on the shore. The
   Comvee uses a wider camera lens than the levels do, and the jump now
   switches it back first, the way the game does when you leave by the map.
+- Level select: Sphinx Jinx, part 7 (the throne room) no longer opens on an
+  empty-looking room. It started on a camera that didn't show Donnie, so it
+  seemed like nothing was happening. It now opens on the same camera as when
+  you walk in from the room before.
 
 ## [0.4.0] - 2026-12-21
 

@@ -15,8 +15,9 @@ Date: 14 December 2026.
   triangles tagged, about 13 µs a frame.
 - At each flip, nodes are paired with the previous frame's by identity: the
   game entity being drawn, its model, then the mesh within it. Anything
-  ambiguous is not interpolated, and neither is a thing that jumped (see
-  "Melting ice").
+  ambiguous is not interpolated, and neither is a log, floe, turtle, crocodile,
+  the Nile bird or a Raven fish on the frame the game puts it at a new place
+  (see "Melting ice").
 - Each node matrix is split into rotation and scale; rotations are slerped,
   quantised back to GTE registers, and corners re-projected bit-exactly
   (RTPS with the GTE's own truncation and reciprocal divide; lens read live
@@ -211,8 +212,8 @@ Not yet run on hardware when this was written.
   then enforced; any mismatch rejects the frame.
 - **Replay.** OT n is replayed in order: tagged 3D triangles at midpoint
   positions, everything else (polygons, sprites, full-screen fills, E1/E2/E6
-  state) as it is in frame n. Lines, flipped rectangles, partial fills and
-  VRAM transfers in the OT reject the frame for now.
+  state) as it is in frame n. Polylines, flipped rectangles, partial fills
+  and most VRAM transfers in the OT reject the frame for now.
 - **Presentation.** A VRAM snapshot is requested at `flip(n)`
   (`psx_presentation_gpu_snapshot_async`, render-thread ordered). The provider
   draws the midpoint at the native present of frame n-1 (matched by the
@@ -252,7 +253,8 @@ The in-between now asks the same lookup for frame n's corners at flip(n),
 stores each corner's offset from our exact projection, and blends the two
 frames' offsets when either frame drew it off the grid (static corners then
 land exactly where both native frames put them). Corners drawn on the grid
-in both frames keep the GTE-grid arithmetic. Materials take the native
+in both frames kept the GTE-grid arithmetic until 21 December (see "Slow
+turtles"). Materials take the native
 filter rule. The overlay's `native:` and `corners` lines show which case a
 run is in, and `edge:` lines report the frame's clip, offsets, fill and any
 thin primitive along the edge (for the red border on the map).
@@ -363,14 +365,141 @@ it, so for one in-between those floes were drawn halfway to their neighbour.
 Pairing now starts from the entity. Walks with no known entity pair by draw
 order, and only while their number stays the same.
 
-The logs and floes also re-enter at the other bank (`0x801f9c8c` sets their x
-to the far marker in one step). The in-between drew them mid-river. A walk
-whose corners jump more than 6 pixels, and more than 4 times their recent
-steps, now keeps frame n's position for that one in-between. The limits are
-chosen, not measured. The 60 FPS panel counts them as `jumped`.
+The logs also share one model, so the same mix-up reached them.
+
+Separately, logs and floes re-enter at the other bank: `0x801f9c8c` sets their
+x to the far marker in one step, and sets entity +0xaf at the same moment (the
+next update clears it). Correct pairing alone still draws that one in-between
+mid-river, because it is the same entity in both frames. The Nile's turtles
+and crocodiles run the same code (`0x801f97f4`, `0x801f9820`). While the flag
+is set the walk now keeps frame n's position. The 60 FPS panel counts these as
+`placed`. The kinds are recognised by their update and release routines,
+which the mode table at `0x8006226c` gives to those four kinds only.
+
+The first version of this fix (PR 27) guessed instead: it held anything whose
+corners moved more than 6 pixels and 4 times their recent steps, in every
+level. Those numbers were picked, not measured, and are gone.
+
+### The bird on the Nile
+
+With the guess gone, Cam saw a very small artifact on the bird over the Nile
+(the game calls it `vulture`). When it has flown past its end marker, its
+update (`0x801f8420`) sets state (+0x5e) 2. The next update takes that state,
+puts the bird at a random x at the start of the flight while it stays visible,
+and sets state 3. The in-between drew it halfway back across the map. v0.4.0
+did the same; the guess in PR 27 happened to hide it.
+
+The fish in Raven Lunatics (`0x801f8630`) start over at the river's edge the
+same way: from states 1, 6, 7 and 8 into state 2, always with a new position
+(the only other ways into state 2, from 4 and 5, leave the fish where it is).
+
+So the rule is no longer only the river flag. A table lists the four update
+routines, each with its own sign: the flag, or the state change. All four also
+start over when Eliza enters another part of the level (level state +3), which
+each one compares for itself. The panel counts all of these as `placed`.
+
+All fifteen level overlays were searched for position writes. The rest are
+moves along a path, snaps to a marker once the thing is already near it,
+things placed while hidden, things placed on another entity, or one-off
+scripted placements (some in Night and Savannah). The last kind isn't covered.
 
 Desk test (five things sharing one model, a mesh and a whole entity blinking,
-wrap at the edge, an animation that restarts), run through the real hooks:
-before, 29 triangles drawn toward a neighbour and 4 mid-river; after, none.
+crossings, a bird and a fish starting over, a new level part), run through the
+real hooks:
+
+| | toward a neighbour | halfway to a new place |
+|---|---|---|
+| v0.4.0 | 29 | 4 |
+| entity pairing only | 0 | 4 |
+| entity pairing and the river flag | 0 | 2 |
+| entity pairing and the `placed` rules | 0 | 0 |
+
 That the melt animation hides meshes is inferred from the code, not read from
 the model data, which is only on the disc.
+
+## Slow turtles: split along the diagonal (21 December 2026)
+
+Cam saw the turtles on the Nile flicker "like the model is split diagonally".
+Two F4 records show it: a turtle's shell is one flat piece of two triangles,
+and in several in-betweens one triangle is already where the next game image
+has it while the other is not.
+
+The turtles there move less than one PS1 pixel per game frame. In-between
+corners drawn on the grid in both frames were rounded to whole pixels, so there
+was no halfway position: each corner went to one side or the other by its own
+fraction.
+
+In-between corners now use the anchoring that off-grid corners already had:
+the exact projection of the blended pose plus the blend of both frames' offsets
+(drawn position minus exact projection). An unmoved corner still lands exactly
+on the native pixel, and a moving one lands between its two native positions.
+This isn't the reverted sub-pixel attempt (32a6680), which used the exact
+projection without the offsets, so it disagreed with the native frames even for
+things that stood still. The panel's `grid` count should now be about 0.
+
+Desk test (one quad sliding, one turning, one still, 714 triangles through
+the real hooks), "split" = one triangle's corners land unevenly between the two
+frames by 0.75 pixel or more:
+
+| | split | still corners off |
+|---|---|---|
+| whole-pixel corners | 157 | 0 |
+| anchored corners | 0 | 0 |
+
+### The pulse: texture steps per half
+
+With the corners fixed, Cam still saw one half of a turtle jitter and later the
+other. The renderer adds a one-texel step to a triangle whose texture runs
+backwards along an axis that is exactly level on whole pixels (`gpu_uv.h`,
+written for flipped sprites). Each half of a flat piece is judged separately.
+
+The in-between judged this from its own fractional corners, rounded down. That
+gives shapes neither game frame had, so one half could step alone in a single
+in-between. Now both game frames are judged from their own whole-pixel corners,
+and the in-between takes the blend, as its corners do.
+
+Desk test (a textured quad that slides, bobs, turns and changes depth, three
+speeds, about 357 quads each), counting quads whose halves disagree in the
+in-between although they agree in both game frames:
+
+| | near, slow | middle | far, fast |
+|---|---|---|---|
+| judged from in-between corners | 11 | 3 | 7 |
+| blended from both game frames | 0 | 0 | 0 |
+
+What is left:
+
+- The same step happens in the game images: the halves of the test quads often
+  disagree there too. It comes from the PC renderer, not from the game's data.
+  By the PS1's own stepping it is right for a sprite drawn 1:1, and about one
+  texel off for a stretched 3D triangle that happens to be level.
+- Cam's 18:53 record measured on two shells: every in-between sits halfway
+  between its game images in both halves, within 0.01 pixel. The game images
+  themselves jump. The upper half of the middle turtle goes 0.5, 2.7, 3.3, 2.3,
+  3.3, 5.6 (backwards once) while its lower half moves steadily. That is more
+  than whole-pixel corners explain, and fits the renderer's texel step.
+- An earlier reading, the lower halves leading by 0.2 pixels in the 18:07
+  record, came from crops that included the wake. Disregard it.
+- Fixed in the renderer (psxrecomp PR 9), with 60 FPS on or off. Cam chose this
+  because it brings the picture closer to the PS1, which starts every texture
+  coordinate half a texel in and has no special case for level triangles. The
+  step now changes smoothly with the texture's scale. In the desk test the gap
+  between two halves fell from 1 texel to 0.09 at most. The in-betweens blend
+  the same values.
+
+## Rain kept a whole level at 30 (21 December 2026)
+
+Cam saw Grin and Capybara It listed at 30 FPS. It is the only level that turns
+on the game's rain (`0x80026ab4` sets it up, `0x80026a80` sets how much,
+`0x80026c80` draws it): 50 drops, each a semi-transparent single line. The
+replay refused any frame with a line in it, so the level never got an
+in-between.
+
+Single lines are now replayed with the native renderer's own shape
+(`line_to_quad`, a quad one PS1 pixel thick). The drops stay at frame n's
+positions, like sprites, so the rain itself still moves at 30. Polylines still
+reject the frame.
+
+Desk test (moving 3D plus 50 lines, 120 frames): in-betweens built 0 of 119
+before, 119 of 119 now, and every line corner is within 0.00002 pixels of the
+renderer's own.
