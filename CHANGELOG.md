@@ -23,6 +23,10 @@ All notable changes to Smashing are recorded here. The format follows
   and in game: Display is the window, VSync and 60 FPS; Graphics is the preset,
   renderer, resolution, filtering and effects. Graphics replaces Picture.
 
+### Fixed
+- The launcher's map no longer shows a spare pin with no postcard, seen next
+  to Colombia, Belize or Canada once their chapters were done.
+
 ### Removed
 - The 60 FPS "Capture only" mode, a leftover from building it. If it was
   selected, 60 FPS now simply shows its in-between pictures.
