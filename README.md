@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.4.0-f2872b" alt="Release: v0.4.0">
+  <img src="https://img.shields.io/badge/release-v0.4.1-f2872b" alt="Release: v0.4.1">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -58,7 +58,7 @@ you've visited.
 
 | | |
 |---|---|
-| **Latest release** | [v0.4.0](../../releases/tag/v0.4.0), 21 December 2026 |
+| **Latest release** | [v0.4.1](../../releases/tag/v0.4.1), 21 December 2026 |
 | **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
 | **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips, and [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing) |
@@ -258,7 +258,10 @@ added opt-in updates, so it's the last version you need to download by hand.
 **0.3.2** made discs friendlier: postcards from `.chd`, a disc check that
 runs once instead of every start, plain messages when a file goes missing,
 and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
-level select for anyone stuck on a hard level, and a GPU choice. After that:
+level select for anyone stuck on a hard level, and a GPU choice. **0.4.1**
+steadied them: the ice, logs and turtles hold still, Grin and Capybara It runs
+at 60 in the rain, and the level select opens every level the way the game
+does. After that:
 
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Cutscenes:** an optional remastered (upscaled) version of the game's
