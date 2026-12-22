@@ -34,14 +34,9 @@
   <img src="docs/screenshots/gameplay2.png" alt="Gameplay: the long grass" width="49%">
 </p>
 
-<!-- Launcher screenshot: uncomment once docs/screenshots/launcher.png exists.
-     A capture of the 0.5.0 or later Play page: slim title strip, PLAY, the
-     memory-card save, Best lit, and the map with its postcards pinned. Keep any
-     disc path out of frame.
 <p align="center">
-  <img src="docs/screenshots/launcher.png" alt="The Smashing launcher" width="100%">
+  <img src="docs/screenshots/launcher.png" alt="The Smashing launcher: the expedition map with every postcard pinned" width="100%">
 </p>
--->
 
 ## Overview
 

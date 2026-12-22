@@ -74,7 +74,7 @@ specific to this game so other ports can use them.
 | Synthesized sound palette for the launcher and menu | Done | `theme_game.ini` `[sound]` |
 | Transition from PLAY into the game | Done | |
 | Gliding focus ring for controller and keyboard | Done | |
-| README screenshots and support link | Next | Gameplay screenshots added; a launcher screenshot and the support link remain |
+| README screenshots and support link | Next | Gameplay and launcher screenshots added; the support link remains |
 | Issue templates | Done | Bug report and idea forms in `.github/ISSUE_TEMPLATE/` |
 | `CHANGELOG.md` and release notes | Done | |
 | First public GitHub release | Done | v0.2.0 |
@@ -164,7 +164,7 @@ finishes the in-between pictures, and puts the menus in order.
 |---|---|---|
 | Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
-| A launcher screenshot in the README | Next | |
+| A launcher screenshot in the README | Done | |
 
 ### v1.0 — Complete port
 
