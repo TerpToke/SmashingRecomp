@@ -1,0 +1,599 @@
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 81f91716..386d2130 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -324,65 +324,105 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     const float h = px(frameless ? 46.0f : 64.0f);
+     const float mid = o.y + h * 0.5f;
+ 
+-    // Brand: icon, name, and the handwritten line under it (beside it in
+-    // the slim strip).
+-    float x = o.x;
+-    if (g_shell_art.icon.id) {
+-        const float side = px(frameless ? 30.0f : 44.0f);
+-        dl->AddImageRounded(tid(g_shell_art.icon), ImVec2(x, mid - side * 0.5f),
+-                            ImVec2(x + side, mid + side * 0.5f), ImVec2(0, 0), ImVec2(1, 1),
+-                            IM_COL32_WHITE, px(frameless ? 7.0f : 10.0f));
+-        x += side + px(frameless ? 10.0f : 12.0f);
+-    }
++    // Everything on the strip is measured first, so a narrow window can give
++    // up the extras in order, rather than the tabs: first the handwritten
++    // line beside the brand, then the words in the status pill (its dot and
++    // the version stay, and hovering it says the rest), then some padding
++    // between the tabs. Only a window narrower than all of that cuts tabs.
+     const char* brand = s->brand[0] ? s->brand : (m->game_name ? m->game_name : "");
+     const float bscale = frameless ? 0.78f : 1.0f;
+     const ImVec2 bsz = shell_text_size(g_shell_brand, brand, nullptr, bscale);
+     const ImVec2 ksz = s->kicker[0] ? shell_text_size(g_shell_kicker_sm, s->kicker) : ImVec2(0, 0);
+-    if (frameless) {
+-        shell_text(dl, g_shell_brand, ImVec2(x, mid - bsz.y * 0.5f), imcol(th.accent), brand, nullptr, bscale);
+-        if (s->kicker[0])
+-            shell_text(dl, g_shell_kicker_sm, ImVec2(x + bsz.x + px(10.0f), mid - ksz.y * 0.5f + px(2.0f)),
+-                       imcol(th.text_muted), s->kicker);
+-        x += bsz.x + (s->kicker[0] ? px(10.0f) + ksz.x : 0.0f) + px(36.0f);
+-    } else {
+-        const float block = bsz.y + (s->kicker[0] ? ksz.y - px(4.0f) : 0.0f);
+-        const float y = mid - block * 0.5f;
+-        shell_text(dl, g_shell_brand, ImVec2(x, y), imcol(th.accent), brand);
+-        if (s->kicker[0])
+-            shell_text(dl, g_shell_kicker_sm, ImVec2(x, y + bsz.y - px(4.0f)), imcol(th.text_muted), s->kicker);
+-        x += std::max(bsz.x, ksz.x) + px(40.0f);
+-    }
++    const float icon_side = g_shell_art.icon.id ? px(frameless ? 30.0f : 44.0f) : 0.0f;
++    const float icon_w = g_shell_art.icon.id ? icon_side + px(frameless ? 10.0f : 12.0f) : 0.0f;
++    auto brand_width = [&](bool kicker) {
++        if (frameless) return icon_w + bsz.x + (kicker && s->kicker[0] ? px(10.0f) + ksz.x : 0.0f) + px(36.0f);
++        return icon_w + std::max(bsz.x, kicker ? ksz.x : 0.0f) + px(40.0f);
++    };
+ 
+-    // Status pill, measured first so the tabs know where to stop.
+     const int verdict = m->profile && m->profile->verify.mode == 1 ? m->verify.verdict : -1;
+     const char* disc = verdict == 1 ? "Disc verified"
+                      : verdict == 2 ? "Disc: check details"
+                      : verdict == 3 ? "Disc not verified"
+                      : verdict == 0 ? "No disc yet" : nullptr;
+     const LngColor& dot = verdict == 1 ? th.good : verdict == 0 ? th.text_muted : th.warn;
+-    char pill[96];
++    char pill[96], pill_short[48];
+     const char* ver = recomp_launcher_get_game_version();
+     if (disc && ver && ver[0]) snprintf(pill, sizeof pill, "%s  \xC2\xB7  v%s", ui_text(disc), ver);
+     else if (disc) snprintf(pill, sizeof pill, "%s", ui_text(disc));
+     else if (ver && ver[0]) snprintf(pill, sizeof pill, "v%s", ver);
+     else pill[0] = '\0';
++    if (ver && ver[0]) snprintf(pill_short, sizeof pill_short, "v%s", ver);
++    else snprintf(pill_short, sizeof pill_short, "%s", pill);
++    const float pill_h = px(frameless ? 28.0f : 32.0f), pill_pad = px(14.0f), dot_w = disc ? px(14.0f) : 0.0f;
++    auto pill_width = [&](const char* text) {
++        return text[0] ? ImGui::CalcTextSize(text).x + pill_pad * 2.0f + dot_w : 0.0f;
++    };
++
++    ImFont* tf = g_shell_bold;
++    float tabs_text = 0.0f;
++    int tabs_n = 0;
++    for (int tab = 0; tab < SHELL_TAB__COUNT; ++tab) {
++        if (!shell_tab_offered(m, tab)) continue;
++        tabs_text += shell_text_size(tf, ui_text(shell_tab_label(tab))).x;
++        ++tabs_n;
++    }
++
+     float right_edge = o.x + w;
+     if (frameless) {
+         launcher_platform_clear_no_drag(plat);
+         launcher_platform_set_drag_band(plat, o.y + h);
+         right_edge = std::min(right_edge, shell_window_buttons(plat, th, h) - px(16.0f));
+     }
++    bool show_kicker = true, short_pill = false;
++    float tab_pad = px(14.0f);
++    auto tabs_fit = [&] {
++        const float pw = pill_width(short_pill ? pill_short : pill);
++        return o.x + brand_width(show_kicker) + tabs_text + tabs_n * tab_pad * 2.0f <= right_edge - pw - px(16.0f);
++    };
++    if (!tabs_fit()) show_kicker = false;
++    if (!tabs_fit()) short_pill = true;
++    if (!tabs_fit()) tab_pad = px(8.0f);
++
++    // Brand: icon, name, and the handwritten line under it (beside it in
++    // the slim strip).
++    float x = o.x;
++    if (g_shell_art.icon.id) {
++        dl->AddImageRounded(tid(g_shell_art.icon), ImVec2(x, mid - icon_side * 0.5f),
++                            ImVec2(x + icon_side, mid + icon_side * 0.5f), ImVec2(0, 0), ImVec2(1, 1),
++                            IM_COL32_WHITE, px(frameless ? 7.0f : 10.0f));
++    }
++    const float brand_x = x + icon_w;
++    if (frameless) {
++        shell_text(dl, g_shell_brand, ImVec2(brand_x, mid - bsz.y * 0.5f), imcol(th.accent), brand, nullptr, bscale);
++        if (show_kicker && s->kicker[0])
++            shell_text(dl, g_shell_kicker_sm, ImVec2(brand_x + bsz.x + px(10.0f), mid - ksz.y * 0.5f + px(2.0f)),
++                       imcol(th.text_muted), s->kicker);
++    } else {
++        const bool kick = show_kicker && s->kicker[0];
++        const float block = bsz.y + (kick ? ksz.y - px(4.0f) : 0.0f);
++        const float y = mid - block * 0.5f;
++        shell_text(dl, g_shell_brand, ImVec2(brand_x, y), imcol(th.accent), brand);
++        if (kick)
++            shell_text(dl, g_shell_kicker_sm, ImVec2(brand_x, y + bsz.y - px(4.0f)), imcol(th.text_muted), s->kicker);
++    }
++    x += brand_width(show_kicker);
++
++    // Status pill, at the right, before the tabs so they know where to stop.
++    const char* pill_text = short_pill ? pill_short : pill;
+     float pill_x = right_edge;
+-    if (pill[0]) {
+-        const ImVec2 psz = ImGui::CalcTextSize(pill);
+-        const float ph = px(frameless ? 28.0f : 32.0f), pad = px(14.0f), dot_w = disc ? px(14.0f) : 0.0f;
+-        const float pw = psz.x + pad * 2.0f + dot_w;
+-        pill_x = right_edge - pw;
+-        const ImVec2 a(pill_x, mid - ph * 0.5f), b(right_edge, mid + ph * 0.5f);
+-        dl->AddRectFilled(a, b, imcol(th.panel, 0.75f), ph * 0.5f);
+-        dl->AddRect(a, b, imcol(th.border), ph * 0.5f, 0, px(1.0f));
+-        if (disc) dl->AddCircleFilled(ImVec2(a.x + pad + px(3.0f), mid), px(3.5f), imcol(dot), 12);
+-        dl->AddText(ImVec2(a.x + pad + dot_w, mid - psz.y * 0.5f), imcol(th.text_muted), pill);
++    if (pill_text[0]) {
++        const ImVec2 psz = ImGui::CalcTextSize(pill_text);
++        pill_x = right_edge - pill_width(pill_text);
++        const ImVec2 a(pill_x, mid - pill_h * 0.5f), b(right_edge, mid + pill_h * 0.5f);
++        dl->AddRectFilled(a, b, imcol(th.panel, 0.75f), pill_h * 0.5f);
++        dl->AddRect(a, b, imcol(th.border), pill_h * 0.5f, 0, px(1.0f));
++        if (disc) dl->AddCircleFilled(ImVec2(a.x + pill_pad + px(3.0f), mid), px(3.5f), imcol(dot), 12);
++        dl->AddText(ImVec2(a.x + pill_pad + dot_w, mid - psz.y * 0.5f), imcol(th.text_muted), pill_text);
++        if (short_pill && strcmp(pill_text, pill) != 0) {   // the words it gave up, on hover
++            if (frameless) launcher_platform_add_no_drag(plat, a.x, a.y, b.x, b.y);
++            if (ImGui::IsMouseHoveringRect(a, b)) ImGui::SetTooltip("%s", pill);
++        }
+     }
+ 
+     // Tabs. Each is a button in the nav order, so a pad or the keyboard walks
+@@ -391,12 +431,11 @@ void shell_draw_header(LauncherModel* m, const LauncherTheme& th) {
+     const bool locked = m->view == LNG_VIEW_LOBBY;   // a seat is left from the footer
+     const float now = (float)ImGui::GetTime();
+     const float pulse = ui_motion::reduced() ? 1.0f : 0.75f + 0.25f * std::sin(now * 2.2f);
+-    ImFont* tf = g_shell_bold;
+     for (int tab = 0; tab < SHELL_TAB__COUNT; ++tab) {
+         if (!shell_tab_offered(m, tab)) continue;
+         const char* label = ui_text(shell_tab_label(tab));
+         const ImVec2 tsz = shell_text_size(tf, label);
+-        const float pad = px(14.0f);
++        const float pad = tab_pad;
+         const float tw = tsz.x + pad * 2.0f;
+         if (x + tw > pill_x - px(16.0f)) break;   // narrow window: the rest are cut
+         ImGui::SetCursorScreenPos(ImVec2(x, o.y));
+@@ -606,11 +645,30 @@ void shell_draw_picture_card(LauncherModel* m, const LauncherTheme& th, float w)
+     const char* note = cur == 0 ? "Native resolution, as the PlayStation drew it."
+                      : cur == 1 ? "High resolution, corrected geometry and filtering."
+                                 : "Custom: set in Settings.";
+-    shell_text(dl, nullptr, ImVec2(o.x + pad, o.y + pad + px(22.0f)), imcol(th.text_muted), ui_text(note));
+     // Faithful | Best, a segmented control on the right.
+     const char* names[2] = {ui_text("Faithful"), ui_text("Best")};
+     bool tip = false;
+     const float seg_w = px(104.0f), seg_h = px(36.0f);
++    // The note keeps clear of the control: it wraps onto a second line where
++    // the card is narrow, and only then is cut short.
++    const float note_w = std::max(px(40.0f), w - pad * 2.0f - seg_w * 2.0f - px(16.0f));
++    const float note_y = o.y + pad + px(22.0f);
++    const std::string text = ui_text(note);
++    if (ImGui::CalcTextSize(text.c_str()).x <= note_w) {
++        shell_text(dl, nullptr, ImVec2(o.x + pad, note_y), imcol(th.text_muted), text.c_str());
++    } else {
++        size_t cut = 0;   // the last space that still fits on the first line
++        for (size_t at = text.find(' '); at != std::string::npos; at = text.find(' ', at + 1)) {
++            if (ImGui::CalcTextSize(text.c_str(), text.c_str() + at).x > note_w) break;
++            cut = at;
++        }
++        const std::string first = cut ? text.substr(0, cut) : shell_fit_text(text.c_str(), note_w);
++        const std::string rest = cut ? shell_fit_text(text.c_str() + cut + 1, note_w) : std::string();
++        shell_text(dl, nullptr, ImVec2(o.x + pad, note_y - px(8.0f)), imcol(th.text_muted), first.c_str());
++        if (!rest.empty())
++            shell_text(dl, nullptr, ImVec2(o.x + pad, note_y - px(8.0f) + ImGui::GetTextLineHeight()),
++                       imcol(th.text_muted), rest.c_str());
++    }
+     const ImVec2 sa(o.x + w - pad - seg_w * 2.0f, o.y + (h - seg_h) * 0.5f);
+     dl->AddRectFilled(sa, ImVec2(sa.x + seg_w * 2.0f, sa.y + seg_h), imcol(th.background, 0.6f), seg_h * 0.5f);
+     for (int i = 0; i < 2; ++i) {
+diff --git a/src/common/launcher_ng_capi.c b/src/common/launcher_ng_capi.c
+index ded5d29f..f690c802 100644
+--- a/src/common/launcher_ng_capi.c
++++ b/src/common/launcher_ng_capi.c
+@@ -203,15 +203,28 @@ static int run_launcher(SDL_Window* borrowed_window,
+ 
+     launcher_boot_timing_mark("rui:run_window:enter");
+ 
++    /* The title's theme first: it decides whether the launcher's own window
++     * is created without the system frame ([shell] frame = borderless), and
++     * the size it opens at ([shell] window, window_min, window_fill). */
++    load_game_theme_from(assets_dir);
+     char window_size_path[1024] = {0};
+     int window_width = 1100, window_height = 880;
++    int window_min_w = 0, window_min_h = 0, window_fill = 0;
++    launcher_theme_game_window_policy(&window_width, &window_height,
++                                      &window_min_w, &window_min_h, &window_fill);
+     if (!borrowed_window && game && launcher_window_size_path(game->config_path, window_size_path,
+-                                          sizeof(window_size_path)))
+-        launcher_window_size_load(window_size_path, &window_width, &window_height);
+-    /* The title's theme first: it decides whether the launcher's own window
+-     * is created without the system frame ([shell] frame = borderless). */
+-    load_game_theme_from(assets_dir);
++                                          sizeof(window_size_path))) {
++        int saved_w = 0, saved_h = 0;
++        launcher_window_size_load(window_size_path, &saved_w, &saved_h);
++        if (saved_w && saved_h) {   /* the player's own size wins over the opening one */
++            window_width = saved_w;
++            window_height = saved_h;
++            window_fill = 0;
++        }
++    }
+     launcher_platform_request_frameless(!borrowed_window && launcher_theme_game_wants_frameless());
++    if (!borrowed_window)
++        launcher_platform_request_window_policy(window_min_w, window_min_h, window_fill);
+     LauncherPlatform plat = {0};
+     const bool opened = borrowed_window
+         ? launcher_platform_open_on_window(&plat, borrowed_window)
+diff --git a/src/common/launcher_platform.h b/src/common/launcher_platform.h
+index 35ce56db..65b1257c 100644
+--- a/src/common/launcher_platform.h
++++ b/src/common/launcher_platform.h
+@@ -56,6 +56,12 @@ typedef struct LauncherPlatform {
+     bool  scale_changed;   // set for one frame after a DPI/monitor change
+     bool  size_changed;    // set for one frame after a resize
+     bool  should_quit;     // window close requested
++
++    // Smallest size the window may be dragged to, in logical units (0 = no
++    // floor beyond the system's). Set from launcher_platform_request_window_policy;
++    // kept in window coordinates for the scale it was last applied at.
++    int   min_logical_w, min_logical_h;
++    float min_applied_scale;
+ } LauncherPlatform;
+ 
+ // Create the window (RESIZABLE + HIGH_PIXEL_DENSITY) and a GL 3.3 core context.
+@@ -115,6 +121,16 @@ bool launcher_platform_set_frameless(LauncherPlatform* p, bool on);
+ // The request is used up by that one window.
+ void launcher_platform_request_frameless(bool on);
+ bool launcher_platform_frameless(const LauncherPlatform* p);
++// Size policy for the NEXT launcher_platform_open window; used up by it, like
++// the frameless request. All zero (the default) changes nothing.
++//   min_w, min_h   the smallest logical size the window can be resized to,
++//                  for a layout that cannot hold together below it. Never
++//                  more than the work area, and kept across monitor changes.
++//   fill_percent   open bigger than the size asked for on a roomy display:
++//                  grow it, keeping its shape, until it fills this share of
++//                  the work area. Pass 0 to restore a size the player chose.
++// The size asked for is still the starting point and is raised to the minimum.
++void launcher_platform_request_window_policy(int min_w, int min_h, int fill_percent);
+ // Logical units from the window's top: the band that drags the window.
+ void launcher_platform_set_drag_band(LauncherPlatform* p, float height);
+ // Rectangles (logical units) inside the band that are buttons, not the bar.
+diff --git a/src/common/launcher_platform_sdl2.c b/src/common/launcher_platform_sdl2.c
+index 92eced80..ab3e9d16 100644
+--- a/src/common/launcher_platform_sdl2.c
++++ b/src/common/launcher_platform_sdl2.c
+@@ -91,6 +91,19 @@ static bool window_usable_bounds(SDL_Window* window, SDL_Rect* out) {
+     return out->w > 0 && out->h > 0;
+ }
+ 
++#include "launcher_window_policy.h"
++
++// The work area and the frame the window's own decorations take from it, for
++// the size policy (launcher_window_policy.h).
++static bool policy_bounds(LauncherPlatform* p, SDL_Rect* usable, int* frame_w, int* frame_h) {
++    int t = 0, l = 0, b = 0, r = 0;
++    if (!window_usable_bounds(p->window, usable)) return false;
++    SDL_GetWindowBordersSize(p->window, &t, &l, &b, &r);
++    *frame_w = l + r;
++    *frame_h = t + b;
++    return true;
++}
++
+ // Centre the whole FRAME in the work area, never letting the caption cross the
+ // top edge. Called before a maximize too, so Restore lands somewhere sane.
+ static void place_window(SDL_Window* window, const SDL_Rect* usable, int w, int h,
+@@ -319,6 +332,21 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+ 
+     launcher_platform_refresh_metrics(p);
+ 
++    // The title's size policy (launcher_platform_request_window_policy): a
++    // bigger opening size on a roomy display, and a floor under resizing.
++    p->min_logical_w = s_policy_min_w;
++    p->min_logical_h = s_policy_min_h;
++    {
++        const int fill = s_policy_fill;
++        SDL_Rect usable = {0};
++        int frame_w = 0, frame_h = 0;
++        const bool have = policy_bounds(p, &usable, &frame_w, &frame_h);
++        s_policy_min_w = s_policy_min_h = s_policy_fill = 0;
++        lng_policy_opening_size(&logical_w, &logical_h, fill, p->min_logical_w, p->min_logical_h,
++                                have ? &usable : NULL, frame_w, frame_h, p->input_scale);
++        lng_policy_apply_min(p, have ? &usable : NULL, frame_w, frame_h);
++    }
++
+     // The window was created `logical_w` PIXELS wide. Where the point/pixel
+     // split is synthesized (Windows, X11) that is only logical_w/scale logical
+     // units — a 1100-unit layout arriving in 733 of them drops straight to the
+@@ -491,6 +519,15 @@ void launcher_platform_refresh_metrics(LauncherPlatform* p) {
+     }
+     if (p->logical_w > 0)
+         p->input_scale = (float)win_w / (float)p->logical_w;
++    // A move to a monitor with another scale: the floor is in window
++    // coordinates, so it is set again for the new one.
++    if ((p->min_logical_w > 0 || p->min_logical_h > 0) &&
++        (p->input_scale > p->min_applied_scale + 0.01f || p->input_scale < p->min_applied_scale - 0.01f)) {
++        SDL_Rect usable = {0};
++        int frame_w = 0, frame_h = 0;
++        const bool have = policy_bounds(p, &usable, &frame_w, &frame_h);
++        lng_policy_apply_min(p, have ? &usable : NULL, frame_w, frame_h);
++    }
+ }
+ 
+ void launcher_platform_present(LauncherPlatform* p) {
+diff --git a/src/common/launcher_platform_sdl3.c b/src/common/launcher_platform_sdl3.c
+index 13edf6f7..bbc56cfb 100644
+--- a/src/common/launcher_platform_sdl3.c
++++ b/src/common/launcher_platform_sdl3.c
+@@ -83,6 +83,19 @@ static bool window_usable_bounds(SDL_Window* window, SDL_Rect* out) {
+     return out->w > 0 && out->h > 0;
+ }
+ 
++#include "launcher_window_policy.h"
++
++// The work area and the frame the window's own decorations take from it, for
++// the size policy (launcher_window_policy.h).
++static bool policy_bounds(LauncherPlatform* p, SDL_Rect* usable, int* frame_w, int* frame_h) {
++    int t = 0, l = 0, b = 0, r = 0;
++    if (!window_usable_bounds(p->window, usable)) return false;
++    SDL_GetWindowBordersSize(p->window, &t, &l, &b, &r);
++    *frame_w = l + r;
++    *frame_h = t + b;
++    return true;
++}
++
+ // Centre the whole FRAME in the work area, never letting the caption cross the
+ // top edge. Called before a maximize too, so Restore lands somewhere sane.
+ static void place_window(SDL_Window* window, const SDL_Rect* usable, int w, int h,
+@@ -257,6 +270,21 @@ bool launcher_platform_open(LauncherPlatform* p, const char* title,
+ 
+     launcher_platform_refresh_metrics(p);
+ 
++    // The title's size policy (launcher_platform_request_window_policy): a
++    // bigger opening size on a roomy display, and a floor under resizing.
++    p->min_logical_w = s_policy_min_w;
++    p->min_logical_h = s_policy_min_h;
++    {
++        const int fill = s_policy_fill;
++        SDL_Rect usable = {0};
++        int frame_w = 0, frame_h = 0;
++        const bool have = policy_bounds(p, &usable, &frame_w, &frame_h);
++        s_policy_min_w = s_policy_min_h = s_policy_fill = 0;
++        lng_policy_opening_size(&logical_w, &logical_h, fill, p->min_logical_w, p->min_logical_h,
++                                have ? &usable : NULL, frame_w, frame_h, p->input_scale);
++        lng_policy_apply_min(p, have ? &usable : NULL, frame_w, frame_h);
++    }
++
+     // The window was created `logical_w` PIXELS wide. Where the point/pixel
+     // split is synthesized (Windows, X11) that is only logical_w/scale logical
+     // units — a 1100-unit layout arriving in 733 of them drops straight to the
+@@ -325,6 +353,15 @@ void launcher_platform_refresh_metrics(LauncherPlatform* p) {
+     }
+     if (p->logical_w > 0)
+         p->input_scale = (float)win_w / (float)p->logical_w;
++    // A move to a monitor with another scale: the floor is in window
++    // coordinates, so it is set again for the new one.
++    if ((p->min_logical_w > 0 || p->min_logical_h > 0) &&
++        (p->input_scale > p->min_applied_scale + 0.01f || p->input_scale < p->min_applied_scale - 0.01f)) {
++        SDL_Rect usable = {0};
++        int frame_w = 0, frame_h = 0;
++        const bool have = policy_bounds(p, &usable, &frame_w, &frame_h);
++        lng_policy_apply_min(p, have ? &usable : NULL, frame_w, frame_h);
++    }
+ }
+ 
+ void launcher_platform_present(LauncherPlatform* p) {
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 8b89f2c3..cd64d44b 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -295,6 +295,9 @@ static int shell_entry(const char* line, const char* end, LauncherShell* out) {
+         {"headline", out->headline, sizeof out->headline, 0},
+         {"best_resolution", out->best_resolution, sizeof out->best_resolution, 0},
+         {"frame", out->frame, sizeof out->frame, 0},
++        {"window", out->window, sizeof out->window, 0},
++        {"window_min", out->window_min, sizeof out->window_min, 0},
++        {"window_fill", out->window_fill, sizeof out->window_fill, 0},
+     };
+     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+         if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
+@@ -330,6 +333,30 @@ int launcher_theme_game_wants_frameless(void) {
+     return g_game_shell.style[0] && strcmp(g_game_shell.frame, "borderless") == 0;
+ }
+ 
++static int shell_size(const char* text, int* w, int* h) {
++    int a = 0, b = 0;
++    char tail = 0;
++    if (!text[0] || sscanf(text, "%dx%d%c", &a, &b, &tail) != 2) return 0;
++    if (a < 320 || b < 240 || a > 16384 || b > 16384) return 0;
++    *w = a;
++    *h = b;
++    return 1;
++}
++
++int launcher_theme_game_window_policy(int* w, int* h, int* min_w, int* min_h, int* fill_percent) {
++    int any = 0, f = 0;
++    char tail = 0;
++    if (!g_game_shell.style[0]) return 0;
++    if (w && h) any |= shell_size(g_game_shell.window, w, h);
++    if (min_w && min_h) any |= shell_size(g_game_shell.window_min, min_w, min_h);
++    if (fill_percent && g_game_shell.window_fill[0] &&
++        sscanf(g_game_shell.window_fill, "%d%c", &f, &tail) == 1 && f >= 0 && f <= 100) {
++        *fill_percent = f;
++        any = 1;
++    }
++    return any;
++}
++
+ // ---- [update]
+ static int update_entry(const char* line, const char* end, LauncherUpdateSource* out) {
+     const char* eq = memchr(line, '=', (size_t)(end - line));
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 34182440..93828ded 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -95,12 +95,21 @@ const LauncherSound* launcher_theme_game_sound(void);
+ //                                            ; others listed also count as Best
+ //   frame        = borderless                ; no system title bar: the header drags
+ //                                            ; the window and carries its buttons
++//   window       = 1440x900                  ; logical size the launcher first opens
++//                                            ; at (default 1100x880); a size the
++//                                            ; player left it at wins from then on
++//   window_min   = 1180x720                  ; smallest it can be resized to, for a
++//                                            ; layout that needs the room
++//   window_fill  = 72                        ; first open on a roomy display: grow,
++//                                            ; keeping the shape, to this percent of
++//                                            ; the work area (default: don't grow)
+ typedef struct {
+     char style[16];
+     char scene[96], logo[96], icon[96], display_font[96], kicker_font[96];
+     char brand[48], kicker[96], headline[128];
+     char best_resolution[64];
+     char frame[16];
++    char window[24], window_min[24], window_fill[8];
+ } LauncherShell;
+ 
+ int launcher_shell_parse(const char* text, LauncherShell* out);
+@@ -108,6 +117,10 @@ const LauncherShell* launcher_theme_game_shell(void);
+ /* [shell] style set and frame = borderless: the launcher draws its own title
+  * strip, so its window is created without the system frame. */
+ int launcher_theme_game_wants_frameless(void);
++/* [shell] window, window_min and window_fill, each left unchanged when absent
++ * or malformed (sizes are WxH in logical units, fill a percent). Returns
++ * nonzero when the title set any of them. */
++int launcher_theme_game_window_policy(int* w, int* h, int* min_w, int* min_h, int* fill_percent);
+ 
+ // [update]: where the launcher's opt-in "Check for updates" looks (see
+ // launcher_update.h). Off unless both keys are set; the player still turns the
+diff --git a/src/common/launcher_window_policy.h b/src/common/launcher_window_policy.h
+new file mode 100644
+index 00000000..2389f607
+--- /dev/null
++++ b/src/common/launcher_window_policy.h
+@@ -0,0 +1,59 @@
++// launcher_window_policy.h — the opening size and minimum size of the
++// launcher's own window, shared by the SDL2 and SDL3 platform layers.
++//
++// Included by launcher_platform_sdl2.c and launcher_platform_sdl3.c only, after
++// they have included SDL. Everything here works in window coordinates, which
++// are pixels on Windows and X11 and points where SDL reports a split, so
++// `scale` is LauncherPlatform.input_scale: window coordinates per logical unit.
++
++#ifndef LAUNCHER_WINDOW_POLICY_H
++#define LAUNCHER_WINDOW_POLICY_H
++
++static int s_policy_min_w = 0, s_policy_min_h = 0, s_policy_fill = 0;
++
++void launcher_platform_request_window_policy(int min_w, int min_h, int fill_percent) {
++    s_policy_min_w = min_w > 0 ? min_w : 0;
++    s_policy_min_h = min_h > 0 ? min_h : 0;
++    s_policy_fill = fill_percent > 0 ? (fill_percent > 100 ? 100 : fill_percent) : 0;
++}
++
++// The opening logical size. A roomy display grows the requested size, keeping
++// its shape, to `fill` percent of the work area that is left once the window's
++// frame is paid for; it is never shrunk here (fit_window_to_display handles a
++// display that is too small). Then the minimum is applied.
++static void lng_policy_opening_size(int* logical_w, int* logical_h, int fill,
++                                    int min_w, int min_h, const SDL_Rect* usable,
++                                    int frame_w, int frame_h, float scale) {
++    if (fill > 0 && usable && usable->w > frame_w && usable->h > frame_h &&
++        scale > 0.0f && *logical_w > 0 && *logical_h > 0) {
++        const float room_w = (float)(usable->w - frame_w) / scale * (float)fill / 100.0f;
++        const float room_h = (float)(usable->h - frame_h) / scale * (float)fill / 100.0f;
++        const float aspect = (float)*logical_w / (float)*logical_h;
++        float w = room_w, h = room_w / aspect;
++        if (h > room_h) { h = room_h; w = room_h * aspect; }
++        if (w > (float)*logical_w) {
++            *logical_w = (int)w;
++            *logical_h = (int)h;
++        }
++    }
++    if (*logical_w < min_w) *logical_w = min_w;
++    if (*logical_h < min_h) *logical_h = min_h;
++}
++
++// SDL's minimum is in window coordinates, so it is set again whenever the
++// scale changes (a move to another monitor), and never asks for more than the
++// work area can hold, which would leave the window unable to fit at all.
++static void lng_policy_apply_min(LauncherPlatform* p, const SDL_Rect* usable,
++                                 int frame_w, int frame_h) {
++    int w, h;
++    const float scale = p->input_scale > 0.0f ? p->input_scale : 1.0f;
++    if (!p->window || (p->min_logical_w <= 0 && p->min_logical_h <= 0)) return;
++    w = (int)((float)p->min_logical_w * scale + 0.5f);
++    h = (int)((float)p->min_logical_h * scale + 0.5f);
++    if (usable && usable->w > frame_w && w > usable->w - frame_w) w = usable->w - frame_w;
++    if (usable && usable->h > frame_h && h > usable->h - frame_h) h = usable->h - frame_h;
++    SDL_SetWindowMinimumSize(p->window, w > 0 ? w : 0, h > 0 ? h : 0);
++    p->min_applied_scale = scale;
++}
++
++#endif
+diff --git a/src/proto_main.c b/src/proto_main.c
+index 6c4b615f..9d20c419 100644
+--- a/src/proto_main.c
++++ b/src/proto_main.c
+@@ -1001,7 +1001,10 @@ int main(int argc, char** argv) {
+ 
+     LauncherPlatform plat;
+     launcher_platform_request_frameless(launcher_theme_game_wants_frameless());
+-    if (!launcher_platform_open(&plat, title, 1100, 880)) {
++    int open_w = 1100, open_h = 880, min_w = 0, min_h = 0, fill = 0;
++    launcher_theme_game_window_policy(&open_w, &open_h, &min_w, &min_h, &fill);
++    launcher_platform_request_window_policy(min_w, min_h, fill);
++    if (!launcher_platform_open(&plat, title, open_w, open_h)) {
+         fprintf(stderr, "[proto] platform init failed; a real host would boot as if skipped.\n");
+         return 2;
+     }
+diff --git a/tests/launcher_netplay_handoff_test.c b/tests/launcher_netplay_handoff_test.c
+index c47067db..bab90f28 100644
+--- a/tests/launcher_netplay_handoff_test.c
++++ b/tests/launcher_netplay_handoff_test.c
+@@ -24,6 +24,7 @@ static bool hidden_window;
+ static const char* assets_directory;
+ void launcher_platform_set_hidden_window(bool value) { hidden_window=value; }
+ void launcher_platform_request_frameless(bool value) { (void)value; }
++void launcher_platform_request_window_policy(int min_w, int min_h, int fill) { (void)min_w; (void)min_h; (void)fill; }
+ void launcher_backend_set_assets_directory(const char* directory) { assets_directory=directory; }
+ bool launcher_platform_open_on_window(LauncherPlatform* p, SDL_Window* window) {
+     (void)p;(void)window;abort();return false;
+diff --git a/tests/launcher_settings_test.c b/tests/launcher_settings_test.c
+index 3933dbce..09802b02 100644
+--- a/tests/launcher_settings_test.c
++++ b/tests/launcher_settings_test.c
+@@ -38,6 +38,7 @@ void launcher_platform_set_icon(LauncherPlatform* p, const char* icon) { (void)p
+ void launcher_platform_set_quit_sdl(bool value) { (void)value; }
+ void launcher_platform_set_hidden_window(bool value) { (void)value; }
+ void launcher_platform_request_frameless(bool value) { (void)value; }
++void launcher_platform_request_window_policy(int min_w, int min_h, int fill) { (void)min_w; (void)min_h; (void)fill; }
+ void launcher_backend_set_assets_directory(const char* directory) { (void)directory; }
+ void launcher_boot_timing_mark(const char* phase) { (void)phase; }
+ int launcher_file_picker_selftest(void) { return 0; }
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index 30fd202a..a6ee21bc 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -123,10 +123,19 @@ static int test_shell_frame(void) {
+     return expect(strcmp(s.frame, "borderless") == 0, "[shell] frame");
+ }
+ 
++static int test_shell_window(void) {
++    LauncherShell s;
++    launcher_shell_parse("[shell]\nstyle = expedition\nwindow = 1440x900\n"
++                         "window_min = 1100x700 ; floor\nwindow_fill = 75\n", &s);
++    return expect(strcmp(s.window, "1440x900") == 0 && strcmp(s.window_min, "1100x700") == 0 &&
++                  strcmp(s.window_fill, "75") == 0, "[shell] window, window_min, window_fill");
++}
++
+ int main(void) {
+     int ok = 1;
+     ok &= test_update_section();
+     ok &= test_shell_frame();
++    ok &= test_shell_window();
+     ok &= test_accent_hex_applies();
+     ok &= test_alpha_suffix_applies();
+     ok &= test_unset_token_keeps_scheme();

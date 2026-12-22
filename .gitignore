@@ -2,6 +2,7 @@ build/
 disc/
 saves/
 *.mcr
+*.mcd
 # Pipeline scratch: AOT work dirs hold disc-derived records (code bytes). Never commit.
 .cache/
 # Release packaging output and work dirs
@@ -9,3 +10,7 @@ dist/
 build-package/
 # Personal dev notes and screenshots stay local
 NotesDev/
+# Reports the game writes when run from the project folder
+psx_freeze_heartbeat.json
+psx_last_run_report.json
+60fps-record-*
