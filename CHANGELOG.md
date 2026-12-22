@@ -18,6 +18,8 @@ All notable changes to Smashing are recorded here. The format follows
   PlayStation pixel, and now place it between the two game frames.
   Their textures also follow the two game frames, so one half no longer shifts
   on its own.
+- 3D textures: one half of a flat piece, like a turtle's shell, no longer jumps
+  by a texel. This was the PC renderer, with 60 FPS on or off.
 - 60 FPS: Grin and Capybara It now runs at 60. Its rain kept the whole level at
   30.
 - Level select: picking a level while inside the Comvee (the Game Select
