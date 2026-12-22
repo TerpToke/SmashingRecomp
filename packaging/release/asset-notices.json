@@ -79,6 +79,16 @@
       }
     ]
   },
+  "d23dbd02ceca7dbdea9ba7e874c44bffceea49f6268bb4ace5e57e61aa1580ef": {
+    "component": "Smashing picture frame",
+    "upstream": "Smashing project: art/frame_master.png, art/frame_slim_master.png",
+    "notices": [
+      {
+        "file": "notices/SMASHING-FRAME-NOTICE.txt",
+        "sha256": "a3c2c579896169f21d652a9039bedb922a9cbfccce197865c04b3cc17e535727"
+      }
+    ]
+  },
   "178586e9a1920c27898b79dbe476c4d0d63fa667cbd3deaf4a28ab7615a934c9": {
     "component": "Smashing controller and memory card pictures",
     "upstream": "Smashing project: art/controller_master.png, art/memcard_master.png",

@@ -13,6 +13,22 @@ All notable changes to Smashing are recorded here. The format follows
   them around, zoom in, watch the walks that were made for them, or switch to
   the PlayStation look. The models are read from your own disc when you open
   the tab, and nothing from it is copied or shipped.
+- Eight more finds under the family: a female bongo with a run of her own, a
+  raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
+  a vine sap icon, and a file called JON with Eliza inside.
+- Eleven recordings nothing in the game seems to play, ready to listen to on
+  the same tab. They have no names yet. They need a .cue with its .bin, or a
+  .chd, because an .iso leaves them out.
+- Seven pictures the game never shows: a forest crossroads with an animal on
+  every sign, two "We Win!" cards and a "We have to Start Over!".
+- A title tune and a drum loop nothing plays, put together from the notes and
+  instruments on your disc, and 28 unused sounds on pads you can press.
+- Two moves the game never asks for: Donnie with a big swing, and Eliza
+  tapping her foot at you.
+- A green and gold frame around whatever you're looking at on that tab, with a
+  different animal's track in each corner.
+- Notes on the finds you can't look at: the hidden reset, the game playing
+  itself, a room with no way in, and what is left of a cheat room.
 
 ## [0.5.0] - 2026-12-22
 
