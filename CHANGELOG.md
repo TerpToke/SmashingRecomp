@@ -40,6 +40,12 @@ All notable changes to Smashing are recorded here. The format follows
   itself, a room with no way in, seven animals who all share one drum, what is
   left of a cheat room, a menu that is loaded and never drawn, four more
   languages for the memory card, and lightning that never strikes.
+- A play log for checking those finds against the game itself. It's in the Mods
+  tab under Diagnostics and off until you turn it on. While you play, it notes
+  every model, move, sound, voice line, tune and picture the game uses, adds
+  that up over all your sessions, and writes the result to
+  `hidden-finds-log.txt` beside the exe: which finds the game used after all,
+  and which levels you've covered. It stays on your PC.
 
 ## [0.5.0] - 2026-12-22
 

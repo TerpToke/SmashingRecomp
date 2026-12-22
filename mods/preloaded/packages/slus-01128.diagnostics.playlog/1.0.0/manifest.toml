@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.diagnostics.playlog"
+version = "1.0.0"
+name = "Play log"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "play_log"
+name = "Play log"
+description = "Notes every model, move, sound, voice line, tune and picture the game uses while you play, and checks them against the Hidden Finds. Just play: it adds up over all your sessions, and the result is hidden-finds-log.txt, beside the game's exe. Nothing leaves your PC."
+group = "Diagnostics"
+default_enabled = false
+
+[[plugin]]
+feature = "play_log"
+id = "slus-01128.diagnostics.playlog"

@@ -159,6 +159,8 @@ constexpr uint32_t entry_for(int level) { return level == kLevelThroneRoom ? 2 :
 
 std::atomic<int> g_enabled{0};
 std::atomic<int> g_pending{-1};
+unsigned g_jumps = 0;       // emulation thread only
+int g_jumped_to = -1;
 
 void on_frame_level_change(CPUState *cpu, uint32_t) {
     const uint32_t state = psx_mod_read_word(kLevelStatePtr);
@@ -168,6 +170,8 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
     // A change the game already started finishes first; ours waits a frame.
     if (psx_mod_read_word(state + 0x18) & 3u) return;
     if (!g_pending.compare_exchange_strong(level, -1)) return;  // re-picked meanwhile
+    ++g_jumps;
+    g_jumped_to = level;
     psx_mod_call_guest(cpu, kFnSetLens, cpu->gpr[31], kLensNormal, 0, 0, 0);
     psx_mod_call_guest(cpu, kFnGoToLevel, cpu->gpr[31], (uint32_t)level,
                        entry_for(level), 0, 0);
@@ -198,4 +202,8 @@ int smashing_levelselect_go(int level) {
         return 0;
     g_pending.store(level, std::memory_order_relaxed);
     return 1;
+}
+unsigned smashing_levelselect_jumps(int *level) {
+    *level = g_jumped_to;
+    return g_jumps;
 }
