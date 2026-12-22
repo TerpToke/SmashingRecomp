@@ -1,0 +1,75 @@
+diff --git a/docs/RENDER_THREAD.md b/docs/RENDER_THREAD.md
+index b2bfd7b9..cfa77f0a 100644
+--- a/docs/RENDER_THREAD.md
++++ b/docs/RENDER_THREAD.md
+@@ -290,8 +290,9 @@ frames down from their deadline (recorded, reached by the render thread,
+ handed over, shown, GPU done; p10..max) and attributes frames handed over
+ more than 1.5 ms late to render ops and present stages. `{"cmd":"present_seq","start":N}` /
+ `{"cmd":"present_seq","get":i}` capture the next N displayed images in
+-display order (native source crops and display-rate in-betweens, read back
+-on the render thread when composed).
++display order (kind 0 the game's image, 1 a presentation provider's image,
++2 a display-rate in-between), read back on whichever thread owns GL when the
++image is composed, so they also work without the render thread.
+ The pacer event and render-operation rings and GPU latency queries are recorded
+ only when development diagnostics are compiled in (`PSX_DEBUG_TOOLS`); ordinary
+ player builds retain presentation scheduling without recording these rings.
+diff --git a/runtime/src/debug_server.c b/runtime/src/debug_server.c
+index 0f06353f..4cd6748b 100644
+--- a/runtime/src/debug_server.c
++++ b/runtime/src/debug_server.c
+@@ -11963,7 +11963,7 @@ static void handle_gl_fbo_peek(int id, const char *json)
+  * presentation_gpu.h) in native VRAM pixels. present_shot only ever sees
+  * native presents; this is how an in-between image is inspected. */
+ /* present_seq: {"cmd":"present_seq","start":N} captures the next N displayed
+- * images (native source crops, kind 0, and in-betweens, kind 1) in display
++ * images (kind 0 game image, 1 provider image, 2 display-rate in-between) in display
+  * order; {"cmd":"present_seq","get":i} returns image i (w, h, kind, t_ns,
+  * rgba hex, rows bottom-up); {"cmd":"present_seq"} the count. */
+ extern void psx_present_seq_start(int n);
+diff --git a/runtime/src/gpu_gl_renderer.c b/runtime/src/gpu_gl_renderer.c
+index a7082982..b36e0145 100644
+--- a/runtime/src/gpu_gl_renderer.c
++++ b/runtime/src/gpu_gl_renderer.c
+@@ -10431,7 +10431,10 @@ static void present_vram_impl(int disp_x, int disp_y, int w, int h, int linear,
+         present_target_quad(src_tex, tw, th,
+                             src_x, src_y, w, h, linear, lx, ly, lw, lh, 1, 1, src_scale);
+         postfx_note_source(src_fbo, src_tex, tw, th, src_x, src_y, w, h);
+-        if (rth_replaying()) seq_grab(src_fbo, src_x, src_y, w, h, src_scale, 0);
++        /* Every composed present, on whichever thread owns GL now (the render
++         * thread, or the emulation thread without one): kind 1 when a
++         * presentation provider supplied the image, 0 for the game's own. */
++        seq_grab(src_fbo, src_x, src_y, w, h, src_scale, geometry ? 1 : 0);
+     }
+     PSTAGE(2);
+     pres_record(geometry?GL_PRES_GEOMETRY:GL_PRES_VRAM, disp_x, disp_y, w, h, lx, ly, lw, lh);
+diff --git a/runtime/src/presentation_gpu.inc b/runtime/src/presentation_gpu.inc
+index c5f6f930..1cb2a0ec 100644
+--- a/runtime/src/presentation_gpu.inc
++++ b/runtime/src/presentation_gpu.inc
+@@ -415,7 +415,7 @@ static uint64_t presentation_display_tick(void *user, uint64_t now) {
+         presentation_display_cancel();
+         return 0;
+     }
+-    seq_grab(s_pgpu_fbo, crop[0], crop[1], crop[2], crop[3], s_pgpu_scale, 1);
++    seq_grab(s_pgpu_fbo, crop[0], crop[1], crop[2], crop[3], s_pgpu_scale, 2);
+     gl_present_swap_at(slot.target_ns, slot.expires_ns);
+     atomic_fetch_add(&s_display_rate_submitted, 1);
+ 
+@@ -753,10 +753,12 @@ int psx_presentation_gpu_render(const PsxPresentationTriangle *tri,uint32_t coun
+     PGPU_VULKAN_RETURN(vk_geometry_render(tri,count,mat,materials));
+     return pgpu_render(tri,count,mat,materials,0);
+ }
+-/* Display-sequence capture (debug server "present_seq"): the next N images
+- * the player sees, in display order -- each native image's source crop and
+- * each in-between -- read back on the render thread when composed, at the
+- * internal resolution. Rows bottom-up (glReadPixels). */
++/* Display-sequence capture (debug server "present_seq", title debug tools):
++ * the next N images the player sees, in display order, read back on the GL
++ * owner's thread when composed, at the internal resolution. kind 0 = the
++ * game's own image, 1 = a presentation provider's image, 2 = a display-rate
++ * in-between. A present skipped as identical is not an image. Rows bottom-up
++ * (glReadPixels). */
+ enum { SEQ_MAX = 32 };
+ static struct { uint8_t *px; int w, h, kind; uint64_t t; } s_seq[SEQ_MAX];
+ static _Atomic int s_seq_want, s_seq_n;

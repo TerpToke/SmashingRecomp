@@ -180,7 +180,7 @@ The first public release.
 - Updated to the latest recomp-ui: per-player controller types, linked seats
   and device options on the controller Configure page.
 
-## [0.1.0-playtest] - 2026-12-13
+## 0.1.0-playtest - 2026-12-13
 
 ### Added
 - The complete game, recompiled to run natively on Windows from the player's own
@@ -203,4 +203,3 @@ The first public release.
 [0.3.1]: ../../releases/tag/v0.3.1
 [0.3.0]: ../../releases/tag/v0.3.0
 [0.2.0]: ../../releases/tag/v0.2.0
-[0.1.0-playtest]: ../../releases/tag/v0.1.0-playtest

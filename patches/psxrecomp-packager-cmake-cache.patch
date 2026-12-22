@@ -1,0 +1,250 @@
+diff --git a/psxrecomp_cli.py b/psxrecomp_cli.py
+index f8a1c8be..48b92459 100755
+--- a/psxrecomp_cli.py
++++ b/psxrecomp_cli.py
+@@ -36,6 +36,8 @@ from sdk_progress import ProgressReporter  # noqa: E402
+ from disc_companion import CompanionError, inspect_companion  # noqa: E402
+ import psx_chd  # noqa: E402
+ from toolchain_pack import (  # noqa: E402
++    cmake_path,
++    drop_cmake_cache_on_compiler_change,
+     ensure_toolchain as _ensure_toolchain_pack,
+     resolve_toolchain_bin,
+     toolchain_bin_runs,
+@@ -661,7 +663,7 @@ def _build_recompiler_targets(
+             progress.log(f'Replacing emitters cmake generator "{cached_gen}" with Ninja…')
+             shutil.rmtree(build_dir, ignore_errors=True)
+             build_dir.mkdir(parents=True, exist_ok=True)
+-        gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"]
++        gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={cmake_path(ninja)}"]
+     elif sys.platform == "win32":
+         progress.log(
+             "warning: ninja not on PATH — emitters cmake may pick NMake Makefiles"
+@@ -676,10 +678,14 @@ def _build_recompiler_targets(
+         *gen,
+         "-DCMAKE_BUILD_TYPE=Release",
+     ]
++    cleared = drop_cmake_cache_on_compiler_change(
++        build_dir, {"CMAKE_C_COMPILER": clang_c, "CMAKE_CXX_COMPILER": clang_cxx})
++    if cleared:
++        progress.log(cleared)
+     if clang_c is not None:
+-        cmake_args.append(f"-DCMAKE_C_COMPILER={Path(clang_c).as_posix()}")
++        cmake_args.append(f"-DCMAKE_C_COMPILER={cmake_path(clang_c)}")
+     if clang_cxx is not None:
+-        cmake_args.append(f"-DCMAKE_CXX_COMPILER={Path(clang_cxx).as_posix()}")
++        cmake_args.append(f"-DCMAKE_CXX_COMPILER={cmake_path(clang_cxx)}")
+     # Portable llvm-mingw / cmake-clang-v1: static CRT so staged emitters need
+     # no MSYS2 GCC DLLs (same as tools/ci/build_emitters.sh).
+     if clang_c is not None or clang_cxx is not None:
+@@ -1646,7 +1652,7 @@ def _pack_sysroot_cmake_args(
+     sysroot = Path(clang_path).resolve().parent.parent / "sysroot"
+     if not (sysroot / "usr" / "include").is_dir():
+         return []
+-    return [f"-DCMAKE_SYSROOT={sysroot}", "-DOpenGL_GL_PREFERENCE=LEGACY"]
++    return [f"-DCMAKE_SYSROOT={cmake_path(sysroot)}", "-DOpenGL_GL_PREFERENCE=LEGACY"]
+ 
+ 
+ def _read_cmake_cache_entry(cache_file: Path, key: str) -> str:
+@@ -1714,18 +1720,22 @@ def _cmake_configure(
+             progress.log(f'Replacing cmake generator "{cached_gen}" with Ninja…')
+             shutil.rmtree(build_dir, ignore_errors=True)
+             build_dir.mkdir(parents=True, exist_ok=True)
+-        gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"]
++        gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={cmake_path(ninja)}"]
+     elif sys.platform == "win32":
+         progress.log(
+             "warning: ninja not on PATH — cmake may pick NMake Makefiles "
+             "(ensure cmake-clang-v1 bin is active)"
+         )
+ 
++    cleared = drop_cmake_cache_on_compiler_change(
++        build_dir, {"CMAKE_C_COMPILER": clang_c, "CMAKE_CXX_COMPILER": clang_cxx})
++    if cleared:
++        progress.log(cleared)
+     compiler_args: list[str] = []
+     if clang_c is not None:
+-        compiler_args.append(f"-DCMAKE_C_COMPILER={Path(clang_c).as_posix()}")
++        compiler_args.append(f"-DCMAKE_C_COMPILER={cmake_path(clang_c)}")
+     if clang_cxx is not None:
+-        compiler_args.append(f"-DCMAKE_CXX_COMPILER={Path(clang_cxx).as_posix()}")
++        compiler_args.append(f"-DCMAKE_CXX_COMPILER={cmake_path(clang_cxx)}")
+     compiler_args.extend(_pack_sysroot_cmake_args(clang_c, extra))
+ 
+     cmd = [
+@@ -2124,7 +2134,7 @@ def cmd_rebuild(args: argparse.Namespace, progress: ProgressReporter) -> int:
+     else:
+         for emitter_build in (bios_emitter.parent, bios_emitter.parent.parent):
+             if (emitter_build / "CMakeCache.txt").is_file():
+-                cmake_extra.append(f"-DPSXRECOMP_BIOS_EMITTER_BUILD_DIR={emitter_build}")
++                cmake_extra.append(f"-DPSXRECOMP_BIOS_EMITTER_BUILD_DIR={cmake_path(emitter_build)}")
+                 break
+     user_extra = list(args.cmake_extra or [])
+ 
+diff --git a/tools/package_title_release.py b/tools/package_title_release.py
+index 90774a0a..9b6006a3 100755
+--- a/tools/package_title_release.py
++++ b/tools/package_title_release.py
+@@ -76,6 +76,7 @@ TOOLS = Path(__file__).resolve().parent
+ FRAMEWORK = TOOLS.parent
+ sys.path.insert(0, str(TOOLS))
+ import runtime_hot_pgo
++from toolchain_pack import cmake_path, drop_cmake_cache_on_compiler_change
+ 
+ CHANNELS = ('public', 'playtest')
+ DIAGNOSTICS_DEFAULTS = {'recording': True, 'osd': False}
+@@ -588,6 +589,7 @@ class Context:
+ 
+ def build_emitters(ctx):
+     build = getattr(ctx, 'recompiler_build', None) or ctx.work / 'recompiler'
++    clear_cache_if_compilers_change(build, ctx.tc)
+     run([ctx.tc.cmake, '-S', FRAMEWORK / 'recompiler', '-B', build, '-G', ctx.tc.generator,
+          '-DCMAKE_BUILD_TYPE=Release'] + native_toolchain_args(ctx.tc),
+         'emitter configure', env=ctx.tc.env)
+@@ -672,10 +674,21 @@ def configured_cmake_value(build, filename, key):
+     return match.group(1)
+ 
+ 
++def clear_cache_if_compilers_change(build, toolchain):
++    """Before configuring an existing tree: see drop_cmake_cache_on_compiler_change."""
++    cleared = drop_cmake_cache_on_compiler_change(
++        build, {'CMAKE_C_COMPILER': toolchain.gcc, 'CMAKE_CXX_COMPILER': toolchain.gxx})
++    if cleared:
++        log(cleared)
++
++
+ def native_toolchain_args(toolchain):
+-    return ['-DCMAKE_C_COMPILER=' + toolchain.gcc,
+-            '-DCMAKE_CXX_COMPILER=' + toolchain.gxx,
+-            '-DCMAKE_MAKE_PROGRAM=' + toolchain.make]
++    # Spelled as CMake records them (cmake_path): C:\... here made every
++    # reconfigure of an existing build tree a "compiler change", which wipes
++    # the cache and drops the release -D options.
++    return ['-DCMAKE_C_COMPILER=' + cmake_path(toolchain.gcc),
++            '-DCMAKE_CXX_COMPILER=' + cmake_path(toolchain.gxx),
++            '-DCMAKE_MAKE_PROGRAM=' + cmake_path(toolchain.make)]
+ 
+ 
+ def wait_training_guest_frames(process, stdout_path, frames):
+@@ -953,6 +966,7 @@ def configure_and_build(ctx):
+         args += ['-DPSX_PYTHON=%s' % sys.executable,
+                  '-DCMAKE_EXE_LINKER_FLAGS=-Wl,--build-id=none',
+                  '-DCMAKE_C_COMPILER_LAUNCHER=', '-DCMAKE_CXX_COMPILER_LAUNCHER=']
++    clear_cache_if_compilers_change(ctx.runtime_build, ctx.tc)
+     run([ctx.tc.cmake, '-S', ctx.root, '-B', ctx.runtime_build, '-G', ctx.tc.generator] + args,
+         'runtime configure', env=ctx.tc.env)
+     cache = cmake_cache(ctx.runtime_build)
+diff --git a/tools/tests/test_package_title_release.py b/tools/tests/test_package_title_release.py
+index 346153fc..8617da0e 100644
+--- a/tools/tests/test_package_title_release.py
++++ b/tools/tests/test_package_title_release.py
+@@ -159,6 +159,53 @@ class BaselineProjectHook(unittest.TestCase):
+         self.assertNotIn('CMAKE_PROJECT_INCLUDE', ptr.cmake_cache(build))
+ 
+ 
++class CMakePathTests(unittest.TestCase):
++    """Compiler paths reach CMake as CMake records them, so a reconfigure of
++    an existing tree never looks like a compiler change (which wipes the
++    cache and drops every other -D)."""
++
++    def test_toolchain_args_use_forward_slashes(self):
++        tc = SimpleNamespace(gcc=str(Path('bin') / 'clang.exe'),
++                             gxx=str(Path('bin') / 'clang++.exe'),
++                             make=str(Path('bin') / 'ninja.exe'))
++        for arg in ptr.native_toolchain_args(tc):
++            self.assertNotIn('\\', arg.split('=', 1)[1], arg)
++
++    def test_cache_kept_when_compiler_matches(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            build = Path(tmp)
++            cc = build / 'tc' / 'clang'
++            (build / 'CMakeFiles').mkdir()
++            (build / 'CMakeCache.txt').write_text(
++                'CMAKE_C_COMPILER:FILEPATH=%s\nCMAKE_BUILD_TYPE:STRING=Release\n' % cc.as_posix())
++            tc = SimpleNamespace(gcc=str(cc), gxx=None)
++            with mock.patch.object(ptr, 'log'):
++                ptr.clear_cache_if_compilers_change(build, tc)
++            self.assertTrue((build / 'CMakeCache.txt').is_file())
++            self.assertTrue((build / 'CMakeFiles').is_dir())
++
++    def test_cache_cleared_before_a_compiler_change(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            build = Path(tmp)
++            (build / 'CMakeFiles').mkdir()
++            # A tree configured with the old backslash spelling, or another
++            # toolchain: CMake would wipe it mid-configure, so it goes first.
++            (build / 'CMakeCache.txt').write_text(
++                'CMAKE_C_COMPILER:FILEPATH=C:\\\\old\\\\clang.exe\n')
++            tc = SimpleNamespace(gcc=str(build / 'new' / 'clang'), gxx=None)
++            with mock.patch.object(ptr, 'log') as logged:
++                ptr.clear_cache_if_compilers_change(build, tc)
++            self.assertFalse((build / 'CMakeCache.txt').exists())
++            self.assertFalse((build / 'CMakeFiles').exists())
++            self.assertIn('CMAKE_C_COMPILER changed', logged.call_args[0][0])
++
++    def test_no_cache_is_a_first_configure(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            with mock.patch.object(ptr, 'log') as logged:
++                ptr.clear_cache_if_compilers_change(Path(tmp), SimpleNamespace(gcc='cc', gxx='c++'))
++            logged.assert_not_called()
++
++
+ class ChannelIsRequired(unittest.TestCase):
+     def run_main(self, argv):
+         err = io.StringIO()
+diff --git a/tools/toolchain_pack.py b/tools/toolchain_pack.py
+index 1d08d6e1..e98dd208 100644
+--- a/tools/toolchain_pack.py
++++ b/tools/toolchain_pack.py
+@@ -39,6 +39,51 @@ def sys_platform_is_windows() -> bool:
+     return sys.platform == "win32"
+ 
+ 
++def cmake_path(path) -> str:
++    """A filesystem path spelled the way CMake records it: forward slashes.
++
++    CMake caches a path given with -D as written, but writes the compiler it
++    detects as C:/... (CMakeCCompiler.cmake). Handed C:\\... on the next
++    configure, it sees a different CMAKE_<LANG>_COMPILER, deletes its cache
++    and configures again with only the compiler entries, dropping every other
++    -D (build type, game version, BIOS image). Every path that goes into a -D
++    goes through here, so a reconfigure always sees the value it stored.
++    """
++    return Path(path).as_posix()
++
++
++def drop_cmake_cache_on_compiler_change(build_dir, compilers) -> Optional[str]:
++    """Clear *build_dir*'s CMake cache when its compilers are about to change.
++
++    compilers maps CMAKE_<LANG>_COMPILER to the path about to be passed (None
++    = not passed). When a cached value differs from cmake_path(new), CMake
++    would delete the cache itself mid-configure and drop every other -D on
++    that command line. Removing CMakeCache.txt and CMakeFiles first makes the
++    configure a first configure, with all its options. Returns a sentence
++    saying what was cleared, or None when nothing was.
++    """
++    build_dir = Path(build_dir)
++    cache_file = build_dir / "CMakeCache.txt"
++    try:
++        text = cache_file.read_text(encoding="utf-8", errors="replace")
++    except OSError:
++        return None
++    for key, wanted in compilers.items():
++        if wanted is None:
++            continue
++        match = re.search(r"^%s(?::[A-Z]+)?=(.*)$" % re.escape(key), text, re.M)
++        if not match or not match.group(1).strip():
++            continue
++        cached = match.group(1).strip()
++        if cached == cmake_path(wanted):
++            continue
++        cache_file.unlink(missing_ok=True)
++        shutil.rmtree(build_dir / "CMakeFiles", ignore_errors=True)
++        return ("%s changed (%s -> %s): cleared the CMake cache in %s so this "
++                "configure keeps every option" % (key, cached, cmake_path(wanted), build_dir))
++    return None
++
++
+ def host_artifact() -> str:
+     if sys_platform_is_windows():
+         return "windows-x64"
