@@ -509,19 +509,19 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
     SmashingSmooth60Stats sm60;
     if (smashing_smooth60_stats(&sm60)) {
         ImGui::Dummy(ImVec2(0, 4 * g_scale));
-        label(sm, sm60.smooth ? "60 FPS" : "60 FPS CAPTURE");
+        label(sm, sm60.smooth ? "60 FPS" : "60 FPS (OFF)");
         // Two lines: on one, the panel's width clipped the verify count.
         std::snprintf(buf, sizeof buf, "shown %u  drawn %u  built %u",
                       sm60.shown, sm60.rendered, sm60.jobs_built);
         text(sm, kText, buf);
         std::snprintf(buf, sizeof buf, "refused %u  verify fail %u", sm60.jobs_refused, sm60.verify_fail);
         text(sm, sm60.verify_fail ? kEmber : kText, buf);
-        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Graphics debug > 60 FPS panel");
+        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Extras > Debug tools");
     }
     end_panel();
 }
 
-// 60 FPS debug panel (F10 > Graphics debug > 60 FPS panel): its own
+// 60 FPS debug panel (F10 > Extras > Debug tools): its own
 // window on the left, so the performance overlay stays about performance.
 void draw_smooth60_panel(int width, ImFont *sm) {
     char buf[256];
@@ -532,7 +532,7 @@ void draw_smooth60_panel(int width, ImFont *sm) {
         // 60 FPS: every 3D triangle must be tagged (untagged polys are
         // either 2D layers or a draw path not yet covered).
         label(sm, sm60.smooth ? (sm60.before ? "60 FPS  in-between first" : "60 FPS  game frame first")
-                              : "60 FPS  capture only");
+                              : "60 FPS  switched off");
         std::snprintf(buf, sizeof buf, "obj %u  nodes %u (paired %u, ambiguous %u, placed %u)  verts %u (welded %u)",
                       sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous, sm60.placed,
                       sm60.verts, sm60.welded);
@@ -641,7 +641,7 @@ void draw_smooth60_panel(int width, ImFont *sm) {
         // is expected there, not a fault.
         text(sm, kMuted, smashing_smooth60_running()   ? "waiting for the first frame"
                          : smashing_smooth60_enabled() ? "on: starts with the first 3D scene"
-                                                       : "off: turn it on in the launcher's Mods");
+                                                       : "off: F10 > Display > 60 FPS, then restart Smashing");
     }
     char rec[192];
     const int rs = smashing_record_status(rec, sizeof rec);

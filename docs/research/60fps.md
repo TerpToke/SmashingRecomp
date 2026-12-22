@@ -1,6 +1,8 @@
 # 60 FPS: research note
 
-Status: shipped in v0.4.0 as the experimental, opt-in **60 FPS** mod
+Status: shipped in v0.4.0, out of experimental since 22 December 2026 (every
+level and cutscene played through). Off by default; Settings > Display in the
+launcher, F10 > Display in game. Underneath it is a mod
 (`slus-01128.enhancement.smooth60`, `src/smashing_smooth60.cpp`). The sections
 below are the research log in the order it happened; the summary just below
 says how the finished mode works.
@@ -275,6 +277,9 @@ vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
 `image = older / newer` counts say which case the game is in.
 
 ## Graphics debug page and frame recorder (20 December 2026)
+
+*These tools now sit in F10 > Extras > Debug tools. The "picture" switch
+became the F10 > Display > 60 FPS setting itself.*
 
 The timing argument went back and forth on inference twice, so the next step
 records what is actually shown. F10 > Graphics debug holds the 60 FPS

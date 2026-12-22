@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 21 December 2026*
+*Last updated: 22 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
@@ -14,8 +14,7 @@ remembers your expedition, the game's own postcards pinned to it, updates that
 arrive when you ask for them, a 60 FPS mode that leaves the game's own timing
 alone, and a level select built on the game's own level-change code.
 
-What's left is polish, reach and sharing. Polish: 60 FPS out of experimental,
-a "What's new" panel, per-level checks against the original. Reach: Linux, the
+What's left is polish, reach and sharing. Polish: a "What's new" panel, per-level checks against the original. Reach: Linux, the
 Steam Deck, more installers. Sharing: packaging the pieces that aren't
 specific to this game so other ports can use them.
 
@@ -150,7 +149,8 @@ changing how it plays, and opened every level to anyone who gets stuck.
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS out of experimental | Next | More levels, scrolling scenes and camera cuts, wider testing |
+| 60 FPS out of experimental | Built | Every level and cutscene played through at 60. A display setting now: Settings → Display in the launcher, F10 → Display in game (live). Still off until turned on |
+| Menus tidied | Built | The game menu starts at Resume and uses the launcher's section names; GPU sits with the display settings, debug tools in a folder under Extras |
 | Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |
@@ -184,7 +184,7 @@ changing how it plays, and opened every level to anyone who gets stuck.
 
 | Item | Status | Notes |
 |---|---|---|
-| 60 FPS mode | Done | Experimental, opt-in since v0.4.0. In-between pictures from the game's own 3D; game logic stays fixed-step at 30. Next: out of experimental. See [docs/research/60fps.md](docs/research/60fps.md). |
+| 60 FPS mode | Done | Opt-in since v0.4.0. In-between pictures from the game's own 3D; game logic stays fixed-step at 30. See [docs/research/60fps.md](docs/research/60fps.md). |
 | Per-level performance baselines | Planned | Average, 1% low and hitch counts, recorded with the overlay |
 | Low-end hardware testing and recommended settings | Planned | Integrated graphics and older processors |
 | Cached disc verification for unchanged discs | Done | Checked once per file and remembered. v0.3.2 |

@@ -1,4 +1,4 @@
-// smashing_smooth60.cpp -- 60 FPS (experimental): in-between frames.
+// smashing_smooth60.cpp -- 60 FPS: in-between frames.
 //
 // Goal: a 60 FPS presentation mode that keeps the game's own 30 Hz logic. The
 // game shows every frame for two vblanks. On the second (repeated) vblank this
@@ -74,9 +74,7 @@
 
 namespace {
 
-constexpr const char *kPluginId = "slus-01128.enhancement.smooth60";
-constexpr const char *kPackageId = "slus-01128.enhancement.smooth60";
-constexpr const char *kFeatureId = "smooth60";
+constexpr const char *kPluginId = SMASHING_SMOOTH60_PACKAGE;
 
 constexpr uint32_t kFnObjectRoot = 0x8001961Cu;
 constexpr uint32_t kFnNodeVerts = 0x8001A134u;
@@ -236,9 +234,9 @@ std::mutex g_stats_mutex;
 SmashingSmooth60Stats g_stats{};
 std::atomic<int> g_active{0};     // 3D objects captured this session
 std::atomic<int> g_enabled{0};    // feature on (activated) this session
-std::atomic<int> g_smooth{0};     // option mode = smooth (render in-betweens)
+std::atomic<int> g_smooth{0};     // show in-betweens (the F10 switch, live)
 std::atomic<int> g_point{0};      // debug: in-between at 0 halfway, 1 older frame, 2 newer frame
-std::atomic<int> g_before{1};     // option timing = before (in-between replaces the native present)
+std::atomic<int> g_before{1};     // debug: timing = before (in-between replaces the native present)
 uint64_t g_cost_sum_ns = 0, g_cost_frames = 0, g_cost_max_ns = 0;
 
 // Counters touched by the GL owner (provider / snapshot callback).
@@ -1362,7 +1360,7 @@ bool build_job(Scene &cur, const Scene &prev, Job &job, FrameCounters &fc,
 
     Midpoint mp;
     MidpointCounts mc;
-    // Debug (Graphics debug > 60 FPS in-between at): draw an endpoint
+    // Debug (Debug tools > 60 FPS in-between at): draw an endpoint
     // instead of the halfway point. Since unmoved corners are bit-exact, an
     // endpoint in-between matches its game frame pixel for pixel, so a
     // record shows exactly which game frame each in-between sits next to.
@@ -1816,19 +1814,9 @@ void on_flip(CPUState *, uint32_t) {
 // ---------------------------------------------------------------------------
 // Activation
 
-void read_mode() {
-    char value[32] = {0};
-    int smooth = 1;   // the option's default
-    if (psx_mod_option_value(kPackageId, kFeatureId, "mode", value, sizeof value))
-        smooth = std::strcmp(value, "capture") != 0;
-    g_smooth.store(smooth, std::memory_order_relaxed);
-    // Timing has no mod option: it is a session switch on the Graphics debug
-    // page (F10), starting at "in-between first".
-}
-
 void on_activate() {
     g_enabled.store(1, std::memory_order_relaxed);
-    read_mode();
+    g_smooth.store(1, std::memory_order_relaxed);
     psx_presentation_gpu_set_provider(provide, nullptr);
 }
 
@@ -1854,21 +1842,11 @@ void on_savestate() {
     g_cap.building.clear();
 }
 
-int on_option_changed(const char *option_id, const char *value) {
-    if (!option_id || !value) return 0;
-    if (std::strcmp(option_id, "mode") == 0) {
-        g_smooth.store(std::strcmp(value, "capture") != 0, std::memory_order_relaxed);
-        return 1;
-    }
-    return 0;
-}
-
 PSX_MOD_CONSTRUCTOR(smashing_smooth60_register) {
     reset_welds();
     psx_mod_register_activation_plugin(kPluginId, on_activate);
     psx_mod_register_session_reset_plugin(kPluginId, on_session_reset);
     psx_mod_register_savestate_plugin(kPluginId, on_savestate);
-    psx_mod_register_option_changed_plugin(kPluginId, on_option_changed);
     psx_mod_register_function_entry_plugin(kPluginId, kFnObjectRoot, on_object_root);
     psx_mod_register_function_entry_plugin(kPluginId, kFnNodeVerts, on_node_verts);
     psx_mod_register_function_entry_plugin(kPluginId, kFnNodeVertsMorph, on_node_verts_morph);
@@ -1905,9 +1883,9 @@ int smashing_smooth60_stats(SmashingSmooth60Stats *out) {
 
 int smashing_smooth60_running(void) { return g_active.load(std::memory_order_relaxed); }
 int smashing_smooth60_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
-int smashing_smooth60_mode(void) { return g_smooth.load(std::memory_order_relaxed) ? 0 : 1; }
-void smashing_smooth60_set_mode(int mode) {
-    g_smooth.store(mode == 0, std::memory_order_relaxed);
+int smashing_smooth60_showing(void) { return g_smooth.load(std::memory_order_relaxed); }
+void smashing_smooth60_set_showing(int on) {
+    g_smooth.store(on ? 1 : 0, std::memory_order_relaxed);
 }
 int smashing_smooth60_point(void) { return g_point.load(std::memory_order_relaxed); }
 void smashing_smooth60_set_point(int point) { g_point.store(point, std::memory_order_relaxed); }

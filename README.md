@@ -151,8 +151,8 @@ new version's folder before you play.
 
 **Play**
 - Original 30 FPS game speed and timing
-- 60 FPS (experimental, off until you turn it on in the launcher's **Mods** tab):
-  in-between pictures so the 3D moves at 60 while the game keeps its own
+- 60 FPS (off until you turn it on in **Settings → Display**, or in game with
+  **F10 → Display → 60 FPS**): in-between pictures so the 3D moves at 60 while the game keeps its own
   30 FPS timing
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
   part or golf hole, plus two golf test levels the developers left on the
@@ -163,13 +163,13 @@ new version's folder before you play.
 - Controller configuration in the launcher, with per-player controller types
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
-  **F10 → Smashing → GPU** lets you choose Auto, Dedicated or Integrated
+  **F10 → Display → GPU** lets you choose Auto, Dedicated or Integrated
 
 **Extras**
 - Performance overlay (Compact or Full, with a frame-time graph and the
   current level)
 - Optional Discord status showing that you are playing Smashing (off until you
-  turn it on in the in-game menu: **F10 → Smashing → Discord status**)
+  turn it on in the in-game menu: **F10 → Extras → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
 - Optional updates from the launcher, checked against each release's checksum
 
@@ -227,8 +227,9 @@ under *Golf test levels*.
 That is the original game's design: it renders one frame for every two screen
 refreshes, and its game logic advances one step per frame, so simply
 unlocking it would make everything run at double speed. Smashing keeps that.
-The experimental **60 FPS** mod (the launcher's Mods tab) adds an in-between picture
-on every other refresh instead, so the game still runs at its own 30 FPS
+The **60 FPS** setting (**Settings → Display** in the launcher, or
+**F10 → Display** in game) adds an in-between picture on every other refresh
+instead, so the game still runs at its own 30 FPS
 underneath. Each in-between is built from the game's own 3D, projected with
 the same arithmetic as the PlayStation's geometry chip, and checked against
 the real frames first; if it doesn't line up, you see the original frame.
@@ -272,7 +273,7 @@ does. After that:
 - **Launcher:** recognising DecompBuddy installs, a "What's new" panel
 - **Picture:** a choice between the whole frame the game draws (a little more
   of the world map) and the game's own display window; HD texture packs
-- **Performance:** 60 FPS out of experimental, per-level baselines, Linux and Steam Deck
+- **Performance:** per-level baselines, Linux and Steam Deck
 - **Play:** save states in the menu, fast-forward, skippable intros
 - **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
   brand-asset generator, packaged for any psxrecomp game

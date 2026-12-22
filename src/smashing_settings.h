@@ -1,7 +1,7 @@
 // smashing_settings.h -- Smashing's own player settings (not the runtime's).
 //
 // Kept in smashing.ini next to the exe, beside the runtime's config.ini. The
-// game menu's "Smashing" page reads and writes them; every accessor is safe
+// game menu (F10) reads and writes them; every accessor is safe
 // from any thread.
 #pragma once
 
@@ -25,12 +25,12 @@ enum { SMASHING_OVERLAY_OFF = 0, SMASHING_OVERLAY_COMPACT = 1, SMASHING_OVERLAY_
 int  smashing_overlay_mode(void);
 void smashing_set_overlay_mode(int mode);   // saves smashing.ini
 
-// 60 FPS debug panel (F10 > Graphics debug): its own window with every
+// 60 FPS debug panel (F10 > Extras > Debug tools): its own window with every
 // 60 FPS readout, apart from the performance overlay. Default off.
 int  smashing_debug_panel(void);
 void smashing_set_debug_panel(int on);      // saves smashing.ini
 
-// GPU (F10 > Smashing > GPU): 0 Auto (the dedicated GPU unless the player
+// GPU (F10 > Display > GPU): 0 Auto (the dedicated GPU unless the player
 // picked one in Windows' graphics settings), 1 dedicated, 2 integrated.
 // Change it through smashing_gpu_set_choice (smashing_gpu.h), which also
 // tells Windows and the drivers.
