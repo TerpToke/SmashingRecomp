@@ -163,13 +163,13 @@ new version's folder before you play.
 - Controller configuration in the launcher, with per-player controller types
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
-  **F10 → Display → GPU** lets you choose Auto, Dedicated or Integrated
+  **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated
 
 **Extras**
 - Performance overlay (Compact or Full, with a frame-time graph and the
   current level)
 - Optional Discord status showing that you are playing Smashing (off until you
-  turn it on in the in-game menu: **F10 → Extras → Discord status**)
+  turn it on in the in-game menu: **F10 → General → Discord status**)
 - Disc verification with a clear explanation when a disc is refused
 - Optional updates from the launcher, checked against each release's checksum
 

@@ -12,12 +12,12 @@
 //    with section names that match the launcher's Settings page:
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
-//      Display       window, 60 FPS, resolution, VSync, GPU, renderer
-//      Picture       PGXP, antialiasing, filters, CRT
+//      General       pause in menu, Discord status
+//      Display       window, VSync, 60 FPS, performance overlay
+//      Graphics      renderer, GPU, resolution, PGXP, filters, CRT
 //      Audio, Input
-//      Extras        performance overlay, Discord status, and a Debug tools
-//                    folder: 60 FPS panel, timing switches and the frame
-//                    recorder (smashing_gfxdebug.cpp)
+//      Debug tools   60 FPS panel, timing switches and the frame recorder
+//                    (smashing_gfxdebug.cpp)
 //    The overlay draws through the title HUD hooks in the same recomp-ui
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without the layout support the
 //    rows still show, in recomp-ui's own order.
@@ -65,37 +65,37 @@ const RecompRuntimeUiItem kRows[] = {
      "game keeps its own 30 FPS timing. Switches at once if 60 FPS was on "
      "when Smashing started; otherwise it begins the next time you start.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.gpu", "Display", "GPU",
+    {"title.gpu", "Graphics", "GPU",
      "Which graphics chip draws the game on a PC that has two. Auto uses the "
      "dedicated GPU, unless you picked one for Smashing in Windows' graphics "
      "settings. Takes effect the next time Smashing starts. The performance "
      "overlay's Full view names the GPU in use.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kGpuChoices, 3, nullptr},
-    {"title.perf_overlay", "Extras", "Performance overlay",
+    {"title.perf_overlay", "Display", "Performance overlay",
      "Frame rate, frame time, where the game's code is running and which level "
      "is loaded, drawn over the game. Compact is one line; Full adds the "
      "frame-time graph.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
-    {"title.discord_status", "Extras", "Discord status",
+    {"title.discord_status", "General", "Discord status",
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
     // Debug tools: for looking into a 60 FPS problem, not for playing.
-    {"title.gfx_panel", "Extras/Debug tools", "60 FPS panel",
+    {"title.gfx_panel", "Debug tools", "60 FPS panel",
      "Every 60 FPS readout in its own window on the left, apart from the "
      "performance overlay.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.gfx_s60_timing", "Extras/Debug tools", "60 FPS timing",
+    {"title.gfx_s60_timing", "Debug tools", "60 FPS timing",
      "In-between first: the in-between replaces the game's present and the "
      "game's frame shows one vblank later. Game frame first: the game's frame "
      "shows at once and the in-between on the repeated vblank. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60TimingChoices, 2, nullptr},
-    {"title.gfx_s60_point", "Extras/Debug tools", "60 FPS in-between at",
+    {"title.gfx_s60_point", "Debug tools", "60 FPS in-between at",
      "Halfway is normal 60 FPS. Older or Newer frame draws that end of the "
      "pair instead of the halfway point, so a frame record shows exactly which "
      "game frame each in-between belongs next to. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kS60PointChoices, 3, nullptr},
-    {"title.gfx_record", "Extras/Debug tools", "Record 12 frames",
+    {"title.gfx_record", "Debug tools", "Record 12 frames",
      "Close the menu after pressing this: the next 12 pictures you see are "
      "saved, in the order shown, as 60fps-record-<time>.png and .txt beside "
      "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
@@ -111,26 +111,28 @@ const RecompRuntimeUiPlace kLayout[] = {
     {RECOMP_RUNTIME_UI_KEY_RESUME, "Game"},
     {"system.restart_game", "Game"},
     {"media.reinsert", "Game"},
-    {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "Game"},
     {RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game"},
     {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
     {"title.level.*", nullptr},
+    {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "General"},
+    {"title.discord_status", "General"},
     {RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display"},
     {RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display"},
-    {"title.fps60", "Display"},
-    {"graphics.internal_resolution", "Display"},
     {"graphics.vsync", "Display"},
-    {"title.gpu", "Display"},
-    {"graphics.renderer", "Display"},
-    {"graphics.render_thread", "Display"},
-    {"graphics.present_thread", "Display"},
-    {"graphics.pgxp", "Picture"},
-    {"graphics.antialiasing", "Picture"},
-    {"display.texture_filtering", "Picture"},
-    {"display.smoothing", "Picture"},
-    {"display.dithering", "Picture"},
-    {"graphics.crt_filter", "Picture"},
-    {"display.scanlines", "Picture"},
+    {"title.fps60", "Display"},
+    {"title.perf_overlay", "Display"},
+    {"graphics.renderer", "Graphics"},
+    {"title.gpu", "Graphics"},
+    {"graphics.internal_resolution", "Graphics"},
+    {"graphics.pgxp", "Graphics"},
+    {"graphics.antialiasing", "Graphics"},
+    {"display.texture_filtering", "Graphics"},
+    {"display.smoothing", "Graphics"},
+    {"display.dithering", "Graphics"},
+    {"graphics.crt_filter", "Graphics"},
+    {"display.scanlines", "Graphics"},
+    {"graphics.render_thread", "Graphics"},
+    {"graphics.present_thread", "Graphics"},
     {RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio"},
     {"input.controller_port", "Input"},
 };

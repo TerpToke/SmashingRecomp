@@ -1,5 +1,5 @@
 // smashing_gfxdebug.cpp -- frame recorder for the menu's Debug tools
-// (F10 > Extras > Debug tools > Record 12 frames).
+// (F10 > Debug tools > Record 12 frames).
 //
 // Records the next kFrames images the player actually sees, in the order
 // they were shown, through the runtime's display-sequence capture

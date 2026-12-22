@@ -516,12 +516,12 @@ void draw_full(int width, ImFont *sm, ImFont *bg) {
         text(sm, kText, buf);
         std::snprintf(buf, sizeof buf, "refused %u  verify fail %u", sm60.jobs_refused, sm60.verify_fail);
         text(sm, sm60.verify_fail ? kEmber : kText, buf);
-        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Extras > Debug tools");
+        if (!smashing_debug_panel()) text(sm, kMuted, "details: F10 > Debug tools");
     }
     end_panel();
 }
 
-// 60 FPS debug panel (F10 > Extras > Debug tools): its own
+// 60 FPS debug panel (F10 > Debug tools): its own
 // window on the left, so the performance overlay stays about performance.
 void draw_smooth60_panel(int width, ImFont *sm) {
     char buf[256];

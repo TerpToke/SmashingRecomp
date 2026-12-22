@@ -278,7 +278,7 @@ vblank once flip(n+1) has built it, or the plain repeat stays. The overlay's
 
 ## Graphics debug page and frame recorder (20 December 2026)
 
-*These tools now sit in F10 > Extras > Debug tools. The "picture" switch
+*These tools now sit in F10 > Debug tools. The "picture" switch
 became the F10 > Display > 60 FPS setting itself.*
 
 The timing argument went back and forth on inference twice, so the next step

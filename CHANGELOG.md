@@ -16,9 +16,12 @@ All notable changes to Smashing are recorded here. The format follows
   time you start.
 - The game menu (F10) is in a more natural order and uses the same section
   names as the launcher's settings: Game (resume, restart, launcher, quit)
-  comes first, then Level select, Display, Picture, Audio, Input and Extras.
-  The GPU choice moved to Display, the performance overlay and Discord status
-  to Extras, and the 60 FPS debug tools to a folder under Extras.
+  comes first, then Level select, General, Display, Graphics, Audio and Input,
+  with the 60 FPS debug tools last. The GPU choice moved to Graphics, the
+  performance overlay to Display and Discord status to General.
+- Settings are split the way other emulators and ports do it, in the launcher
+  and in game: Display is the window, VSync and 60 FPS; Graphics is the preset,
+  renderer, resolution, filtering and effects. Graphics replaces Picture.
 
 ### Removed
 - The 60 FPS "Capture only" mode, a leftover from building it. If it was

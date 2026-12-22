@@ -1,5 +1,5 @@
 // smashing_gfxdebug.h -- the Debug tools' frame recorder
-// (F10 > Extras > Debug tools > Record 12 frames), see smashing_gfxdebug.cpp.
+// (F10 > Debug tools > Record 12 frames), see smashing_gfxdebug.cpp.
 #pragma once
 
 enum {

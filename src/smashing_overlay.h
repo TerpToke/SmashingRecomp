@@ -1,4 +1,4 @@
-// smashing_overlay.h -- Smashing's performance overlay (F10 > Extras >
+// smashing_overlay.h -- Smashing's performance overlay (F10 > Display >
 // Performance overlay). Drawn with Dear ImGui inside recomp-ui's menu frame
 // (the title HUD hooks in recomp_ui_psx_menu.h), on the GL thread.
 #pragma once

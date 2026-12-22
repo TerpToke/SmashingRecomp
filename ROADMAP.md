@@ -150,7 +150,7 @@ changing how it plays, and opened every level to anyone who gets stuck.
 | Item | Status | Notes |
 |---|---|---|
 | 60 FPS out of experimental | Built | Every level and cutscene played through at 60. A display setting now: Settings → Display in the launcher, F10 → Display in game (live). Still off until turned on |
-| Menus tidied | Built | The game menu starts at Resume and uses the launcher's section names; GPU sits with the display settings, debug tools in a folder under Extras |
+| Menus tidied | Built | The game menu starts at Resume and uses the launcher's section names; window settings are under Display and drawing settings under Graphics, as in other emulators and ports; debug tools come last |
 | Whole frame or the game's display window | Idea | Smashing shows the whole 512×240 frame the game draws (a little more of the world map, and the game's own 1-pixel frame edge); a setting could crop to the game's display window instead |
 | Recognise DecompBuddy installs and leave updating to DecompBuddy | Planned | |
 | A launcher screenshot in the README | Next | |

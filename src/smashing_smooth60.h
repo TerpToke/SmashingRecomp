@@ -104,7 +104,7 @@ int  smashing_smooth60_enabled(void);          // 1 while the feature runs this 
 // the game's own picture. Starts at 1. Any thread.
 int  smashing_smooth60_showing(void);
 void smashing_smooth60_set_showing(int on);
-// Debug tools (F10 > Extras > Debug tools), this session only. Any thread.
+// Debug tools (F10 > Debug tools), this session only. Any thread.
 int  smashing_smooth60_point(void);            // debug: 0 halfway, 1 older frame, 2 newer frame
 void smashing_smooth60_set_point(int point);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first

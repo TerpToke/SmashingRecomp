@@ -1,4 +1,4 @@
-// smashing_gpu.cpp -- which GPU Smashing runs on (F10 > Display > GPU).
+// smashing_gpu.cpp -- which GPU Smashing runs on (F10 > Graphics > GPU).
 //
 // On a PC with both integrated and dedicated graphics, Windows and the
 // graphics drivers decide which chip a program draws on. Smashing renders at
