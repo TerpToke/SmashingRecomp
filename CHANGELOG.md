@@ -6,6 +6,12 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- 60 FPS: Eliza no longer vanishes for one picture when you turn her around.
+  The in-between pictures squeezed anyone who turned: flat to a line on a full
+  about-face, and a little narrower on smaller turns. Turning characters now
+  keep their shape everywhere, not only in the Game Select room.
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed

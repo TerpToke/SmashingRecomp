@@ -204,7 +204,8 @@ Not yet run on hardware when this was written.
 - **Pose.** Each node matrix is split into rotation x per-axis scale (a
   negative determinant keeps its sign on one axis); rotation is slerped,
   scale, translation and local (morphed) vertices are blended linearly. A
-  matrix with shear falls back to a linear blend.
+  matrix with shear falls back to a linear blend. (Until 22 December every
+  turning node took that fallback; see "Turning around".)
 - **Projection.** Same arithmetic as the GTE: rounded 16.16 `H/SZ`, truncated
   SX/SY, H = 440, offset (256, 120). Every tagged corner is first re-projected
   with frame n's own pose and must match the packet within one pixel. The
@@ -503,3 +504,57 @@ reject the frame.
 Desk test (moving 3D plus 50 lines, 120 frames): in-betweens built 0 of 119
 before, 119 of 119 now, and every line corner is within 0.00002 pixels of the
 renderer's own.
+
+## Turning around: characters squeezed flat (22 December 2026)
+
+Cam turned Eliza around in the Game Select room and she was gone for one
+picture. The F4 record shows it: game image 5 has her back, game image 7 her
+face, and in-between 6 a line about one pixel wide where she stood.
+
+Two things in the game's code, and one wrong assumption in ours:
+
+- **The turn takes one update.** The d-pad gives a direction, `0x8001fad4`
+  the angle to it, and `0x801f7660` in MENU.BIN adds the whole difference to her
+  heading (entity +0x5c). The levels' own Eliza routines do the same.
+- **The camera matrix is stretched.** `0x8001ace8` multiplies the camera's
+  screen-x row by `0x1999` (1.6), because a 512-wide picture has narrow pixels.
+  Every node matrix the GTE gets carries that stretch.
+- The blend expected rotation times a scale along the model's own axes. A
+  stretch along the screen is not that, so nearly every turned node failed the
+  check and was blended as plain numbers. Two opposite rotations then average
+  to nothing in x and z, which is a vertical line. Smaller turns narrow by the
+  cosine of half the turn: 8% at 45 degrees, 29% at 90.
+
+What the in-between does now:
+
+- The stretch comes out before a pose is split, and goes back in after.
+- A character is blended as a whole first (the root's world matrix through the
+  camera), and its nodes inside it. Blended one by one in camera space, joints
+  move along straight lines, so braids and arms cut through the middle.
+- A sudden turn is not turned through. The game shows no halfway there, and
+  frame n's packets hold only the faces visible at the new heading (the node
+  renderer drops the others), so a half turn would have holes. The in-between
+  has the new heading; position and limbs still blend.
+
+What counts as sudden is read from the game. Smooth turns add up to a fixed
+step per update, passed to `0x8001fc74` / `0x8001fdac`; over the main executable
+and all fifteen overlays the largest smooth step is `0x190` (35 degrees). The
+smallest d-pad turn is `0x200` (45). No fixed step lies between those two. Some
+characters in Cover and Savannah turn toward someone in steps of `0x200`; those
+steps now show at 30 FPS. The panel counts sudden turns as `turned`.
+
+Desk test: a figure of six jointed boxes, posed and projected the way the game
+does it and run through the real hooks, 20 headings per row. Width in PS1
+pixels, "off" is the worst corner against a figure posed at the wanted heading
+(about 1.6 is the game's own whole-pixel rounding).
+
+| turn | game image | in-between before | off | in-between now | off |
+|---|---|---|---|---|---|
+| 0 | 61.4 | 61.4 | 1.6 | 61.4 | 1.6 |
+| 17.6 | 61.5 | 60.7 | 1.8 | 61.5 | 1.7 |
+| 35.2 | 61.8 | 58.6 | 3.1 | 61.5 | 1.6 |
+| 45 | 61.8 | 57.0 | 17.6 | 61.8 | 1.6 |
+| 90 | 61.3 | 43.4 | 31.3 | 61.3 | 1.5 |
+| 180 | 61.5 | 1.0 | 42.1 | 61.5 | 1.6 |
+
+Still figures: 0 of 12,018 corners off. "Newer frame" setting: 0 of 60,180.

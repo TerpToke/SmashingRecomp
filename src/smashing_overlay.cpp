@@ -537,8 +537,8 @@ void draw_smooth60_panel(int width, ImFont *sm) {
                       sm60.objects, sm60.nodes, sm60.nodes_matched, sm60.nodes_ambiguous, sm60.placed,
                       sm60.verts, sm60.welded);
         text(sm, sm60.nodes_ambiguous ? kEmber : kText, buf);
-        std::snprintf(buf, sizeof buf, "tagged %u  in OT %u  polys %u/%u untagged",
-                      sm60.tags, sm60.tags_in_ot, sm60.ot_poly_untagged,
+        std::snprintf(buf, sizeof buf, "turned %u  tagged %u  in OT %u  polys %u/%u untagged",
+                      sm60.turned, sm60.tags, sm60.tags_in_ot, sm60.ot_poly_untagged,
                       sm60.ot_poly_tagged + sm60.ot_poly_untagged);
         text(sm, sm60.tags_in_ot == sm60.tags ? kText : kEmber, buf);
         std::snprintf(buf, sizeof buf, "sprites %u  lines %u  env %u  other %u",
