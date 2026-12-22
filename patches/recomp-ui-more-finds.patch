@@ -1,0 +1,373 @@
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index f97632a..64bb8d7 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -2093,6 +2093,7 @@ ShellFinds g_shell_finds;
+ 
+ constexpr float kShellFindPitch = 0.12f;       // from a little above
+ constexpr float kShellFindPosesPerSecond = 15.0f;
++constexpr int kShellFindTiles = 4;             // small ones to a row
+ 
+ void shell_finds_face_front(ShellFinds& f) {
+     f.yaw = -0.45f;
+@@ -2136,9 +2137,12 @@ void shell_finds_poll(LauncherModel* m) {
+         ++f.loaded;
+         const int side = 192;   // sharp at twice the size it is shown
+         PsxActorView v{};
+-        v.first = e.first;
++        v.first = v.from = v.to = e.first;
+         v.last = e.last;
+-        v.from = v.to = e.first;
++        if (e.small) {   // one pose in mid-move, as large as the tile lets it be
++            v.first = v.last = v.from = v.to = (e.first + e.last) / 2;
++            v.pitch = 0.3f;
++        }
+         v.yaw = -0.45f;
+         v.zoom = 1.0f;
+         std::vector<uint8_t> rgba((size_t)side * side * 4u);
+@@ -2191,6 +2195,7 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+     v.pitch = f.pitch;
+     v.zoom = f.zoom;
+     v.rise = f.rise;
++    v.in_place = e.in_place;
+     v.console = f.console;
+     if (f.spin || (f.play && poses > 1) || held) ui_motion::mark_busy();
+ 
+@@ -2222,6 +2227,32 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+     dl->PopClipRect();
+ }
+ 
++// One of the list's buttons, with its card and highlight; pressing it puts
++// model `i` on the stage.
++struct ShellFindSpot {
++    ImVec2 a, b;
++    bool hovered;
++};
++ShellFindSpot shell_find_button(const LauncherTheme& th, int i, ImVec2 a, ImVec2 b) {
++    ShellFinds& f = g_shell_finds;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    ImGui::SetCursorScreenPos(a);
++    ImGui::PushID(3000 + i);
++    if (ImGui::InvisibleButton("##shell_find", ImVec2(b.x - a.x, b.y - a.y), ImGuiButtonFlags_EnableNav) && f.open != i) {
++        f.open = i;
++        f.pose = 0.0f;
++        f.drawn_at = -1.0;
++        shell_finds_face_front(f);
++    }
++    const bool on = f.open == i, hov = ImGui::IsItemHovered();
++    const float lift = ui_motion::fade(ImGui::GetItemID(), hov || ImGui::IsItemFocused());
++    ImGui::PopID();
++    shell_card_rect(dl, th, a, b);
++    if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
++    if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
++    return {a, b, hov};
++}
++
+ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+     shell_finds_poll(m);
+     ShellFinds& f = g_shell_finds;
+@@ -2251,40 +2282,46 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+     // A short window gets shorter rows before the page has to scroll.
+     const float words = finds->about[0] ? line * 3.0f + px(8.0f) : 0.0f;
+     const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
+-    const float row = std::clamp((room - words) / f.loaded - row_gap, std::max(px(64.0f), line * 2.0f + px(18.0f)), px(96.0f));
+-    const float h = std::max({px(340.0f), f.loaded * (row + row_gap) + words, room});
+-
+-    // The list.
++    int cards = 0, tiles = 0;
++    for (int i = 0; i < finds->count; ++i)
++        if (f.model[i].actor) ++(finds->model[i].small ? tiles : cards);
++    const int tile_rows = (tiles + kShellFindTiles - 1) / kShellFindTiles;
++    const float tile_gap = px(8.0f), tile_w = (list_w - tile_gap * (kShellFindTiles - 1)) / kShellFindTiles;
++    const float row_min = std::max(px(52.0f), line * 2.0f + px(14.0f));
++    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(46.0f), std::min(tile_w, px(76.0f))) : 0.0f;
++    const float tiles_h = tile_rows * (tile_h + tile_gap);
++    const float row = std::clamp((room - words - tiles_h) / std::max(cards, 1) - row_gap, row_min, px(96.0f));
++    const float h = std::max({px(340.0f), cards * (row + row_gap) + tiles_h + words, room});
++
++    // The list: a card each, then the small ones as tiles.
+     float y = o.y;
++    int tile = 0;
+     for (int i = 0; i < finds->count; ++i) {
+         const LauncherFind& e = finds->model[i];
+-        const ShellFind& s = f.model[i];
+-        if (!s.actor) continue;
+-        const ImVec2 a(o.x, y), b(o.x + list_w, y + row);
+-        ImGui::SetCursorScreenPos(a);
+-        ImGui::PushID(3000 + i);
+-        if (ImGui::InvisibleButton("##shell_find", ImVec2(list_w, row), ImGuiButtonFlags_EnableNav) && f.open != i) {
+-            f.open = i;
+-            f.pose = 0.0f;
+-            f.drawn_at = -1.0;
+-            shell_finds_face_front(f);
+-        }
+-        const bool on = f.open == i;
+-        const float lift = ui_motion::fade(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemFocused());
+-        ImGui::PopID();
+-        shell_card_rect(dl, th, a, b);
+-        if (on) dl->AddRectFilled(a, b, imcol(th.accent, 0.14f), px(14.0f));
+-        if (on || lift > 0.0f) dl->AddRect(a, b, imcol(on ? th.accent : th.accent2, on ? 1.0f : 0.6f * lift), px(14.0f), 0, px(1.5f));
++        if (!f.model[i].actor || e.small) continue;
++        const ShellFindSpot at = shell_find_button(th, i, ImVec2(o.x, y), ImVec2(o.x + list_w, y + row));
+         const float side = row - px(12.0f);
+-        const ImVec2 ta(a.x + px(8.0f), a.y + px(6.0f));
+-        if (s.thumb.id) dl->AddImage(tid(s.thumb), ta, ImVec2(ta.x + side, ta.y + side));
+-        const float tx = ta.x + side + px(8.0f), ty = a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
+-        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, b.x - px(12.0f) - tx).c_str());
++        const ImVec2 ta(at.a.x + px(8.0f), at.a.y + px(6.0f));
++        if (f.model[i].thumb.id) dl->AddImage(tid(f.model[i].thumb), ta, ImVec2(ta.x + side, ta.y + side));
++        const float tx = ta.x + side + px(8.0f), ty = at.a.y + (row - line * 2.0f - px(6.0f)) * 0.5f;
++        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(e.name, at.b.x - px(12.0f) - tx).c_str());
+         char meta[64];
+-        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(s.actor), ui_text("triangles"));
+-        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, b.x - px(12.0f) - tx).c_str());
++        snprintf(meta, sizeof meta, "%d %s", psx_actor_triangles(f.model[i].actor), ui_text("triangles"));
++        dl->AddText(ImVec2(tx, ty + line + px(6.0f)), imcol(th.text_muted), shell_fit_text(meta, at.b.x - px(12.0f) - tx).c_str());
+         y += row + row_gap;
+     }
++    for (int i = 0; i < finds->count; ++i) {
++        const LauncherFind& e = finds->model[i];
++        if (!f.model[i].actor || !e.small) continue;
++        const ImVec2 a(o.x + (tile % kShellFindTiles) * (tile_w + tile_gap), y + (tile / kShellFindTiles) * (tile_h + tile_gap));
++        const ShellFindSpot at = shell_find_button(th, i, a, ImVec2(a.x + tile_w, a.y + tile_h));
++        if (at.hovered) ImGui::SetTooltip("%s", e.name);
++        const float side = std::min(tile_w, tile_h) - px(6.0f);
++        const ImVec2 ta((at.a.x + at.b.x - side) * 0.5f, (at.a.y + at.b.y - side) * 0.5f);
++        if (f.model[i].thumb.id) dl->AddImage(tid(f.model[i].thumb), ta, ImVec2(ta.x + side, ta.y + side));
++        ++tile;
++    }
++    y += tiles_h;
+     if (finds->about[0]) {
+         y += px(6.0f);
+         const int fits = std::max(1, (int)((o.y + h - y) / line));
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index ae442bc..31c2da4 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -675,6 +675,13 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
+     unsigned long offset = 0, size = 0, first = 0, last = 0;
+     if (!f->name[0] || !f->file[0] || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
+         !parse_uint(fb[3], fe[3], 16ul * 1024 * 1024, &size) || size == 0) return 0;
++    trim(&fb[4], &fe[4]);
++    static const char stay[] = " in place";
++    const size_t stay_len = sizeof stay - 1;
++    if ((size_t)(fe[4] - fb[4]) > stay_len && memcmp(fe[4] - stay_len, stay, stay_len) == 0) {
++        fe[4] -= stay_len;
++        f->in_place = 1;
++    }
+     const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
+     if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
+     last = first;
+@@ -705,9 +712,10 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+         copy_field(keys[i].dst, keys[i].cap, vb, ve);
+         return 1;
+     }
+-    if (klen == 5 && strncmp(kb, "model", 5) == 0 && out->count < LAUNCHER_FINDS &&
++    const int small = klen == 4 && strncmp(kb, "more", 4) == 0;
++    if ((small || (klen == 5 && strncmp(kb, "model", 5) == 0)) && out->count < LAUNCHER_FINDS &&
+         find_model(vb, ve, &out->model[out->count])) {
+-        ++out->count;
++        out->model[out->count++].small = small;
+         return 1;
+     }
+     fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 91cebe0..48a5f1e 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -222,12 +222,16 @@ const LauncherMap* launcher_theme_game_map(void);
+ //   about  = Made for the game, then left out.   ; a line or two beside the list
+ //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
+ //            ; name, file, offset, size, the poses to play (first-last, from 0;
+-//            ; one number holds still), then anything to say about it
++//            ; one number holds still), then anything to say about it.
++//            ; "4-21 in place" keeps a run that covers ground on the spot
++//   more   = Throne, ...                     ; the same, as a small tile under
++//            ; the models: they get the big cards and come first
+ #define LAUNCHER_FINDS 24
+ typedef struct {
+     char name[32], file[64], about[200];
+     unsigned offset, size;
+-    int first, last;
++    int first, last, in_place;
++    int small;   // a `more` line
+ } LauncherFind;
+ typedef struct {
+     char title[24], kicker[64], about[240];
+diff --git a/src/consoles/psx/psx_actor.c b/src/consoles/psx/psx_actor.c
+index dead4ac..eade8ab 100644
+--- a/src/consoles/psx/psx_actor.c
++++ b/src/consoles/psx/psx_actor.c
+@@ -60,7 +60,8 @@ struct PsxActor {
+     int tri_count;
+     float* pos[2];        // two poses' vertices, xyz
+     Mat* mats[2];         // and their part matrices
+-    int fit_first, fit_last;             // the poses `fit` was measured over
++    int fit_first, fit_last, fit_still;  // the poses `fit` was measured over, and how
++    float stride[2];                     // x, z taken off per pose after fit_first
+     float fit_radius, fit_lo, fit_hi, fit_x, fit_z;
+     float* depth;         // drawing scratch, grown as needed
+     uint8_t* color;
+@@ -300,18 +301,51 @@ static void pose(PsxActor* a, int f, int slot) {
+ 
+ static int clamp_pose(const PsxActor* a, int f) { return f < 0 ? 0 : f >= a->poses ? a->poses - 1 : f; }
+ 
++// Where the middle of the pose in slot 0 is on the ground.
++static void middle(const PsxActor* a, float out[2]) {
++    out[0] = out[1] = 0.0f;
++    for (int i = 0; i < a->vert_count; ++i) {
++        out[0] += a->pos[0][3 * i] / (float)a->vert_count;
++        out[1] += a->pos[0][3 * i + 2] / (float)a->vert_count;
++    }
++}
++
++// A pose as `fit` measured it: with in_place, the ground it has covered since
++// the first pose is taken off.
++static void placed_pose(PsxActor* a, int f, int slot) {
++    pose(a, f, slot);
++    const float n = (float)(f - a->fit_first), dx = a->stride[0] * n, dz = a->stride[1] * n;
++    if (dx == 0.0f && dz == 0.0f) return;
++    for (int i = 0; i < a->vert_count; ++i) {
++        a->pos[slot][3 * i] -= dx;
++        a->pos[slot][3 * i + 2] -= dz;
++    }
++}
++
+ // The upright cylinder that holds poses first..last.
+-static void fit(PsxActor* a, int first, int last) {
++static void fit(PsxActor* a, int first, int last, int in_place) {
+     first = clamp_pose(a, first);
+     last = clamp_pose(a, last);
+     if (last < first) last = first;
+-    if (a->fit_first == first && a->fit_last == last) return;
++    if (a->fit_first == first && a->fit_last == last && a->fit_still == in_place) return;
++    a->fit_first = first;
++    a->fit_last = last;
++    a->fit_still = in_place;
++    a->stride[0] = a->stride[1] = 0.0f;
++    if (in_place && last > first) {
++        float p[2], q[2];
++        pose(a, first, 0);
++        middle(a, p);
++        pose(a, last, 0);
++        middle(a, q);
++        for (int i = 0; i < 2; ++i) a->stride[i] = (q[i] - p[i]) / (float)(last - first);
++    }
+     float lo[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, hi[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+     float r2 = 0.0f;
+     for (int pass = 0; pass < 2; ++pass) {
+         const float cx = (lo[0] + hi[0]) * 0.5f, cz = (lo[2] + hi[2]) * 0.5f;
+         for (int f = first; f <= last; ++f) {
+-            pose(a, f, 0);
++            placed_pose(a, f, 0);
+             for (int t = 0; t < a->tri_count; ++t)
+                 for (int j = 0; j < 3; ++j) {
+                     const float* v = a->pos[0] + 3 * a->tris[t].v[j];
+@@ -332,13 +366,11 @@ static void fit(PsxActor* a, int first, int last) {
+     a->fit_lo = lo[1];
+     a->fit_hi = hi[1] > lo[1] ? hi[1] : lo[1] + 1.0f;
+     a->fit_radius = r2 > 0.0f ? sqrtf(r2) : 1.0f;
+-    a->fit_first = first;
+-    a->fit_last = last;
+ }
+ 
+ float psx_actor_aspect(PsxActor* a, int first, int last) {
+     if (!a) return 1.0f;
+-    fit(a, first, last);
++    fit(a, first, last, 0);
+     return 2.0f * a->fit_radius / (a->fit_hi - a->fit_lo);
+ }
+ 
+@@ -432,7 +464,7 @@ static Camera camera(const PsxActor* a, const PsxActorView* v, float w, float h)
+ void psx_actor_floor(PsxActor* a, const PsxActorView* view, float w, float h, float out[4]) {
+     memset(out, 0, 4 * sizeof(float));
+     if (!a || !view) return;
+-    fit(a, view->first, view->last);
++    fit(a, view->first, view->last, view->in_place != 0);
+     const Camera c = camera(a, view, w, h);
+     const float cp = cosf(view->pitch), sp = sinf(view->pitch);
+     const float below = c.mid - a->fit_lo, s = c.scale / (c.dist + sp * below);
+@@ -444,7 +476,7 @@ void psx_actor_floor(PsxActor* a, const PsxActorView* view, float w, float h, fl
+ 
+ int psx_actor_render(PsxActor* a, const PsxActorView* view, uint8_t* rgba, int w, int h) {
+     if (!a || !view || !rgba || w < 1 || h < 1 || w > 4096 || h > 4096) return 0;
+-    fit(a, view->first, view->last);
++    fit(a, view->first, view->last, view->in_place != 0);
+     // Drawn at twice the size and averaged down for smooth edges; as the
+     // console would, about 160 lines tall (a close-up on its 240-line screen) and blown up in
+     // whole pixels.
+@@ -458,8 +490,8 @@ int psx_actor_render(PsxActor* a, const PsxActorView* view, uint8_t* rgba, int w
+ 
+     const int from = clamp_pose(a, view->from), to = clamp_pose(a, view->to);
+     const float blend = from == to ? 0.0f : fminf(1.0f, fmaxf(0.0f, view->blend));
+-    pose(a, from, 0);
+-    if (blend > 0.0f) pose(a, to, 1);
++    placed_pose(a, from, 0);
++    if (blend > 0.0f) placed_pose(a, to, 1);
+     else memcpy(a->mats[1], a->mats[0], (size_t)a->part_count * sizeof(Mat));
+ 
+     const Camera cam = camera(a, view, (float)dw, (float)dh);
+diff --git a/src/consoles/psx/psx_actor.h b/src/consoles/psx/psx_actor.h
+index 4717ae8..8b496e4 100644
+--- a/src/consoles/psx/psx_actor.h
++++ b/src/consoles/psx/psx_actor.h
+@@ -36,6 +36,8 @@ typedef struct {
+     float yaw, pitch;    // radians; 0, 0 faces the viewer
+     float zoom;          // 1 = the whole model, whichever way it is turned
+     float rise;          // looks higher up the model: 1 = its top, -1 = its feet
++    int in_place;        // for a walk or run that covers ground: keep it on the spot,
++                         // so that last runs on into first
+     int console;         // draw it as the console would: coarse pixels, vertices
+                          // snapped to them, 15-bit colour, uncorrected textures
+ } PsxActorView;
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index 19c183f..b5c0662 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -155,16 +155,19 @@ static int test_finds_section(void) {
+     launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
+                          "model = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, Tall, and never seen. ; a note\n"
+                          "model = Throne, A/B.BIN, 16, 32, 0\n"
++                         "more = Runner, GAME.BAF, 0x20, 16, 4-21 in place, Off it goes.\n"
+                          "model = No size, GAME.BAF, 0x10, 0, 0\n"
+                          "model = Backwards, GAME.BAF, 0x10, 16, 9-2\n"
+                          "model = Too few, GAME.BAF, 0x10\n[map]\nmodel = Elsewhere, A, 1, 1, 0\n", &f);
+     int ok = expect(strcmp(f.title, "Hidden Finds") == 0 && strcmp(f.kicker, "Still on the disc") == 0, "[finds] words");
+-    ok &= expect(f.count == 2, "[finds] only whole model lines count");
++    ok &= expect(f.count == 3, "[finds] only whole model lines count");
+     ok &= expect(strcmp(f.model[0].name, "Nigel") == 0 && strcmp(f.model[0].file, "GAME.BAF") == 0 &&
+                  f.model[0].offset == 0x507800 && f.model[0].size == 0xF258, "[finds] where a model is");
+     ok &= expect(f.model[0].first == 2 && f.model[0].last == 21, "[finds] poses");
+     ok &= expect(strcmp(f.model[0].about, "Tall, and never seen.") == 0, "[finds] about keeps its commas");
+     ok &= expect(f.model[1].first == 0 && f.model[1].last == 0 && !f.model[1].about[0], "[finds] one pose, nothing said");
++    ok &= expect(f.model[2].small && f.model[2].in_place && f.model[2].first == 4 && f.model[2].last == 21 &&
++                 !f.model[0].small && !f.model[0].in_place, "[finds] a small one, kept in place");
+     launcher_finds_parse(NULL, &f);
+     ok &= expect(f.count == 0, "[finds] absent");
+     return ok;
+diff --git a/tests/psx_actor_test.c b/tests/psx_actor_test.c
+index abdf6e8..6aa383b 100644
+--- a/tests/psx_actor_test.c
++++ b/tests/psx_actor_test.c
+@@ -74,6 +74,12 @@ int main(void) {
+     v.first = 0; v.last = v.from = v.to = 1;   /* both poses fit; the second is shown */
+     psx_actor_render(a, &v, rgba, W, H);
+     expect(at(rgba, 25, 32)[3] == 0 && at(rgba, 40, 32)[3] == 255, "the second pose has moved right");
++    v.in_place = 1;
++    psx_actor_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[3] == 255 && at(rgba, 39, 32)[3] == 255, "in place, it stays in the middle");
++    v.in_place = 0;
++    psx_actor_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[3] == 0, "and moves again without it");
+     v.console = 1;
+     expect(psx_actor_render(a, &v, rgba, W, H), "draws as the console would");
+     psx_actor_free(a);
+@@ -93,7 +99,7 @@ int main(void) {
+         PsxActor* b = psx_actor_parse(exact, len);
+         if (b) {
+             PsxActorView w = {0};
+-            w.last = 1; w.to = 1; w.blend = 0.5f; w.zoom = 1.0f; w.yaw = 0.4f; w.console = n & 1;
++            w.last = 1; w.to = 1; w.blend = 0.5f; w.zoom = 1.0f; w.yaw = 0.4f; w.console = n & 1; w.in_place = n & 2;
+             psx_actor_render(b, &w, rgba, 24, 24);
+             psx_actor_free(b);
+         }

@@ -137,8 +137,8 @@ new version's folder before you play.
   buttons, and every page sits in the same centred column at any size
 - A memory card editor on the Memory Cards tab, for the saves on both cards
 - A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc
-  but never used in a level, to turn around, zoom in on and watch walk. Read
-  from your own disc, like the postcards
+  but never used in a level, to turn around, zoom in on and watch walk, with
+  eight smaller finds under them. Read from your own disc, like the postcards
 
 **Picture**
 - Internal resolution from native up to 32×, starting at 4× on a new install

@@ -13,6 +13,9 @@ All notable changes to Smashing are recorded here. The format follows
   them around, zoom in, watch the walks that were made for them, or switch to
   the PlayStation look. The models are read from your own disc when you open
   the tab, and nothing from it is copied or shipped.
+- Eight more finds under the family: a female bongo with a run of her own, a
+  raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
+  a vine sap icon, and a file called JON with Eliza inside.
 
 ## [0.5.0] - 2026-12-22
 
