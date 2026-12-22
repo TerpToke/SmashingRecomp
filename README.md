@@ -14,6 +14,12 @@
 </p>
 
 <p align="center">
+  <a href="https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation"><img src="https://decompbuddy.com/badge.svg" alt="Listed on Decomp Buddy" height="28"></a>
+  <a href="https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/"><img src="https://playported.com/badge.svg" alt="Listed on PlayPorted" height="28"></a>
+  <a href="https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing"><img src="https://img.shields.io/badge/Quiver-Listed-0369a1?style=for-the-badge&amp;labelColor=090f17" alt="Listed on Quiver" height="28"></a>
+</p>
+
+<p align="center">
   <a href="../../releases">Download</a> ·
   <a href="#requirements">Requirements</a> ·
   <a href="#installation">Installation</a> ·
@@ -61,7 +67,7 @@ you've visited.
 | **Latest release** | [v0.4.1](../../releases/tag/v0.4.1), 21 December 2026 |
 | **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, memory cards, controls, settings, opt-in updates |
-| **Also on** | [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips, and [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing) |
+| **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
 
 ## Requirements
 
