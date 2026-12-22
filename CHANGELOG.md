@@ -17,11 +17,11 @@ All notable changes to Smashing are recorded here. The format follows
   raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
   a vine sap icon, and a file called JON with Eliza inside.
 - The small leftovers too, so the list is complete: a ball, a clump of grass,
-  three splashes, a piece of charcoal, a floor switch with a fish on it, and
+  three splashes, a floor switch with a fish on it, and
   Eliza five more ways, two of them in files called BEAR and SQUIRREL.
 - The signs for the seven countries from the old forest crossroads. Canada's
   says Vancouver Island.
-- Ten voice lines nothing in the game seems to play, ready to listen to on
+- Nine voice lines nothing in the game seems to play, ready to listen to on
   the same tab, with what is said and who says it. Five are a retired lion with
   advice for crossing the Nile, and in another Darwin gives away the secret of
   monkey gloves. They need a .cue with its .bin, or a .chd, because an .iso
@@ -29,8 +29,8 @@ All notable changes to Smashing are recorded here. The format follows
 - Seven pictures the game never shows: a forest crossroads with an animal on
   every sign, two "We Win!" cards and a "We have to Start Over!".
 - A title tune and a drum loop nothing plays, put together from the notes and
-  instruments on your disc, and 53 unused sounds on pads you can press.
-- Forty-three moves the game never asks for, on a page of their own: a
+  instruments on your disc, and 50 unused sounds on pads you can press.
+- Forty moves the game never asks for, on a page of their own: a
   Tasmanian devil that rears up and howls, a tiger's walk, Darwin swinging
   hand over hand through a cave, Donnie leaping with a drum over his head, and
   Eliza tapping her foot at you.
