@@ -6,6 +6,31 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- 60 FPS is no longer experimental: every level and cutscene has been played
+  through with it. It is a display setting now, at the top of
+  Settings > Display in the launcher instead of on the Mods tab. It stays off
+  until you turn it on, and if you already had it on, it stays on.
+- 60 FPS is in the game menu too (F10 > Display > 60 FPS). It switches at
+  once when 60 FPS was on as the game started; otherwise it begins the next
+  time you start.
+- The game menu (F10) is in a more natural order and uses the same section
+  names as the launcher's settings: Game (resume, restart, launcher, quit)
+  comes first, then Level select, General, Display, Graphics, Audio and Input,
+  with the 60 FPS debug tools last. The GPU choice moved to Graphics, the
+  performance overlay to Display and Discord status to General.
+- Settings are split the way other emulators and ports do it, in the launcher
+  and in game: Display is the window, VSync and 60 FPS; Graphics is the preset,
+  renderer, resolution, filtering and effects. Graphics replaces Picture.
+
+### Fixed
+- The launcher's map no longer shows a spare pin with no postcard, seen next
+  to Colombia, Belize or Canada once their chapters were done.
+
+### Removed
+- The 60 FPS "Capture only" mode, a leftover from building it. If it was
+  selected, 60 FPS now simply shows its in-between pictures.
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed

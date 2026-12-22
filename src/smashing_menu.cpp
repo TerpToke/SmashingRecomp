@@ -7,16 +7,20 @@
 //    size, volume, resume). Registering the provider ourselves is the route
 //    psx_menu_host.h and recomp-ui's docs/RUNTIME_UI.md give for a title that
 //    wants the full menu.
-// 2. Add a "Smashing" page with our own rows (recomp-ui title rows,
-//    RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS): Performance overlay, Discord status,
-//    GPU (smashing_gpu.cpp);
-//    and a "Graphics debug" page: 60 FPS panel, picture and timing
-//    switches, and the frame recorder (smashing_gfxdebug.cpp); and a
-//    "Level select" page with a folder per country, one row per level
-//    (smashing_levelselect.cpp, mod "Level select").
+// 2. Add our own rows (recomp-ui title rows, RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
+//    and lay out the whole menu (RECOMP_UI_PSX_MENU_HAS_LAYOUT, kLayout below),
+//    with section names that match the launcher's Settings page:
+//      Game          resume, restart, launcher, quit
+//      Level select  a folder per country (smashing_levelselect.cpp)
+//      General       pause in menu, Discord status
+//      Display       window, VSync, 60 FPS, performance overlay
+//      Graphics      renderer, GPU, resolution, PGXP, filters, CRT
+//      Audio, Input
+//      Debug tools   60 FPS panel, timing switches and the frame recorder
+//                    (smashing_gfxdebug.cpp)
 //    The overlay draws through the title HUD hooks in the same recomp-ui
-//    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without that change the page
-//    is simply absent and everything else still works.
+//    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without the layout support the
+//    rows still show, in recomp-ui's own order.
 //
 // Both must happen before the game window opens; static initializers do it.
 // Compiles to nothing when recomp-ui is missing, and on SDL2, where the
@@ -38,59 +42,111 @@
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
 
+#include <atomic>
+
+// The mod runtime's saved choice for a feature (psxrecomp mod_plugins.h).
+extern "C" int psx_mod_feature_selected(const char *package_id, const char *feature_id);
+
 namespace {
 
+const PsxMenuHost *g_host = nullptr;  // set when the menu attaches
+std::atomic<int> g_fps60{0};          // the player's 60 FPS choice, as saved
+
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_OVERLAY, ROW_DISCORD, ROW_GPU, ROW_PANEL, ROW_S60_MODE, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
        ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
-const char *const kS60ModeChoices[] = {"In-between frames", "Capture only"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
-    {"title.perf_overlay", "Smashing", "Performance overlay",
-     "Frame rate, frame time, where the game's code is running and which level "
-     "is loaded, drawn over the game. Compact is one line; Full adds the "
-     "frame-time graph.",
-     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
-    {"title.discord_status", "Smashing", "Discord status",
-     "Show that you're playing Smashing, and for how long, on your Discord profile "
-     "while the Discord app is running.",
+    {"title.fps60", "Display", "60 FPS",
+     "Smoother 3D: an in-between picture on every other refresh, while the "
+     "game keeps its own 30 FPS timing. Switches at once if 60 FPS was on "
+     "when Smashing started; otherwise it begins the next time you start.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.gpu", "Smashing", "GPU",
+    {"title.gpu", "Graphics", "GPU",
      "Which graphics chip draws the game on a PC that has two. Auto uses the "
      "dedicated GPU, unless you picked one for Smashing in Windows' graphics "
      "settings. Takes effect the next time Smashing starts. The performance "
      "overlay's Full view names the GPU in use.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kGpuChoices, 3, nullptr},
-    // Graphics debug: 60 FPS development switches and the frame recorder.
-    {"title.gfx_panel", "Graphics debug", "60 FPS panel",
+    {"title.perf_overlay", "Display", "Performance overlay",
+     "Frame rate, frame time, where the game's code is running and which level "
+     "is loaded, drawn over the game. Compact is one line; Full adds the "
+     "frame-time graph.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
+    {"title.discord_status", "General", "Discord status",
+     "Show that you're playing Smashing, and for how long, on your Discord profile "
+     "while the Discord app is running.",
+     RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
+    // Debug tools: for looking into a 60 FPS problem, not for playing.
+    {"title.gfx_panel", "Debug tools", "60 FPS panel",
      "Every 60 FPS readout in its own window on the left, apart from the "
      "performance overlay.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.gfx_s60_mode", "Graphics debug", "60 FPS picture",
-     "In-between frames shows the 60 FPS pictures; Capture only keeps the "
-     "game's own picture and only counts. This session only; the mod's Mode "
-     "option is the starting value. Needs 60 FPS on in the launcher's Mods.",
-     RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60ModeChoices, 2, nullptr},
-    {"title.gfx_s60_timing", "Graphics debug", "60 FPS timing",
+    {"title.gfx_s60_timing", "Debug tools", "60 FPS timing",
      "In-between first: the in-between replaces the game's present and the "
      "game's frame shows one vblank later. Game frame first: the game's frame "
      "shows at once and the in-between on the repeated vblank. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 1, 1, kS60TimingChoices, 2, nullptr},
-    {"title.gfx_s60_point", "Graphics debug", "60 FPS in-between at",
+    {"title.gfx_s60_point", "Debug tools", "60 FPS in-between at",
      "Halfway is normal 60 FPS. Older or Newer frame draws that end of the "
      "pair instead of the halfway point, so a frame record shows exactly which "
      "game frame each in-between belongs next to. This session only.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kS60PointChoices, 3, nullptr},
-    {"title.gfx_record", "Graphics debug", "Record 12 frames",
+    {"title.gfx_record", "Debug tools", "Record 12 frames",
      "Close the menu after pressing this: the next 12 pictures you see are "
      "saved, in the order shown, as 60fps-record-<time>.png and .txt beside "
      "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
      "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
 };
+
+#if defined(RECOMP_UI_PSX_MENU_HAS_LAYOUT)
+// The whole menu, top to bottom. Keys without "title." are recomp-ui's rows
+// (psx_menu_provider.cpp). A row recomp-ui adds later shows after these, in
+// the section it came with.
+const RecompRuntimeUiPlace kLayout[] = {
+    {RECOMP_RUNTIME_UI_KEY_RESUME, "Game"},
+    {"system.restart_game", "Game"},
+    {"media.reinsert", "Game"},
+    {RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game"},
+    {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
+    {"title.level.*", nullptr},
+    {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "General"},
+    {"title.discord_status", "General"},
+    {RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display"},
+    {RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display"},
+    {"graphics.vsync", "Display"},
+    {"title.fps60", "Display"},
+    {"title.perf_overlay", "Display"},
+    {"graphics.renderer", "Graphics"},
+    {"title.gpu", "Graphics"},
+    {"graphics.internal_resolution", "Graphics"},
+    {"graphics.pgxp", "Graphics"},
+    {"graphics.antialiasing", "Graphics"},
+    {"display.texture_filtering", "Graphics"},
+    {"display.smoothing", "Graphics"},
+    {"display.dithering", "Graphics"},
+    {"graphics.crt_filter", "Graphics"},
+    {"display.scanlines", "Graphics"},
+    {"graphics.render_thread", "Graphics"},
+    {"graphics.present_thread", "Graphics"},
+    {RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio"},
+    {"input.controller_port", "Input"},
+};
+#endif
+
+// 60 FPS is a mod feature: its saved choice lives with the mods, so this row
+// and the launcher's Settings > Display switch are the same setting.
+void set_fps60(int on) {
+    g_fps60.store(on, std::memory_order_relaxed);
+    if (smashing_smooth60_enabled()) smashing_smooth60_set_showing(on);
+    if (g_host && g_host->mod_set)
+        g_host->mod_set(SMASHING_SMOOTH60_PACKAGE, SMASHING_SMOOTH60_FEATURE, nullptr,
+                        on ? "true" : "false");
+}
 
 // The fixed rows, then one Level select row per level (smashing_level_entries
 // order). Built once, before the window opens; the menu keeps pointers into it.
@@ -121,7 +177,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &g_rows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
     if (item == &g_rows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
     if (item == &g_rows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
-    if (item == &g_rows[ROW_S60_MODE]) { *out = smashing_smooth60_mode(); return 1; }
+    if (item == &g_rows[ROW_60FPS]) { *out = g_fps60.load(std::memory_order_relaxed); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
     return 0;
@@ -131,7 +187,7 @@ int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &g_rows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
     if (item == &g_rows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
     if (item == &g_rows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
-    if (item == &g_rows[ROW_S60_MODE]) { smashing_smooth60_set_mode(value); return 1; }
+    if (item == &g_rows[ROW_60FPS]) { set_fps60(value ? 1 : 0); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
     return 0;
@@ -152,8 +208,7 @@ int row_run(void *, const RecompRuntimeUiItem *item) {
 int row_enabled(void *, const RecompRuntimeUiItem *item) {
     // No application ID built in: the row shows, greyed out.
     if (item == &g_rows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
-    if (item == &g_rows[ROW_S60_MODE] || item == &g_rows[ROW_S60_TIMING] ||
-        item == &g_rows[ROW_S60_POINT])
+    if (item == &g_rows[ROW_S60_TIMING] || item == &g_rows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
     if (level_of(item) >= 0) return smashing_levelselect_enabled();
     return 1;
@@ -170,13 +225,28 @@ const RecompUiPsxTitleRows kTitleRows = {
     row_get, row_set, row_run, row_enabled,
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_HUD)
     hud_setup, hud_active, hud_draw,
+#if defined(RECOMP_UI_PSX_MENU_HAS_LAYOUT)
+    kLayout, sizeof kLayout / sizeof kLayout[0],
+#endif
 #endif
 };
 #endif
 
+// recomp-ui's provider, with an attach that also keeps the runtime's host (for
+// mod_set) and reads the saved 60 FPS choice for this session.
+int attach(void *ctx, void *window, void *gl, const PsxMenuHost *host) {
+    g_host = host;
+    g_fps60.store(psx_mod_feature_selected(SMASHING_SMOOTH60_PACKAGE, SMASHING_SMOOTH60_FEATURE),
+                  std::memory_order_relaxed);
+    return recomp_ui_psx_menu_provider()->attach(ctx, window, gl, host);
+}
+PsxMenuProvider g_provider;
+
 struct SmashingMenu {
     SmashingMenu() {
-        psx_menu_set_provider(recomp_ui_psx_menu_provider());
+        g_provider = *recomp_ui_psx_menu_provider();
+        g_provider.attach = attach;
+        psx_menu_set_provider(&g_provider);
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
         build_rows();
         recomp_ui_psx_menu_set_title_rows(&kTitleRows);

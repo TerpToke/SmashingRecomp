@@ -1,4 +1,4 @@
-// smashing_smooth60.h -- 60 FPS (experimental), see smashing_smooth60.cpp.
+// smashing_smooth60.h -- 60 FPS, see smashing_smooth60.cpp.
 #pragma once
 #include <stdint.h>
 
@@ -61,7 +61,7 @@ typedef struct SmashingSmooth60Stats {
     uint32_t cost_avg_us, cost_max_us;  // since start
 
     // In-between frames. Per frame: how the newest pair was built.
-    uint32_t smooth;                    // mode: 1 in-betweens, 0 capture only
+    uint32_t smooth;                    // 1 in-betweens, 0 switched off for now (capture only)
     uint32_t nodes_matched;             // nodes paired with the previous frame
     uint32_t nodes_ambiguous;           // identity not unique: left unpaired
     uint32_t placed;                    // things the game put at a new place this frame: kept at frame n
@@ -93,12 +93,18 @@ typedef struct SmashingSmooth60Stats {
 // at least one frame; 0 otherwise.
 int smashing_smooth60_stats(SmashingSmooth60Stats *out);
 
-// Graphics debug page (F10 > Graphics debug). The mod's options are the
-// startup values; these change them live for this session only. Any thread.
+// The mod feature the setting is saved under (mods/preloaded). The ids keep the
+// feature's first name so choices players already saved still count.
+#define SMASHING_SMOOTH60_PACKAGE "slus-01128.enhancement.smooth60"
+#define SMASHING_SMOOTH60_FEATURE "smooth60"
+
 int  smashing_smooth60_running(void);          // 1 once the game has drawn 3D objects this session
-int  smashing_smooth60_enabled(void);          // 1 while the feature is turned on
-int  smashing_smooth60_mode(void);             // 0 in-between frames, 1 capture only
-void smashing_smooth60_set_mode(int mode);
+int  smashing_smooth60_enabled(void);          // 1 while the feature runs this session
+// Live switch for a session the feature runs in: 1 shows in-betweens, 0 leaves
+// the game's own picture. Starts at 1. Any thread.
+int  smashing_smooth60_showing(void);
+void smashing_smooth60_set_showing(int on);
+// Debug tools (F10 > Debug tools), this session only. Any thread.
 int  smashing_smooth60_point(void);            // debug: 0 halfway, 1 older frame, 2 newer frame
 void smashing_smooth60_set_point(int point);
 int  smashing_smooth60_timing(void);           // 0 in-between first, 1 game frame first
