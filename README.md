@@ -138,7 +138,7 @@ new version's folder before you play.
 - A memory card editor on the Memory Cards tab, for the saves on both cards
 - A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc
   but never used in a level, to turn around, zoom in on and watch walk, with
-  19 smaller finds under them, 40 moves and seven pictures the game never shows, tunes and
+  20 smaller finds under them, 43 moves and seven pictures the game never shows, tunes and
   sounds it never seems to play, and notes on the rest. Read from your own disc, like the postcards
 
 **Picture**
