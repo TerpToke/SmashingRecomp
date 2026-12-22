@@ -16,6 +16,11 @@ All notable changes to Smashing are recorded here. The format follows
 - Eight more finds under the family: a female bongo with a run of her own, a
   raven, a red cliff bird, an orange frog, a golf geyser, the Sphinx's throne,
   a vine sap icon, and a file called JON with Eliza inside.
+- Eleven recordings nothing in the game seems to play, ready to listen to on
+  the same tab. They have no names yet. They need a .cue with its .bin, or a
+  .chd, because an .iso leaves them out.
+- Notes on the finds you can't look at: the hidden reset, the game playing
+  itself, a room with no way in, and what is left of a cheat room.
 
 ## [0.5.0] - 2026-12-22
 

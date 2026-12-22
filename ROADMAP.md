@@ -229,7 +229,7 @@ finishes the in-between pictures, and puts the menus in order.
 | Item | Status | Notes |
 |---|---|---|
 | Dashboard redesign to match the settings layout | Done | The expedition shell, v0.3.0 |
-| Hidden Finds tab: unused characters from the player's own disc in a model viewer | Built | Nigel, Marianne and Debbie up front, eight more as tiles; each is a line in `theme_game.ini` |
+| Hidden Finds tab: unused characters and sounds from the player's own disc, and notes on the rest | Built | Eleven models, eleven unnamed sounds, seven notes; each is a line in `theme_game.ini` |
 | "What's new" panel | Planned | |
 | Updates from GitHub Releases | Done | Opt-in; downloads only after you press Update, and verifies the checksum first. v0.3.1 |
 | Fuller Controls and Memory Cards tabs | Done | v0.3.2 |
