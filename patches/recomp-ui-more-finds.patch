@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 7d88235..9de98ed 100644
+index 7d88235..9d65bb7 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -229,12 +229,22 @@ if(BUILD_TESTING)
+@@ -229,12 +229,31 @@ if(BUILD_TESTING)
      add_test(NAME recomp-ui-theme-overrides COMMAND $<TARGET_FILE:recomp-ui-theme-overrides-test>)
  
      # 3D models off a PS1 disc: a model made up here, no game data.
@@ -26,14 +26,23 @@ index 7d88235..9de98ed 100644
 +        target_link_libraries(recomp-ui-psx-xa-test PRIVATE m)
 +    endif()
 +    add_test(NAME recomp-ui-psx-xa COMMAND $<TARGET_FILE:recomp-ui-psx-xa-test>)
++
++    # A PS1 sound bank and a tune, both made up here.
++    add_executable(recomp-ui-psx-vab-test tests/psx_vab_test.c src/consoles/psx/psx_vab.c
++        src/consoles/psx/psx_xa.c src/consoles/psx/psx_disc_art.c)
++    target_include_directories(recomp-ui-psx-vab-test PRIVATE src/consoles/psx)
++    if(NOT WIN32)
++        target_link_libraries(recomp-ui-psx-vab-test PRIVATE m)
++    endif()
++    add_test(NAME recomp-ui-psx-vab COMMAND $<TARGET_FILE:recomp-ui-psx-vab-test>)
  
      # The photosensitivity flash guard. Pure arithmetic on two ARGB frames --
      # no SDL, no window, no ROM -- so it runs anywhere the rest of these do.
 diff --git a/recomp_ui.cmake b/recomp_ui.cmake
-index 7d4cfbb..dd8f14b 100644
+index 7d4cfbb..fcea960 100644
 --- a/recomp_ui.cmake
 +++ b/recomp_ui.cmake
-@@ -245,7 +245,9 @@ function(recomp_target_launcher_ui TGT)
+@@ -245,7 +245,10 @@ function(recomp_target_launcher_ui TGT)
          # reached when the active SystemProfile opts into the capability
          ${RUI_SRC}/consoles/psx/memcard_format.c   # PS1 blank memory-card image writer
          ${RUI_SRC}/consoles/psx/psx_disc_art.c     # pictures read from the player's disc ([map] card)
@@ -41,24 +50,26 @@ index 7d4cfbb..dd8f14b 100644
 +        ${RUI_SRC}/consoles/psx/psx_model.c        # 3D models read from the player's disc ([finds] model)
 +        ${RUI_SRC}/consoles/psx/psx_model_3dactor.c # ...one file for each game's model format
 +        ${RUI_SRC}/consoles/psx/psx_xa.c           # sounds read from the player's disc ([finds] sound)
++        ${RUI_SRC}/consoles/psx/psx_vab.c          # ...and its sound banks and sequenced music
          ${RUI_SRC}/consoles/psx/psx_start_from.cpp # "Start from": a title's save states
          ${RUI_SRC}/consoles/psx/psx_binds.c        # PSX-native keybind persistence bridge
          ${RUI_SRC}/consoles/psx/psx_kb_profiles.c  # PSX adapter of the named keyboard profiles
 diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
-index e19da69..c56705e 100644
+index e19da69..32c9b14 100644
 --- a/src/common/backends/imgui/launcher_imgui.cpp
 +++ b/src/common/backends/imgui/launcher_imgui.cpp
-@@ -39,7 +39,8 @@
+@@ -39,7 +39,9 @@
  #include "recomp_moderation.h"   // local ignore/block list (online only)
  #include "consoles/n64/n64_binds.h"   // RUI_N64_FIELD_* for the pad-capture path
  #include "consoles/psx/psx_disc_art.h" // pictures read from the player's disc ([map] card)
 -#include "consoles/psx/psx_actor.h"    // 3D models read from the player's disc ([finds] model)
 +#include "consoles/psx/psx_model.h"    // 3D models read from the player's disc ([finds] model)
++#include "consoles/psx/psx_vab.h"      // ...and its music and sound banks (tune, kit)
 +#include "consoles/psx/psx_xa.h"       // sounds read from the player's disc ([finds] sound)
  
  #include "launcher_sdlcompat.h"   // pulls the right SDL header + event shim
  
-@@ -18122,6 +18123,7 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+@@ -18122,6 +18124,7 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
      // CRT ground + scanlines behind everything.
      draw_crt_background(vp->Pos, vp->Size);
      if (shell_on()) shell_draw_scene(th, vp->Pos, vp->Size);
@@ -67,7 +78,7 @@ index e19da69..c56705e 100644
          static bool sound_ready = false;
          if (!sound_ready) {
 diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
-index f97632a..f913f7d 100644
+index f97632a..89dfb24 100644
 --- a/src/common/backends/imgui/launcher_shell.inc
 +++ b/src/common/backends/imgui/launcher_shell.inc
 @@ -206,7 +206,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
@@ -75,27 +86,30 @@ index f97632a..f913f7d 100644
          case SHELL_TAB_NETPLAY: return m->netplay_supported;
          case SHELL_TAB_CREDITS: return m->credits_text && m->credits_text[0];
 -        case SHELL_TAB_FINDS: return launcher_theme_game_finds()->count > 0;
-+        case SHELL_TAB_FINDS: return launcher_theme_game_finds()->count + launcher_theme_game_finds()->sounds + launcher_theme_game_finds()->notes > 0;
++        case SHELL_TAB_FINDS: return launcher_theme_game_finds()->count + launcher_theme_game_finds()->pictures + launcher_theme_game_finds()->sounds + launcher_theme_game_finds()->notes > 0;
          default: return true;
      }
  }
-@@ -2071,11 +2071,19 @@ void shell_draw_cards_page(LauncherModel* m, const LauncherTheme& th) {
+@@ -2071,11 +2071,22 @@ void shell_draw_cards_page(LauncherModel* m, const LauncherTheme& th) {
  }
  
  // ---- the finds page ([finds]) ---------------------------------------------------
 -// Models that sit unused on the game's disc: a list, and a stage to turn the
 -// chosen one on. They are read from the disc the player chose when the page
 -// is first opened, and kept only in memory: nothing is copied or written.
-+// What sits unused on the game's disc, in up to three lists: models to turn
-+// on a stage, sounds to play, and notes on finds with nothing to show. Models
-+// and sounds are read from the disc the player chose when the page is first
++// What sits unused on the game's disc, in up to four lists: models to turn
++// on a stage, pictures, sounds to play, and notes on finds with nothing to
++// show. All but the notes are read from the disc the player chose when the page is first
 +// opened, and kept only in memory: nothing is copied or written.
-+enum { SHELL_FINDS_MODELS, SHELL_FINDS_SOUNDS, SHELL_FINDS_NOTES, SHELL_FINDS_LISTS };
++enum { SHELL_FINDS_MODELS, SHELL_FINDS_PICTURES, SHELL_FINDS_SOUNDS, SHELL_FINDS_NOTES, SHELL_FINDS_LISTS };
 +struct ShellFindClip {
 +    ui_sound::Engine::Clip samples;   // null: couldn't be read
 +    int sides = 1, rate = 1;
 +    float seconds = 0.0f;
 +    std::vector<float> shape;         // how loud, start to end, 0..1
++    std::vector<ShellFindClip> pads;  // a kit's sounds; it has none itself
++    int pad = 0;                      // the one on the stage
++    const ShellFindClip& on_stage() const { return pads.empty() ? *this : pads[pad]; }
 +};
  struct ShellFind {
 -    PsxActor* actor = nullptr;
@@ -103,13 +117,15 @@ index f97632a..f913f7d 100644
      LauncherTexture thumb{};
  };
  struct ShellFinds {
-@@ -2088,11 +2096,18 @@ struct ShellFinds {
+@@ -2088,11 +2099,19 @@ struct ShellFinds {
      float pose = 0.0f;        // poses since the first
      float yaw = 0.0f, pitch = 0.0f, zoom = 1.0f, rise = 0.0f;
      bool spin = true, play = true, console = false;
 +    int list = SHELL_FINDS_MODELS;
 +    ShellFindClip clip[LAUNCHER_FIND_SOUNDS];
 +    int clip_open = 0, clip_playing = -1, clips = 0, note_open = 0;
++    LauncherTexture picture[LAUNCHER_FIND_PICTURES];
++    int picture_open = 0, pictures = 0;
 +    int seen = 0;             // the last frame the page was drawn in
 +    bool silent = false;      // no sound device
  };
@@ -118,11 +134,10 @@ index f97632a..f913f7d 100644
  constexpr float kShellFindPitch = 0.12f;       // from a little above
  constexpr float kShellFindPosesPerSecond = 15.0f;
 +constexpr int kShellFindBars = 96;             // in a sound's picture
-+constexpr int kShellFindTiles = 4;             // small ones to a row
  
  void shell_finds_face_front(ShellFinds& f) {
      f.yaw = -0.45f;
-@@ -2101,10 +2116,32 @@ void shell_finds_face_front(ShellFinds& f) {
+@@ -2101,19 +2120,64 @@ void shell_finds_face_front(ShellFinds& f) {
      f.rise = 0.0f;
  }
  
@@ -139,7 +154,7 @@ index f97632a..f913f7d 100644
 +
 +void shell_finds_play(int i, double at = 0.0) {
 +    ShellFinds& f = g_shell_finds;
-+    const ShellFindClip& c = f.clip[i];
++    const ShellFindClip& c = f.clip[i].on_stage();
 +    if (!c.samples) return;
 +    f.silent = !ui_sound::engine().play_clip(c.samples, c.sides, c.rate, at);
 +    f.clip_playing = f.silent ? -1 : i;
@@ -156,7 +171,39 @@ index f97632a..f913f7d 100644
          launcher_texture_free(&s.thumb);
          s = ShellFind();
      }
-@@ -2131,19 +2168,46 @@ void shell_finds_poll(LauncherModel* m) {
++    for (LauncherTexture& t : f.picture) launcher_texture_free(&t);
++    f.pictures = 0;
+     launcher_texture_free(&f.stage);
+     f.disc.clear();
+     f.loaded = 0;
+     f.drawn_at = -1.0;
+ }
+ 
++// Takes over a sound read off the disc, and frees it.
++ShellFindClip shell_find_clip(PsxXaSound& s) {
++    ShellFindClip c;
++    c.samples = std::make_shared<const std::vector<int16_t>>(s.samples, s.samples + (size_t)s.frames * s.channels);
++    c.sides = s.channels;
++    c.rate = s.rate;
++    c.seconds = (float)s.frames / (float)s.rate;
++    c.shape.assign(kShellFindBars, 0.0f);
++    const size_t count = c.samples->size();
++    for (int b = 0; b < kShellFindBars; ++b) {
++        const size_t from = count * b / kShellFindBars, to = count * (b + 1) / kShellFindBars;
++        double sum = 0.0;
++        for (size_t k = from; k < to; ++k) sum += (double)(*c.samples)[k] * (*c.samples)[k];
++        c.shape[b] = to > from ? (float)(std::sqrt(sum / (double)(to - from)) / 32768.0) : 0.0f;
++    }
++    const float most = *std::max_element(c.shape.begin(), c.shape.end());
++    for (float& v : c.shape) v = most > 0.0f ? v / most : 0.0f;
++    psx_xa_free(&s);
++    return c;
++}
++
+ void shell_finds_poll(LauncherModel* m) {
+     ShellFinds& f = g_shell_finds;
+     const std::string disc = shell_disc_needed(m) ? std::string() : std::string(m->rom_full);
+@@ -2131,19 +2195,54 @@ void shell_finds_poll(LauncherModel* m) {
          std::vector<uint8_t> file(e.size);
          if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size()) continue;
          ShellFind& s = f.model[i];
@@ -183,33 +230,41 @@ index f97632a..f913f7d 100644
 +        if (psx_model_render(s.actor, &v, rgba.data(), side, side)) s.thumb = launcher_texture_from_rgba(rgba.data(), side, side);
 +    }
 +    for (int i = 0; i < finds->sounds; ++i) {
-+        PsxXaSound s;
-+        if (!psx_xa_read(d, finds->sound[i].file, finds->sound[i].channel, &s)) continue;
++        const LauncherFindSound& e = finds->sound[i];
 +        ShellFindClip& c = f.clip[i];
-+        c.samples = std::make_shared<const std::vector<int16_t>>(s.samples, s.samples + (size_t)s.frames * s.channels);
-+        c.sides = s.channels;
-+        c.rate = s.rate;
-+        c.seconds = (float)s.frames / (float)s.rate;
-+        c.shape.assign(kShellFindBars, 0.0f);
-+        const size_t count = c.samples->size();
-+        for (int b = 0; b < kShellFindBars; ++b) {
-+            const size_t from = count * b / kShellFindBars, to = count * (b + 1) / kShellFindBars;
-+            double sum = 0.0;
-+            for (size_t k = from; k < to; ++k) sum += (double)(*c.samples)[k] * (*c.samples)[k];
-+            c.shape[b] = to > from ? (float)(std::sqrt(sum / (double)(to - from)) / 32768.0) : 0.0f;
++        PsxXaSound s;
++        if (e.kind == LAUNCHER_FIND_CHANNEL) {
++            if (psx_xa_read(d, e.file, e.channel, &s)) c = shell_find_clip(s);
++        } else if (PsxVab* bank = psx_vab_open(d, e.file, e.vh, e.vb)) {
++            if (e.kind == LAUNCHER_FIND_TUNE) {
++                if (psx_vab_tune(bank, d, e.file, e.seq, &s)) c = shell_find_clip(s);
++            } else {
++                for (int k = 0; k < psx_vab_sounds(bank); ++k)
++                    if (psx_vab_sound(bank, k, &s)) c.pads.push_back(shell_find_clip(s));
++            }
++            psx_vab_free(bank);
 +        }
-+        const float most = *std::max_element(c.shape.begin(), c.shape.end());
-+        for (float& v : c.shape) v = most > 0.0f ? v / most : 0.0f;
-+        psx_xa_free(&s);
++        if (!c.on_stage().samples) continue;
 +        ++f.clips;
 +    }
-+    if (f.clips && !f.clip[f.clip_open].samples)
++    if (f.clips && !f.clip[f.clip_open].on_stage().samples)
 +        for (int i = finds->sounds - 1; i >= 0; --i)
-+            if (f.clip[i].samples) f.clip_open = i;
++            if (f.clip[i].on_stage().samples) f.clip_open = i;
++    for (int i = 0; i < finds->pictures; ++i) {
++        const LauncherFindPicture& e = finds->picture[i];
++        std::vector<uint8_t> file(e.size), rgba((size_t)e.w * (size_t)e.h * 4u);
++        if (psx_disc_read_file(d, e.file, e.offset, file.data(), file.size()) != file.size() ||
++            !psx_bs_decode(file.data(), file.size(), e.w, e.h, rgba.data())) continue;
++        f.picture[i] = launcher_texture_from_rgba(rgba.data(), e.w, e.h);
++        if (f.picture[i].id) ++f.pictures;
++    }
++    if (f.pictures && !f.picture[f.picture_open].id)
++        for (int i = finds->pictures - 1; i >= 0; --i)
++            if (f.picture[i].id) f.picture_open = i;
      psx_disc_close(d);
      if (!f.model[f.open].actor)
          for (int i = finds->count - 1; i >= 0; --i)
-@@ -2152,7 +2216,7 @@ void shell_finds_poll(LauncherModel* m) {
+@@ -2152,7 +2251,7 @@ void shell_finds_poll(LauncherModel* m) {
  
  // The chosen model in [a, b]: drag turns it, right-drag slides it up and
  // down, the wheel zooms, a double-click puts it back.
@@ -218,7 +273,7 @@ index f97632a..f913f7d 100644
      ShellFinds& f = g_shell_finds;
      ImDrawList* dl = ImGui::GetWindowDrawList();
      const ImGuiIO& io = ImGui::GetIO();
-@@ -2177,7 +2241,7 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+@@ -2177,7 +2276,7 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
      if (f.spin) f.yaw += io.DeltaTime * 0.55f;
      f.yaw = std::remainder(f.yaw, 6.2831853f);
  
@@ -227,7 +282,7 @@ index f97632a..f913f7d 100644
      v.first = e.first;
      v.last = e.last;
      const int poses = e.last - e.first + 1;
-@@ -2191,12 +2255,13 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+@@ -2191,12 +2290,13 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
      v.pitch = f.pitch;
      v.zoom = f.zoom;
      v.rise = f.rise;
@@ -242,7 +297,7 @@ index f97632a..f913f7d 100644
      const float grx = ground[2] * 1.25f, gry = std::max(ground[3] * 1.25f, px(5.0f));
      const ImVec2 gc(a.x + ground[0], a.y + ground[1]);
      dl->PushClipRect(a, b, true);
-@@ -2215,106 +2280,139 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
+@@ -2215,106 +2315,139 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxActor* a
          const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
          const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
          f.pixels.resize((size_t)tw * (size_t)tall * 4u);
@@ -329,7 +384,7 @@ index f97632a..f913f7d 100644
 +        const ImU32 lit = imcol(th.accent2, 0.07f), dark = imcol(th.accent2, 0.0f);
 +        dl->AddRectFilledMultiColor(ImVec2(mid - reach, sa.y), ImVec2(mid, sb.y), dark, lit, dark, dark);
 +        dl->AddRectFilledMultiColor(ImVec2(mid, sa.y), ImVec2(mid + reach, sb.y), lit, dark, dark, dark);
-+    }
+     }
 +    dl->AddRect(sa, sb, imcol(th.border), px(12.0f), 0, px(1.0f));
 +    shell_corners(dl, th, sa, sb);
 +    float ty = sa.y + pad - px(6.0f);
@@ -337,7 +392,7 @@ index f97632a..f913f7d 100644
 +    for (const std::string& t : shell_wrap_text(about, sb.x - sa.x - pad * 2.0f, 2)) {
 +        dl->AddText(ImVec2(sa.x + pad, ty), imcol(th.text_muted), t.c_str());
 +        ty += ImGui::GetTextLineHeight();
-     }
++    }
 +    return ty;
 +}
  
@@ -358,8 +413,8 @@ index f97632a..f913f7d 100644
 +    int cards = 0, tiles = 0;
 +    for (int i = 0; i < finds->count; ++i)
 +        if (f.model[i].actor) ++(finds->model[i].small ? tiles : cards);
-+    const int tile_rows = (tiles + kShellFindTiles - 1) / kShellFindTiles;
-+    const float tile_gap = px(8.0f), tile_w = (list_w - tile_gap * (kShellFindTiles - 1)) / kShellFindTiles;
++    const int across = tiles > 8 ? 5 : 4, tile_rows = (tiles + across - 1) / across;
++    const float tile_gap = px(8.0f), tile_w = (list_w - tile_gap * (across - 1)) / across;
 +    const float row_min = std::max(px(52.0f), line * 2.0f + px(14.0f));
 +    const float tile_h = tiles ? std::clamp((room - words - cards * (row_min + row_gap)) / tile_rows - tile_gap, px(46.0f), std::min(tile_w, px(76.0f))) : 0.0f;
 +    const float tiles_h = tile_rows * (tile_h + tile_gap);
@@ -418,7 +473,7 @@ index f97632a..f913f7d 100644
 +    for (int i = 0; i < finds->count; ++i) {
 +        const LauncherFind& e = finds->model[i];
 +        if (!f.model[i].actor || !e.small) continue;
-+        const ImVec2 a(o.x + (tile % kShellFindTiles) * (tile_w + tile_gap), y + (tile / kShellFindTiles) * (tile_h + tile_gap));
++        const ImVec2 a(o.x + (tile % across) * (tile_w + tile_gap), y + (tile / across) * (tile_h + tile_gap));
 +        const ShellFindSpot at = shell_find_button(th, i, f.open == i, a, ImVec2(a.x + tile_w, a.y + tile_h));
 +        if (at.pressed) shell_find_show(i);
 +        if (at.hovered) ImGui::SetTooltip("%s", e.name);
@@ -456,7 +511,7 @@ index f97632a..f913f7d 100644
          shell_draw_find(th, e, actor, ImVec2(sa.x + px(2.0f), ty + px(8.0f)), ImVec2(sb.x - px(2.0f), foot - px(16.0f)));
  
      ImGui::SetCursorScreenPos(ImVec2(sa.x + pad, foot));
-@@ -2331,6 +2429,180 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+@@ -2331,6 +2464,251 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
      const float hw = ImGui::CalcTextSize(hint).x;
      if (after + px(24.0f) + hw <= sb.x - pad)
          dl->AddText(ImVec2(sb.x - pad - hw, foot + (px(22.0f) - line) * 0.5f), imcol(th.text_muted, 0.8f), hint);
@@ -470,7 +525,7 @@ index f97632a..f913f7d 100644
 +    const float line = ImGui::GetTextLineHeight(), tile_gap = px(6.0f);
 +    const float words = finds->sounds_about[0] ? line * 3.0f + px(8.0f) : 0.0f;
 +    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
-+    const int rows = (f.clips + 1) / 2;
++    const int across = f.clips > 12 ? 3 : 2, rows = (f.clips + across - 1) / across;
 +    const float row = std::clamp((room - words) / rows - tile_gap, line * 2.0f + px(3.0f), px(62.0f));
 +    const float h = std::max({px(340.0f), rows * (row + tile_gap) + words, room});
 +    double at = f.clip_playing >= 0 ? ui_sound::engine().clip_position() : -1.0;
@@ -481,11 +536,13 @@ index f97632a..f913f7d 100644
 +        if (playing) dl->AddRectFilled(ImVec2(c.x - r * 0.75f, c.y - r * 0.75f), ImVec2(c.x + r * 0.75f, c.y + r * 0.75f), col, px(2.0f));
 +        else dl->AddTriangleFilled(ImVec2(c.x - r * 0.6f, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x - r * 0.6f, c.y + r), col);
 +    };
-+    const float tile_w = (list_w - tile_gap) * 0.5f;
++    const float tile_w = (list_w - tile_gap * (across - 1)) / across;
++    const float mark_x = across > 2 ? px(16.0f) : px(24.0f), text_x = across > 2 ? px(29.0f) : px(44.0f);
 +    int n = 0;
 +    for (int i = 0; i < finds->sounds; ++i) {
-+        if (!f.clip[i].samples) continue;
-+        const ImVec2 a(o.x + (n % 2) * (tile_w + tile_gap), o.y + (n / 2) * (row + tile_gap));
++        ShellFindClip& c = f.clip[i];
++        if (!c.on_stage().samples) continue;
++        const ImVec2 a(o.x + (n % across) * (tile_w + tile_gap), o.y + (n / across) * (row + tile_gap));
 +        const ShellFindSpot s = shell_find_button(th, LAUNCHER_FINDS + i, f.clip_open == i, a, ImVec2(a.x + tile_w, a.y + row));
 +        const bool playing = f.clip_playing == i;
 +        if (s.pressed) {
@@ -493,10 +550,12 @@ index f97632a..f913f7d 100644
 +            if (playing) shell_finds_hush();
 +            else shell_finds_play(i);
 +        }
-+        mark(ImVec2(a.x + px(24.0f), a.y + row * 0.5f), px(7.0f), playing, imcol(playing || s.hovered ? th.accent2 : th.text_muted));
-+        const float tx = a.x + px(44.0f), ty = a.y + (row - line * 2.0f - px(2.0f)) * 0.5f;
++        if (s.hovered) ImGui::SetTooltip("%s", finds->sound[i].name);
++        mark(ImVec2(a.x + mark_x, a.y + row * 0.5f), px(7.0f), playing, imcol(playing || s.hovered ? th.accent2 : th.text_muted));
++        const float tx = a.x + text_x, ty = a.y + (row - line * 2.0f - px(2.0f)) * 0.5f;
 +        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(finds->sound[i].name, s.b.x - px(8.0f) - tx).c_str());
-+        dl->AddText(ImVec2(tx, ty + line + px(2.0f)), imcol(th.text_muted), shell_find_time(f.clip[i].seconds).c_str());
++        const std::string meta = c.pads.empty() ? shell_find_time(c.seconds) : std::to_string(c.pads.size()) + " " + ui_text("sounds");
++        dl->AddText(ImVec2(tx, ty + line + px(2.0f)), imcol(th.text_muted), shell_fit_text(meta.c_str(), s.b.x - px(6.0f) - tx).c_str());
 +        ++n;
 +    }
 +    if (finds->sounds_about[0])
@@ -504,15 +563,39 @@ index f97632a..f913f7d 100644
 +
 +    // The stage: the sound's shape, filling as it plays. A press plays it from there.
 +    const LauncherFindSound& e = finds->sound[f.clip_open];
-+    const ShellFindClip& c = f.clip[f.clip_open];
++    ShellFindClip& entry = f.clip[f.clip_open];
++    const ShellFindClip& c = entry.on_stage();
 +    const bool playing = f.clip_playing == f.clip_open;
 +    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
 +    char where[128];
-+    snprintf(where, sizeof where, "%s, %s %d", e.file, ui_text("channel"), e.channel);
++    if (e.kind == LAUNCHER_FIND_CHANNEL) snprintf(where, sizeof where, "%s, %s %d", e.file, ui_text("channel"), e.channel);
++    else snprintf(where, sizeof where, "%s", e.file);
 +    const float top = shell_find_stage(th, sa, sb, pad, e.name, e.about[0] ? e.about : where) + px(16.0f);
 +    const float button = px(40.0f), foot = sb.y - pad - button;
-+    const float left = sa.x + pad * 1.5f, right = sb.x - pad * 1.5f, mid = (top + foot) * 0.5f;
-+    const float tall = std::max(px(20.0f), std::min((foot - top) * 0.5f - px(12.0f), px(130.0f)));
++    const float left = sa.x + pad * 1.5f, right = sb.x - pad * 1.5f;
++
++    // A kit's pads, over the play button. Each press plays one.
++    float low = foot;
++    int press = -1;
++    if (const int pads = (int)entry.pads.size()) {
++        const float pad_gap = px(8.0f), wide = sb.x - sa.x - pad * 2.0f;
++        const int in_row = std::clamp((int)((wide + pad_gap) / (px(64.0f) + pad_gap)), 1, 8), pad_rows = (pads + in_row - 1) / in_row;
++        const float pad_w = (wide - pad_gap * (in_row - 1)) / in_row;
++        const float pad_h = std::clamp((foot - top) * 0.55f / pad_rows - pad_gap, line + px(8.0f), px(58.0f));
++        low = foot - px(8.0f) - pad_rows * (pad_h + pad_gap);
++        for (int i = 0; i < pads; ++i) {
++            const ImVec2 a(sa.x + pad + (i % in_row) * (pad_w + pad_gap), low + (i / in_row) * (pad_h + pad_gap));
++            const ShellFindSpot s = shell_find_button(th, 2000 + i, entry.pad == i, a, ImVec2(a.x + pad_w, a.y + pad_h));
++            const std::string label = std::to_string(i + 1);
++            const float lw = shell_text_size(g_shell_bold, label.c_str()).x;
++            shell_text(dl, g_shell_bold, ImVec2(a.x + (pad_w - lw) * 0.5f, a.y + (pad_h - line) * 0.5f),
++                       imcol(playing && entry.pad == i ? th.accent2 : th.text), label.c_str());
++            if (s.pressed) press = i;
++        }
++    }
++
++    const float mid = (top + low) * 0.5f;
++    const float tall = std::max(px(20.0f), std::min((low - top) * 0.5f - px(12.0f), px(130.0f)));
 +    ImGui::SetCursorScreenPos(ImVec2(left, mid - tall));
 +    if (ImGui::InvisibleButton("##shell_find_shape", ImVec2(right - left, tall * 2.0f)))
 +        shell_finds_play(f.clip_open, c.seconds * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.0f, 0.99f));
@@ -542,6 +625,47 @@ index f97632a..f913f7d 100644
 +        if (p.b.x + px(18.0f) + ImGui::CalcTextSize(time.c_str()).x + px(24.0f) + ww <= sb.x - pad)
 +            dl->AddText(ImVec2(sb.x - pad - ww, foot + (button - line) * 0.5f), imcol(th.text_muted, 0.8f), where);
 +    }
++    if (press >= 0) {   // last, so this frame keeps to one sound
++        entry.pad = press;
++        shell_finds_play(f.clip_open);
++    }
++    return h;
++}
++
++float shell_draw_find_pictures(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad) {
++    ShellFinds& f = g_shell_finds;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight(), tile_gap = px(8.0f);
++    const float words = finds->pictures_about[0] ? line * 3.0f + px(8.0f) : 0.0f;
++    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
++    const int across = f.pictures > 8 ? 3 : 2, rows = (f.pictures + across - 1) / across;
++    const float tile_w = (list_w - tile_gap * (across - 1)) / across;
++    const float tile_h = std::clamp((room - words) / rows - tile_gap, px(56.0f), tile_w * 0.75f);
++    const float h = std::max({px(340.0f), rows * (tile_h + tile_gap) + words, room});
++    int n = 0;
++    for (int i = 0; i < finds->pictures; ++i) {
++        if (!f.picture[i].id) continue;
++        const ImVec2 a(o.x + (n % across) * (tile_w + tile_gap), o.y + (n / across) * (tile_h + tile_gap));
++        const ImVec2 b(a.x + tile_w, a.y + tile_h);
++        const ShellFindSpot s = shell_find_button(th, 1000 + i, f.picture_open == i, a, b);
++        if (s.pressed) f.picture_open = i;
++        if (s.hovered) ImGui::SetTooltip("%s", finds->picture[i].name);
++        // The middle of it, filling the tile.
++        const float in = px(4.0f), show = std::min(1.0f, (tile_h - in * 2.0f) / ((tile_w - in * 2.0f) * 0.75f));
++        dl->AddImageRounded(tid(f.picture[i]), ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), ImVec2(0.0f, 0.5f - show * 0.5f),
++                            ImVec2(1.0f, 0.5f + show * 0.5f), IM_COL32(255, 255, 255, f.picture_open == i || s.hovered ? 255 : 190), px(10.0f));
++        ++n;
++    }
++    if (finds->pictures_about[0])
++        shell_finds_words(th, finds->pictures_about, ImVec2(o.x + px(4.0f), o.y + rows * (tile_h + tile_gap) + px(6.0f)), list_w - px(8.0f), o.y + h);
++
++    const LauncherFindPicture& e = finds->picture[f.picture_open];
++    const ImVec2 sa(o.x + list_w + gap, o.y + px(6.0f)), sb(o.x + w - px(6.0f), o.y + h - px(6.0f));
++    const float top = shell_find_stage(th, sa, sb, pad, e.name, e.about) + px(12.0f);
++    const float tall = std::min(sb.y - pad - top, (sb.x - sa.x - pad * 2.0f) * 0.75f), wide = tall * 4.0f / 3.0f;   // as a TV showed it
++    const ImVec2 a((sa.x + sb.x - wide) * 0.5f, (top + sb.y - pad - tall) * 0.5f);
++    dl->AddImageRounded(tid(f.picture[f.picture_open]), a, ImVec2(a.x + wide, a.y + tall), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, px(6.0f));
 +    return h;
 +}
 +
@@ -588,11 +712,11 @@ index f97632a..f913f7d 100644
 +    const float line = ImGui::GetTextLineHeight();
 +
 +    // The switch between the lists, over the stage's right end.
-+    const bool has[SHELL_FINDS_LISTS] = {finds->count > 0, finds->sounds > 0, finds->notes > 0};
-+    if (!has[f.list]) f.list = has[SHELL_FINDS_MODELS] ? SHELL_FINDS_MODELS : has[SHELL_FINDS_SOUNDS] ? SHELL_FINDS_SOUNDS : SHELL_FINDS_NOTES;
-+    if (has[0] + has[1] + has[2] > 1) {
-+        static const char* const names[SHELL_FINDS_LISTS] = {"Models", "Sounds", "Notes"};
-+        const int counts[SHELL_FINDS_LISTS] = {finds->count, finds->sounds, finds->notes};
++    const bool has[SHELL_FINDS_LISTS] = {finds->count > 0, finds->pictures > 0, finds->sounds > 0, finds->notes > 0};
++    if (!has[f.list]) f.list = (int)(std::find(has, has + SHELL_FINDS_LISTS - 1, true) - has);
++    if (std::count(has, has + SHELL_FINDS_LISTS, true) > 1) {
++        static const char* const names[SHELL_FINDS_LISTS] = {"Models", "Pictures", "Sounds", "Notes"};
++        const int counts[SHELL_FINDS_LISTS] = {finds->count, finds->pictures, finds->sounds, finds->notes};
 +        const float tall = px(34.0f);
 +        float x = o.x + w - px(6.0f);
 +        for (int i = SHELL_FINDS_LISTS - 1; i >= 0; --i) {
@@ -613,7 +737,8 @@ index f97632a..f913f7d 100644
 +        ImGui::SetCursorScreenPos(o);
 +    }
 +
-+    if ((f.list == SHELL_FINDS_MODELS && !f.loaded) || (f.list == SHELL_FINDS_SOUNDS && !f.clips)) {   // no disc, or one these can't be read from
++    if ((f.list == SHELL_FINDS_MODELS && !f.loaded) || (f.list == SHELL_FINDS_PICTURES && !f.pictures) ||
++        (f.list == SHELL_FINDS_SOUNDS && !f.clips)) {   // no disc, or one these can't be read from
 +        const bool none = f.disc.empty();
 +        const float h = px(150.0f), pad = px(24.0f);
 +        shell_card_rect(dl, th, o, ImVec2(o.x + w, o.y + h));
@@ -632,6 +757,7 @@ index f97632a..f913f7d 100644
 +
 +    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), pad = px(22.0f);
 +    const float h = f.list == SHELL_FINDS_MODELS   ? shell_draw_find_models(th, o, w, list_w, gap, pad)
++                    : f.list == SHELL_FINDS_PICTURES ? shell_draw_find_pictures(th, o, w, list_w, gap, pad)
 +                    : f.list == SHELL_FINDS_SOUNDS ? shell_draw_find_sounds(th, o, w, list_w, gap, pad)
 +                                                   : shell_draw_find_notes(th, o, w, list_w, gap, pad);
      ImGui::SetCursorScreenPos(o);
@@ -760,10 +886,42 @@ index 47a7705..8f90c9d 100644
          }
          // Voices that have finished leave.
 diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
-index ae442bc..cf7bb78 100644
+index ae442bc..26093e6 100644
 --- a/src/common/launcher_theme_overrides.c
 +++ b/src/common/launcher_theme_overrides.c
-@@ -675,6 +675,13 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
+@@ -657,24 +657,39 @@ int launcher_map_parse(const char* text, LauncherMap* out) {
+ const LauncherMap* launcher_theme_game_map(void) { return &g_game_map; }
+ 
+ // ---- [finds]
+-// "name, file, offset, size, first-last[, about]"; `about` may hold commas.
+-static int find_model(const char* b, const char* e, LauncherFind* f) {
+-    memset(f, 0, sizeof *f);
+-    const char *fb[5], *fe[5];
++// Splits "a, b, c[, the rest]" into `n` fields and the rest, which may hold
++// commas; NULL there when nothing follows. 0 if there are fewer fields.
++static int find_fields(const char* b, const char* e, int n, const char** fb, const char** fe, const char** rest) {
+     const char* p = b;
+-    for (int i = 0; i < 5; ++i) {
++    for (int i = 0; i < n; ++i) {
+         const char* c = p ? memchr(p, ',', (size_t)(e - p)) : NULL;
+-        if (!p || (!c && i < 4)) return 0;
++        if (!p || (!c && i < n - 1)) return 0;
+         fb[i] = p;
+         fe[i] = c ? c : e;
+         p = c ? c + 1 : NULL;
+     }
++    *rest = p;
++    return 1;
++}
++
++// "name, file, offset, size, first-last[, about]"
++static int find_model(const char* b, const char* e, LauncherFind* f) {
++    memset(f, 0, sizeof *f);
++    const char *fb[5], *fe[5], *p;
++    if (!find_fields(b, e, 5, fb, fe, &p)) return 0;
+     copy_field(f->name, sizeof f->name, fb[0], fe[0]);
+     copy_field(f->file, sizeof f->file, fb[1], fe[1]);
+     if (p) copy_field(f->about, sizeof f->about, p, e);
      unsigned long offset = 0, size = 0, first = 0, last = 0;
      if (!f->name[0] || !f->file[0] || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
          !parse_uint(fb[3], fe[3], 16ul * 1024 * 1024, &size) || size == 0) return 0;
@@ -777,23 +935,60 @@ index ae442bc..cf7bb78 100644
      const char* dash = memchr(fb[4], '-', (size_t)(fe[4] - fb[4]));
      if (!parse_uint(fb[4], dash ? dash : fe[4], 1023, &first)) return 0;
      last = first;
-@@ -686,6 +693,32 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
+@@ -686,6 +701,69 @@ static int find_model(const char* b, const char* e, LauncherFind* f) {
      return 1;
  }
  
 +// "name, file, channel[, about]"
 +static int find_sound(const char* b, const char* e, LauncherFindSound* s) {
 +    memset(s, 0, sizeof *s);
-+    const char* c1 = memchr(b, ',', (size_t)(e - b));
-+    const char* c2 = c1 ? memchr(c1 + 1, ',', (size_t)(e - c1 - 1)) : NULL;
-+    if (!c2) return 0;
-+    const char* c3 = memchr(c2 + 1, ',', (size_t)(e - c2 - 1));
++    const char *fb[3], *fe[3], *p;
 +    unsigned long channel = 0;
-+    copy_field(s->name, sizeof s->name, b, c1);
-+    copy_field(s->file, sizeof s->file, c1 + 1, c2);
-+    if (c3) copy_field(s->about, sizeof s->about, c3 + 1, e);
-+    if (!s->name[0] || !s->file[0] || !parse_uint(c2 + 1, c3 ? c3 : e, 255, &channel)) return 0;
++    if (!find_fields(b, e, 3, fb, fe, &p)) return 0;
++    copy_field(s->name, sizeof s->name, fb[0], fe[0]);
++    copy_field(s->file, sizeof s->file, fb[1], fe[1]);
++    if (p) copy_field(s->about, sizeof s->about, p, e);
++    if (!s->name[0] || !s->file[0] || !parse_uint(fb[2], fe[2], 255, &channel)) return 0;
 +    s->channel = (int)channel;
++    return 1;
++}
++
++// "name, file, tune, header, sounds[, about]", or without the tune for a kit.
++static int find_bank(const char* b, const char* e, int kind, LauncherFindSound* s) {
++    memset(s, 0, sizeof *s);
++    s->kind = kind;
++    const char *fb[5], *fe[5], *p;
++    const int n = kind == LAUNCHER_FIND_TUNE ? 5 : 4;
++    unsigned long seq = 0, vh = 0, vb = 0;
++    if (!find_fields(b, e, n, fb, fe, &p)) return 0;
++    copy_field(s->name, sizeof s->name, fb[0], fe[0]);
++    copy_field(s->file, sizeof s->file, fb[1], fe[1]);
++    if (p) copy_field(s->about, sizeof s->about, p, e);
++    if (!s->name[0] || !s->file[0] || (n == 5 && !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &seq)) ||
++        !parse_uint(fb[n - 2], fe[n - 2], 0xFFFFFFFFul, &vh) || !parse_uint(fb[n - 1], fe[n - 1], 0xFFFFFFFFul, &vb)) return 0;
++    s->seq = (unsigned)seq;
++    s->vh = (unsigned)vh;
++    s->vb = (unsigned)vb;
++    return 1;
++}
++
++// "name, file, offset, size, WxH[, about]"
++static int find_picture(const char* b, const char* e, LauncherFindPicture* f) {
++    memset(f, 0, sizeof *f);
++    const char *fb[5], *fe[5], *p;
++    unsigned long offset = 0, size = 0, w = 0, h = 0;
++    if (!find_fields(b, e, 5, fb, fe, &p)) return 0;
++    copy_field(f->name, sizeof f->name, fb[0], fe[0]);
++    copy_field(f->file, sizeof f->file, fb[1], fe[1]);
++    if (p) copy_field(f->about, sizeof f->about, p, e);
++    const char* x = memchr(fb[4], 'x', (size_t)(fe[4] - fb[4]));
++    if (!f->name[0] || !f->file[0] || !x || !parse_uint(fb[2], fe[2], 0xFFFFFFFFul, &offset) ||
++        !parse_uint(fb[3], fe[3], 4ul * 1024 * 1024, &size) || !parse_uint(fb[4], x, 1024, &w) ||
++        !parse_uint(x + 1, fe[4], 1024, &h) || !size || !w || !h || w % 16 || h % 16) return 0;
++    f->offset = (unsigned)offset;
++    f->size = (unsigned)size;
++    f->w = (int)w;
++    f->h = (int)h;
 +    return 1;
 +}
 +
@@ -810,22 +1005,34 @@ index ae442bc..cf7bb78 100644
  static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
      const char* eq = memchr(line, '=', (size_t)(end - line));
      if (!eq) return 0;
-@@ -698,6 +731,8 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+@@ -698,6 +776,9 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          {"title", out->title, sizeof out->title},
          {"kicker", out->kicker, sizeof out->kicker},
          {"about", out->about, sizeof out->about},
++        {"pictures_about", out->pictures_about, sizeof out->pictures_about},
 +        {"sounds_about", out->sounds_about, sizeof out->sounds_about},
 +        {"notes_about", out->notes_about, sizeof out->notes_about},
      };
      for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
          if (klen != strlen(keys[i].key) || strncmp(kb, keys[i].key, klen) != 0) continue;
-@@ -705,9 +740,18 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
+@@ -705,9 +786,29 @@ static int finds_entry(const char* line, const char* end, LauncherFinds* out) {
          copy_field(keys[i].dst, keys[i].cap, vb, ve);
          return 1;
      }
 -    if (klen == 5 && strncmp(kb, "model", 5) == 0 && out->count < LAUNCHER_FINDS &&
 +    if (klen == 5 && strncmp(kb, "sound", 5) == 0 && out->sounds < LAUNCHER_FIND_SOUNDS && find_sound(vb, ve, &out->sound[out->sounds])) {
 +        ++out->sounds;
++        return 1;
++    }
++    const int kind = klen == 4 && strncmp(kb, "tune", 4) == 0 ? LAUNCHER_FIND_TUNE
++                     : klen == 3 && strncmp(kb, "kit", 3) == 0 ? LAUNCHER_FIND_KIT : 0;
++    if (kind && out->sounds < LAUNCHER_FIND_SOUNDS && find_bank(vb, ve, kind, &out->sound[out->sounds])) {
++        ++out->sounds;
++        return 1;
++    }
++    if (klen == 7 && strncmp(kb, "picture", 7) == 0 && out->pictures < LAUNCHER_FIND_PICTURES &&
++        find_picture(vb, ve, &out->picture[out->pictures])) {
++        ++out->pictures;
 +        return 1;
 +    }
 +    if (klen == 4 && strncmp(kb, "note", 4) == 0 && out->notes < LAUNCHER_FIND_NOTES && find_note(vb, ve, &out->note[out->notes])) {
@@ -841,7 +1048,7 @@ index ae442bc..cf7bb78 100644
      }
      fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
 diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
-index 91cebe0..dab3dca 100644
+index 91cebe0..63b4eec 100644
 --- a/src/common/launcher_theme_overrides.h
 +++ b/src/common/launcher_theme_overrides.h
 @@ -212,8 +212,8 @@ typedef struct {
@@ -855,7 +1062,7 @@ index 91cebe0..dab3dca 100644
  // the tab is opened and never stored. No model lines, no tab.
  //
  //   [finds]
-@@ -222,17 +222,41 @@ const LauncherMap* launcher_theme_game_map(void);
+@@ -222,17 +222,58 @@ const LauncherMap* launcher_theme_game_map(void);
  //   about  = Made for the game, then left out.   ; a line or two beside the list
  //   model  = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, What it is, in a line.
  //            ; name, file, offset, size, the poses to play (first-last, from 0;
@@ -867,12 +1074,20 @@ index 91cebe0..dab3dca 100644
 +//   sound  = Clip 1, XA/XA1.XA, 12, What it is, in a line.
 +//            ; name, file, channel, then anything to say about it (PS1:
 +//            ; consoles/psx/psx_xa.h)
++//   tune   = Title Tune, GAME.BAF, 0x100, 0x2000, 0x1000, What it is.
++//            ; a .SEQ and the bank it is played on: name, file, where the
++//            ; tune, the bank's header and its sounds start (consoles/psx/
++//            ; psx_vab.h). Listed with the sounds.
++//   kit    = Bongo Sounds, GAME.BAF, 0x2000, 0x1000, What it is.
++//            ; a bank on its own: header, sounds. One entry, a pad each.
++//   picture = Old Map, GAME.BAF, 0x3000, 27680, 512x240, What it is.
++//            ; name, file, offset, size, pixels (an MDEC still), shown 4:3
 +//   note   = A secret reset, Hold Select, then Start.
 +//            ; a find there is nothing to show of: title, then the words
-+//   sounds_about, notes_about = ...          ; `about` for those two lists
++//   pictures_about, sounds_about, notes_about = ...   ; `about` for those lists
 +//
-+// The models, sounds and notes are three lists, with a switch between them
-+// once there is more than one.
++// The models, pictures, sounds and notes are four lists, with a switch
++// between them once there is more than one.
  #define LAUNCHER_FINDS 24
  typedef struct {
      char name[32], file[64], about[200];
@@ -882,10 +1097,18 @@ index 91cebe0..dab3dca 100644
 +    int small;   // a `more` line
  } LauncherFind;
 +#define LAUNCHER_FIND_SOUNDS 32
++enum { LAUNCHER_FIND_CHANNEL, LAUNCHER_FIND_TUNE, LAUNCHER_FIND_KIT };
 +typedef struct {
 +    char name[32], file[64], about[200];
-+    int channel;
++    int kind, channel;        // `channel` for a `sound` line
++    unsigned seq, vh, vb;     // where a `tune` or a `kit` is
 +} LauncherFindSound;
++#define LAUNCHER_FIND_PICTURES 16
++typedef struct {
++    char name[32], file[64], about[200];
++    unsigned offset, size;
++    int w, h;
++} LauncherFindPicture;
 +#define LAUNCHER_FIND_NOTES 16
 +typedef struct {
 +    char title[48], text[480];
@@ -893,9 +1116,10 @@ index 91cebe0..dab3dca 100644
  typedef struct {
 -    char title[24], kicker[64], about[240];
 -    int count;
-+    char title[24], kicker[64], about[240], sounds_about[240], notes_about[240];
-+    int count, sounds, notes;
++    char title[24], kicker[64], about[240], pictures_about[240], sounds_about[240], notes_about[240];
++    int count, pictures, sounds, notes;
      LauncherFind model[LAUNCHER_FINDS];
++    LauncherFindPicture picture[LAUNCHER_FIND_PICTURES];
 +    LauncherFindSound sound[LAUNCHER_FIND_SOUNDS];
 +    LauncherFindNote note[LAUNCHER_FIND_NOTES];
  } LauncherFinds;
@@ -2253,6 +2477,515 @@ index 0000000..d541db4
 +extern const PsxModelFormat psx_model_3dactor;   // Wild Thornberrys: Animal Adventures
 +
 +#endif
+diff --git a/src/consoles/psx/psx_vab.c b/src/consoles/psx/psx_vab.c
+new file mode 100644
+index 0000000..774131f
+--- /dev/null
++++ b/src/consoles/psx/psx_vab.c
+@@ -0,0 +1,452 @@
++// psx_vab.c — see psx_vab.h.
++//
++// References: psx-spx "SPU ADPCM Samples", "SPU ADPCM Pitch", "SPU Volume and
++// ADSR Generator"; the volume sums are libsnd's.
++
++#include "psx_vab.h"
++
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum {
++    RATE = 44100,
++    VH_FIXED = 32 + 128 * 16,        // what a header has before its tones
++    TONES = 16, TONE_SIZE = 32,      // room for 16 tones a program
++    BODIES = 256,
++    VOICES = 24,                     // as many as the SPU has
++    MOST = RATE * 60 * 5             // no tune longer than this
++};
++
++typedef struct {
++    int16_t* pcm;
++    int frames, loop;   // loop: where it repeats from; -1 = it ends
++} Body;
++
++typedef struct {
++    int program, volume, pan, center, shift, low, high, bend;
++    unsigned adsr1, adsr2;
++    int body;
++} Tone;
++
++struct PsxVab {
++    int volume, tones;
++    int program_volume[128], program_pan[128];
++    Tone* tone;
++    Body body[BODIES];
++};
++
++static unsigned r16(const uint8_t* p) { return p[0] | (unsigned)p[1] << 8; }
++
++// ---- the bank
++
++// The SPU's compression: 16-byte blocks of 28 samples.
++static int decode_body(const uint8_t* p, size_t size, Body* b) {
++    static const int k0[5] = {0, 60, 115, 98, 122}, k1[5] = {0, 0, -52, -55, -60};
++    const size_t blocks = size / 16;
++    b->loop = -1;
++    if (!blocks) return 0;
++    b->pcm = (int16_t*)malloc(blocks * 28 * sizeof *b->pcm);
++    if (!b->pcm) return 0;
++    int h1 = 0, h2 = 0, start = 0;
++    for (size_t i = 0; i < blocks; ++i, p += 16) {
++        const int filter = p[0] >> 4 > 4 ? 4 : p[0] >> 4;
++        const int shift = (p[0] & 15) > 12 ? 9 : p[0] & 15;
++        if (p[1] & 4) start = b->frames;
++        for (int k = 0; k < 28; ++k) {
++            const int nibble = p[2 + k / 2] >> (k & 1 ? 4 : 0) & 15;
++            int s = (nibble >= 8 ? nibble - 16 : nibble) * 4096 / (1 << shift);
++            s += (h1 * k0[filter] + h2 * k1[filter] + 32) >> 6;
++            s = s < -32768 ? -32768 : s > 32767 ? 32767 : s;
++            h2 = h1;
++            h1 = s;
++            b->pcm[b->frames++] = (int16_t)s;
++        }
++        if (p[1] & 1) {   // the last block: over, or back to the start mark
++            if (p[1] & 2) b->loop = start;
++            break;
++        }
++    }
++    return 1;
++}
++
++static size_t header_size(const uint8_t* vh) { return VH_FIXED + (size_t)r16(vh + 18) * TONES * TONE_SIZE + BODIES * 2; }
++
++static size_t body_size(const uint8_t* vh) {
++    const uint8_t* sizes = vh + header_size(vh) - BODIES * 2;
++    const int bodies = (int)r16(vh + 22);
++    size_t all = 0;
++    for (int i = 0; i <= bodies && i < BODIES; ++i) all += (size_t)r16(sizes + i * 2) * 8;
++    return all;
++}
++
++static int is_header(const uint8_t* vh, size_t size) {
++    return size >= VH_FIXED && memcmp(vh, "pBAV", 4) == 0 && r16(vh + 18) >= 1 && r16(vh + 18) <= 128;
++}
++
++PsxVab* psx_vab_parse(const uint8_t* vh, size_t vh_size, const uint8_t* vb, size_t vb_size) {
++    if (!vh || !vb || !is_header(vh, vh_size) || vh_size < header_size(vh)) return NULL;
++    PsxVab* v = (PsxVab*)calloc(1, sizeof *v);
++    if (!v) return NULL;
++    const int programs = (int)r16(vh + 18);
++    v->tone = (Tone*)calloc((size_t)programs * TONES, sizeof *v->tone);
++    if (!v->tone) { free(v); return NULL; }
++    v->volume = vh[24];
++
++    const uint8_t* sizes = vh + header_size(vh) - BODIES * 2;
++    size_t at = 0;
++    for (int i = 0; i <= (int)r16(vh + 22) && i < BODIES; ++i) {
++        const size_t size = (size_t)r16(sizes + i * 2) * 8;
++        if (at + size > vb_size) break;
++        if (i) decode_body(vb + at, size, &v->body[i]);   // body 0 is never one
++        at += size;
++    }
++
++    // Tones are stored for the programs that have any, in order.
++    int row = 0;
++    for (int p = 0; p < 128 && row < programs; ++p) {
++        const uint8_t* prog = vh + 32 + p * 16;
++        v->program_volume[p] = prog[1];
++        v->program_pan[p] = prog[4];
++        if (!prog[0]) continue;
++        for (int i = 0; i < prog[0] && i < TONES; ++i) {
++            const uint8_t* t = vh + VH_FIXED + (row * TONES + i) * TONE_SIZE;
++            const unsigned body = r16(t + 22);
++            if (body < 1 || body >= BODIES || !v->body[body].frames || !t[2]) continue;
++            Tone* o = &v->tone[v->tones++];
++            o->program = p;
++            o->volume = t[2];
++            o->pan = t[3];
++            o->center = t[4];
++            o->shift = t[5];
++            o->low = t[6];
++            o->high = t[7];
++            o->bend = t[13];
++            o->adsr1 = r16(t + 16);
++            o->adsr2 = r16(t + 18);
++            o->body = (int)body;
++        }
++        ++row;
++    }
++    if (!v->tones) { psx_vab_free(v); return NULL; }
++    return v;
++}
++
++PsxVab* psx_vab_open(PsxDisc* d, const char* name, uint32_t vh, uint32_t vb) {
++    static const size_t most = VH_FIXED + 128 * TONES * TONE_SIZE + BODIES * 2;
++    uint8_t* head = (uint8_t*)malloc(most);
++    PsxVab* v = NULL;
++    const size_t got = head && d ? psx_disc_read_file(d, name, vh, head, most) : 0;
++    if (head && is_header(head, got) && got >= header_size(head)) {
++        const size_t size = body_size(head);
++        uint8_t* body = (uint8_t*)malloc(size ? size : 1);
++        if (body && psx_disc_read_file(d, name, vb, body, size) == size) v = psx_vab_parse(head, got, body, size);
++        free(body);
++    }
++    free(head);
++    return v;
++}
++
++void psx_vab_free(PsxVab* v) {
++    if (!v) return;
++    for (int i = 0; i < BODIES; ++i) free(v->body[i].pcm);
++    free(v->tone);
++    free(v);
++}
++
++// ---- playing it
++
++enum { ATTACK, DECAY, SUSTAIN, RELEASE, OFF };
++
++typedef struct {
++    const Tone* tone;
++    const Body* body;
++    int channel, note;
++    double at, step;
++    float left, right;
++    int phase, level, wait;
++    unsigned age;
++} Voice;
++
++typedef struct {
++    int program, volume, pan, expression;
++    double bend;   // -1..1
++} Channel;
++
++typedef struct {
++    const PsxVab* bank;
++    Voice voice[VOICES];
++    Channel channel[16];
++    unsigned age;
++    float bell[256][4];   // how much each of four samples counts, by how far between two we are
++    float* mix;   // left, right
++    int frames, room;
++} Player;
++
++// One 44100 Hz step of a note's rise and fall.
++static void envelope(Voice* v) {
++    const unsigned a = v->tone->adsr1, s = v->tone->adsr2;
++    int shift, step, curved, down;
++    switch (v->phase) {
++    case ATTACK: curved = a >> 15 & 1; down = 0; shift = a >> 10 & 31; step = 7 - (int)(a >> 8 & 3); break;
++    case DECAY: curved = 1; down = 1; shift = a >> 4 & 15; step = -8; break;
++    case SUSTAIN:
++        curved = s >> 15 & 1;
++        down = s >> 14 & 1;
++        shift = s >> 8 & 31;
++        step = down ? -8 + (int)(s >> 6 & 3) : 7 - (int)(s >> 6 & 3);
++        break;
++    case RELEASE: curved = s >> 5 & 1; down = 1; shift = s & 31; step = -8; break;
++    default: return;
++    }
++    if (v->wait > 0) { --v->wait; return; }
++    int wait = shift > 11 ? 1 << (shift - 11) : 1;
++    step *= shift < 11 ? 1 << (11 - shift) : 1;
++    if (curved && !down && v->level > 0x6000) wait *= 4;
++    if (curved && down) step = step * v->level / 0x8000 - (step * v->level % 0x8000 != 0);
++    v->wait = wait - 1;
++    v->level += step;
++    v->level = v->level < 0 ? 0 : v->level > 0x7FFF ? 0x7FFF : v->level;
++    if (v->phase == ATTACK && v->level == 0x7FFF) v->phase = DECAY, v->wait = 0;
++    else if (v->phase == DECAY && v->level <= (int)((a & 15) + 1) * 0x800) v->phase = SUSTAIN, v->wait = 0;
++    else if (v->phase == RELEASE && v->level == 0) v->phase = OFF;
++}
++
++static float body_at(const Body* b, int i) {
++    if (i < 0) return 0.0f;
++    if (i >= b->frames) {
++        if (b->loop < 0) return 0.0f;
++        i = b->loop + (i - b->loop) % (b->frames - b->loop);
++    }
++    return b->pcm[i];
++}
++
++// Adds `frames` of every sounding voice to the mix.
++static int render(Player* p, int frames) {
++    if (p->frames + frames > p->room) {
++        int room = p->room ? p->room : RATE * 4;
++        while (room < p->frames + frames) room *= 2;
++        float* grown = (float*)realloc(p->mix, (size_t)room * 2 * sizeof *grown);
++        if (!grown) return 0;
++        p->mix = grown;
++        p->room = room;
++    }
++    float* out = p->mix + (size_t)p->frames * 2;
++    memset(out, 0, (size_t)frames * 2 * sizeof *out);
++    for (int n = 0; n < VOICES; ++n) {
++        Voice* v = &p->voice[n];
++        for (int i = 0; i < frames && v->phase != OFF; ++i) {
++            const int at = (int)v->at;
++            const float* w = p->bell[(int)((v->at - at) * 256.0)];
++            float s = 0.0f;
++            for (int k = 0; k < 4; ++k) s += w[k] * body_at(v->body, at + k - 1);
++            s *= (float)v->level / 32768.0f;
++            out[i * 2] += s * v->left;
++            out[i * 2 + 1] += s * v->right;
++            envelope(v);
++            v->at += v->step;
++            if (v->at >= v->body->frames) {
++                if (v->body->loop < 0) v->phase = OFF;
++                else v->at = v->body->loop + fmod(v->at - v->body->loop, v->body->frames - v->body->loop);
++            }
++        }
++    }
++    p->frames += frames;
++    return 1;
++}
++
++static int sounding(const Player* p) {
++    for (int i = 0; i < VOICES; ++i)
++        if (p->voice[i].phase != OFF) return 1;
++    return 0;
++}
++
++static double pitch_of(const Tone* t, int note, double bend) {
++    const double step = pow(2.0, (note + t->shift / 128.0 + bend * t->bend - t->center) / 12.0);
++    return step > 4.0 ? 4.0 : step;   // the SPU goes no higher
++}
++
++// libsnd's sums: the volumes multiplied, the pans taken off one side at a
++// time, and the result squared.
++static void loudness(const PsxVab* bank, const Tone* t, int velocity, const Channel* c, Voice* v) {
++    double both = velocity * c->volume / 127 * (double)c->expression / 127.0 / 127.0;
++    both *= bank->volume / 127.0 * bank->program_volume[t->program] / 127.0 * t->volume / 127.0;
++    double left = both, right = both;
++    const int pans[3] = {t->pan, bank->program_pan[t->program], c->pan};
++    for (int i = 0; i < 3; ++i) {
++        if (pans[i] < 64) right *= pans[i] / 63.0;
++        else left *= (127 - pans[i]) / 63.0;
++    }
++    v->left = (float)(left * left * 0.5);   // full volume is half of what the SPU can take
++    v->right = (float)(right * right * 0.5);
++}
++
++static void note_on(Player* p, const Tone* t, int channel, int note, int velocity) {
++    Voice* v = &p->voice[0];
++    for (int i = 0; i < VOICES; ++i) {   // a free one, or the oldest
++        Voice* o = &p->voice[i];
++        if (o->phase == OFF) { v = o; break; }
++        if (o->age < v->age) v = o;
++    }
++    memset(v, 0, sizeof *v);
++    v->tone = t;
++    v->body = &p->bank->body[t->body];
++    v->channel = channel;
++    v->note = note;
++    v->step = pitch_of(t, note, p->channel[channel].bend);
++    v->age = ++p->age;
++    loudness(p->bank, t, velocity, &p->channel[channel], v);
++}
++
++static void note_off(Player* p, int channel, int note) {
++    for (int i = 0; i < VOICES; ++i) {
++        Voice* v = &p->voice[i];
++        if (v->phase < RELEASE && v->channel == channel && v->note == note) v->phase = RELEASE, v->wait = 0;
++    }
++}
++
++static void player_init(Player* p, const PsxVab* bank) {
++    memset(p, 0, sizeof *p);
++    p->bank = bank;
++    for (int i = 0; i < VOICES; ++i) p->voice[i].phase = OFF;
++    for (int i = 0; i < 16; ++i) {
++        const Channel c = {i, 127, 64, 127, 0.0};   // libsnd starts channel n on program n
++        p->channel[i] = c;
++    }
++    for (int i = 0; i < 256; ++i) {   // close to the table the SPU has
++        float all = 0.0f;
++        for (int k = 0; k < 4; ++k) {
++            const float x = (float)i / 256.0f - (float)(k - 1);
++            all += p->bell[i][k] = expf(-x * x / 0.64f);
++        }
++        for (int k = 0; k < 4; ++k) p->bell[i][k] /= all;
++    }
++}
++
++// The mix as 16-bit sound: at its own level, or with its loudest moment at
++// `peak`. Either way it doesn't clip.
++static int finish(Player* p, float peak, PsxXaSound* out) {
++    float most = 0.0f;
++    const size_t count = (size_t)p->frames * 2;
++    for (size_t i = 0; i < count; ++i) most = fmaxf(most, fabsf(p->mix[i]));
++    if (most > 0.0f) out->samples = (int16_t*)malloc(count * sizeof *out->samples);
++    if (out->samples) {
++        const float scale = peak > 0.0f ? peak / most : most > 32767.0f ? 32767.0f / most : 1.0f;
++        for (size_t i = 0; i < count; ++i) out->samples[i] = (int16_t)lrintf(p->mix[i] * scale);
++        out->frames = p->frames;
++        out->channels = 2;
++        out->rate = RATE;
++    }
++    free(p->mix);
++    return out->samples != NULL;
++}
++
++int psx_vab_sounds(const PsxVab* v) { return v ? v->tones : 0; }
++
++int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out) {
++    if (!out) return 0;
++    memset(out, 0, sizeof *out);
++    if (!v || i < 0 || i >= v->tones) return 0;
++    Player* p = (Player*)malloc(sizeof *p);
++    if (!p) return 0;
++    player_init(p, v);
++    const Tone* t = &v->tone[i];
++    note_on(p, t, 0, t->low > 60 ? t->low : t->high < 60 && t->high >= t->low ? t->high : 60, 127);
++    const Body* b = &v->body[t->body];
++    const double once = b->frames / p->voice[0].step;
++    int frames = once < RATE * 20.0 ? (int)once + 1 : RATE * 20, fade = 0;
++    if (b->loop >= 0) {
++        fade = RATE / 4;
++        if (frames < RATE + fade) frames = RATE + fade;
++    }
++    int ok = render(p, frames);
++    for (int k = 0; ok && k < fade; ++k) {
++        p->mix[(size_t)(frames - 1 - k) * 2] *= (float)k / (float)fade;
++        p->mix[(size_t)(frames - 1 - k) * 2 + 1] *= (float)k / (float)fade;
++    }
++    if (ok) ok = finish(p, 0.0f, out);
++    else free(p->mix);
++    free(p);
++    return ok;
++}
++
++// A .SEQ: a short header, then one MIDI track.
++int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* out) {
++    if (!out) return 0;
++    memset(out, 0, sizeof *out);
++    if (!v || !seq || size < 16 || memcmp(seq, "pQES", 4) != 0) return 0;
++    const int beat = seq[8] << 8 | seq[9];   // ticks a quarter note
++    int tempo = seq[10] << 16 | seq[11] << 8 | seq[12];   // its microseconds
++    if (!beat || !tempo) return 0;
++    Player* p = (Player*)malloc(sizeof *p);
++    if (!p) return 0;
++    player_init(p, v);
++    size_t at = 15;
++    int status = 0, ok = 1;
++    double due = 0.0;   // in frames, so rounding doesn't add up
++    while (ok && at < size) {
++        unsigned wait = 0;
++        for (int i = 0; i < 4 && at < size; ++i) {
++            wait = wait << 7 | (seq[at] & 127);
++            if (!(seq[at++] & 128)) break;
++        }
++        due += (double)wait * tempo / beat * RATE / 1e6;
++        if (!p->age) due = 0.0;   // no waiting for the first note
++        if (due > MOST) break;
++        if ((int)due > p->frames) ok = render(p, (int)due - p->frames);
++        if (at >= size) break;
++        if (seq[at] & 128) status = seq[at++];
++        if (status == 0xFF) {
++            if (at >= size || seq[at] == 0x2F) break;   // the end
++            if (seq[at] != 0x51 || at + 4 > size) break;
++            const int next = seq[at + 1] << 16 | seq[at + 2] << 8 | seq[at + 3];
++            if (next) tempo = next;
++            at += 4;
++            continue;
++        }
++        const int kind = status >> 4, n = status & 15;
++        const int bytes = kind == 0xC || kind == 0xD ? 1 : 2;
++        if (kind < 8 || kind == 0xF || at + bytes > size) break;
++        const int a = seq[at] & 127, b = bytes == 2 ? seq[at + 1] & 127 : 0;
++        at += bytes;
++        Channel* c = &p->channel[n];
++        if (kind == 9 && b) {
++            for (int i = 0; i < v->tones; ++i) {
++                const Tone* t = &v->tone[i];
++                if (t->program == c->program && a >= t->low && a <= t->high) note_on(p, t, n, a, b);
++            }
++        } else if (kind == 8 || kind == 9) {
++            note_off(p, n, a);
++        } else if (kind == 0xC) {
++            c->program = a;
++        } else if (kind == 0xB) {
++            if (a == 7) c->volume = b;
++            else if (a == 10) c->pan = b;
++            else if (a == 11) c->expression = b;
++        } else if (kind == 0xE) {
++            c->bend = ((b << 7 | a) - 8192) / 8192.0;
++            for (int i = 0; i < VOICES; ++i) {
++                Voice* o = &p->voice[i];
++                if (o->phase != OFF && o->channel == n) o->step = pitch_of(o->tone, o->note, c->bend);
++            }
++        }
++    }
++    // What still sounds rings out.
++    for (int i = 0; i < VOICES; ++i)
++        if (p->voice[i].phase < RELEASE) p->voice[i].phase = RELEASE, p->voice[i].wait = 0;
++    for (int i = 0; ok && i < 40 && sounding(p); ++i) ok = render(p, RATE / 10);
++    if (ok) ok = finish(p, 26000.0f, out);
++    else free(p->mix);
++    free(p);
++    return ok;
++}
++
++int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, PsxXaSound* out) {
++    enum { SEQ_MOST = 1 << 18 };   // its own end mark comes well before
++    if (out) memset(out, 0, sizeof *out);
++    uint8_t* data = d ? (uint8_t*)malloc(SEQ_MOST) : NULL;
++    if (!data) return 0;
++    const int ok = psx_vab_play(v, data, psx_disc_read_file(d, name, seq, data, SEQ_MOST), out);
++    free(data);
++    return ok;
++}
+diff --git a/src/consoles/psx/psx_vab.h b/src/consoles/psx/psx_vab.h
+new file mode 100644
+index 0000000..9045ec6
+--- /dev/null
++++ b/src/consoles/psx/psx_vab.h
+@@ -0,0 +1,45 @@
++// psx_vab.h — sound banks and sequenced music off the player's own PS1 disc.
++//
++// A VAB is Sony's sound bank: a header (.VH) that says how each sound is
++// played and a body (.VB) with the sounds in the SPU's own compression. A
++// .SEQ is a tune played on one. Both come from Sony's sound library, so this
++// reads any title that used it. Like psx_disc_art.h, nothing is copied,
++// cached or written anywhere.
++//
++// Volume, pan and pitch follow the library's own sums, and notes fade the way
++// the SPU does it. The SPU's echo is left out: a title sets that in code.
++
++#ifndef RECOMPUI_PSX_VAB_H
++#define RECOMPUI_PSX_VAB_H
++
++#include "psx_xa.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct PsxVab PsxVab;
++
++// The bank whose header starts `vh` bytes and whose body starts `vb` bytes
++// into the file `name`. NULL if there is none there.
++PsxVab* psx_vab_open(PsxDisc* d, const char* name, uint32_t vh, uint32_t vb);
++// The same from memory; the header says how long both are.
++PsxVab* psx_vab_parse(const uint8_t* vh, size_t vh_size, const uint8_t* vb, size_t vb_size);
++void psx_vab_free(PsxVab* v);
++
++// How many sounds the bank can play, and one of them: middle C, or the
++// closest note it answers to. One that repeats is faded out after a while.
++// 1 on success; free it with psx_xa_free.
++int psx_vab_sounds(const PsxVab* v);
++int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out);
++
++// The tune that starts `seq` bytes into the file `name`, once through
++// from its first note, at an even listening level.
++int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, PsxXaSound* out);
++int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* out);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
 diff --git a/src/consoles/psx/psx_xa.c b/src/consoles/psx/psx_xa.c
 new file mode 100644
 index 0000000..cc5085c
@@ -2422,10 +3155,10 @@ index 0000000..7b0a96f
 +
 +#endif
 diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
-index 19c183f..c387451 100644
+index 19c183f..c332098 100644
 --- a/tests/launcher_theme_overrides_test.c
 +++ b/tests/launcher_theme_overrides_test.c
-@@ -155,16 +155,25 @@ static int test_finds_section(void) {
+@@ -155,16 +155,32 @@ static int test_finds_section(void) {
      launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
                           "model = Nigel, GAME.BAF, 0x507800, 0xF258, 2-21, Tall, and never seen. ; a note\n"
                           "model = Throne, A/B.BIN, 16, 32, 0\n"
@@ -2449,6 +3182,13 @@ index 19c183f..c387451 100644
 +    ok &= expect(f.sounds == 2 && strcmp(f.sound[0].file, "XA/XA1.XA") == 0 && f.sound[0].channel == 12 && !f.sound[0].about[0] &&
 +                 strcmp(f.sound[1].about, "Two words, maybe three.") == 0 && strcmp(f.sounds_about, "Unheard.") == 0, "[finds] sounds");
 +    ok &= expect(f.notes == 1 && strcmp(f.note[0].title, "A reset") == 0 && strcmp(f.note[0].text, "Hold Select, then Start.") == 0, "[finds] notes");
++    launcher_finds_parse("[finds]\ntune = Tune, A.BIN, 0x10, 0x20, 48, Loud, and short.\nkit = Kit, A.BIN, 32, 64\n"
++                         "tune = No body, A.BIN, 1, 2\npicture = Map, A.BIN, 0x100, 99, 512x240, A map.\n"
++                         "picture = Odd, A.BIN, 1, 9, 500x240\n", &f);
++    ok &= expect(f.sounds == 2 && f.sound[0].kind == LAUNCHER_FIND_TUNE && f.sound[0].seq == 16 && f.sound[0].vh == 32 && f.sound[0].vb == 48 &&
++                 strcmp(f.sound[0].about, "Loud, and short.") == 0, "[finds] a tune");
++    ok &= expect(f.sound[1].kind == LAUNCHER_FIND_KIT && f.sound[1].vh == 32 && f.sound[1].vb == 64, "[finds] a kit");
++    ok &= expect(f.pictures == 1 && f.picture[0].offset == 256 && f.picture[0].size == 99 && f.picture[0].w == 512 && f.picture[0].h == 240, "[finds] a picture");
      launcher_finds_parse(NULL, &f);
      ok &= expect(f.count == 0, "[finds] absent");
      return ok;
@@ -2542,6 +3282,123 @@ index abdf6e8..3231d0a 100644
          }
          free(exact);
      }
+diff --git a/tests/psx_vab_test.c b/tests/psx_vab_test.c
+new file mode 100644
+index 0000000..7424baf
+--- /dev/null
++++ b/tests/psx_vab_test.c
+@@ -0,0 +1,111 @@
++/* psx_vab.c on a sound bank and a tune made here; nothing from any game. */
++#include "psx_vab.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum { HEAD = 32 + 128 * 16 + 512 + 512, BLOCKS = 100, BODY = BLOCKS * 16 };
++
++static int failed;
++static void expect(int ok, const char* what) {
++    if (!ok) { fprintf(stderr, "FAIL psx_vab: %s\n", what); failed = 1; }
++}
++static void w16(uint8_t* p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
++
++/* One program with two tones: notes 0-71 play a square wave that ends, 72-127
++ * one that repeats and sits on the right. */
++static void build(uint8_t* vh, uint8_t* vb) {
++    memset(vh, 0, HEAD);
++    memcpy(vh, "pBAV", 4);
++    w16(vh + 18, 1);
++    w16(vh + 20, 2);
++    w16(vh + 22, 2);
++    vh[24] = 127;
++    uint8_t* prog = vh + 32 + 3 * 16;   /* program 3 */
++    prog[0] = 2, prog[1] = 127, prog[4] = 64;
++    for (int i = 0; i < 2; ++i) {
++        uint8_t* t = vh + 32 + 128 * 16 + i * 32;
++        t[2] = 127, t[3] = i ? 127 : 64, t[4] = 60, t[6] = i ? 72 : 0, t[7] = i ? 127 : 71;
++        w16(t + 16, 0x80FF);
++        w16(t + 22, (unsigned)i + 1);
++        w16(vh + HEAD - 512 + (i + 1) * 2, BODY / 8);
++    }
++    memset(vb, 0, BODY * 2);
++    for (int b = 0; b < 2 * BLOCKS; ++b) {
++        uint8_t* p = vb + b * 16;
++        p[0] = 0x01;                                             /* no filter; 4 becomes 8192 */
++        for (int k = 0; k < 7; ++k) p[2 + k] = 0x44, p[9 + k] = 0xCC;   /* 14 up, 14 down */
++        if (b == BLOCKS - 1) p[1] = 1;
++        if (b == BLOCKS) p[1] = 4;
++        if (b == 2 * BLOCKS - 1) p[1] = 3;
++    }
++}
++
++static int crossings(const PsxXaSound* s, int side, int from, int to) {
++    int n = 0;
++    for (int i = from + 1; i < to; ++i) n += (s->samples[(i - 1) * 2 + side] < 0) != (s->samples[i * 2 + side] < 0);
++    return n;
++}
++static int loudest(const PsxXaSound* s, int side, int from, int to) {
++    int most = 0;
++    for (int i = from; i < to; ++i) if (abs(s->samples[i * 2 + side]) > most) most = abs(s->samples[i * 2 + side]);
++    return most;
++}
++
++int main(void) {
++    static uint8_t vh[HEAD], vb[BODY * 2];
++    build(vh, vb);
++    PsxVab* v = psx_vab_parse(vh, HEAD, vb, sizeof vb);
++    expect(v && psx_vab_sounds(v) == 2, "two sounds");
++    if (!v) return 1;
++    PsxXaSound s;
++
++    expect(psx_vab_sound(v, 0, &s) && s.rate == 44100 && s.channels == 2, "a sound that ends");
++    expect(abs(s.frames - BLOCKS * 28) < 3, "at its own speed, for as long as it lasts");
++    expect(abs(crossings(&s, 0, 0, s.frames) - BLOCKS * 2) < 4, "at its own pitch");
++    psx_xa_free(&s);
++    expect(psx_vab_sound(v, 1, &s) && s.frames > 44100 && s.frames < 88200, "one that repeats is ended");
++    expect(loudest(&s, 0, 0, s.frames) == 0 && loudest(&s, 1, 0, 4000) > 1000, "panned right");
++    expect(loudest(&s, 1, s.frames - 20, s.frames) < 200, "and fades");
++    psx_xa_free(&s);
++    expect(!psx_vab_sound(v, 2, &s) && !s.samples, "no third one");
++
++    /* 120 beats a minute, 100 ticks a beat: a beat of waiting, then C an
++     * octave up for a beat, a beat of rest, then low C. */
++    static const uint8_t seq[] = {'p', 'Q', 'E', 'S', 0, 0, 0, 1, 0, 100, 0x07, 0xA1, 0x20, 4, 2,
++        0, 0xC0, 3, 100, 0x90, 72, 127, 100, 72, 0, 100, 60, 127, 100, 60, 0, 0, 0xFF, 0x2F, 0};
++    expect(psx_vab_play(v, seq, sizeof seq, &s), "a tune");
++    const int beat = 22050;
++    expect(loudest(&s, 1, 0, 100) > 1000, "starts on its first note");
++    expect(abs(crossings(&s, 1, 100, beat) - (beat - 100) * 2 * 2 / 28) < 8, "an octave up is twice as fast");
++    expect(loudest(&s, 1, beat + 100, beat * 2 - 100) == 0, "rests");
++    expect(loudest(&s, 0, beat * 2, beat * 2 + 1000) > 1000, "plays the second note on time");
++    expect(loudest(&s, 0, 0, s.frames) <= 26000 && loudest(&s, 1, 0, s.frames) <= 26000, "doesn't clip");
++    psx_xa_free(&s);
++
++    /* Cut short or scrambled, it has to say no or play what's there. */
++    for (size_t n = 0; n < sizeof seq; ++n) if (psx_vab_play(v, seq, n, &s)) psx_xa_free(&s);
++    psx_vab_free(v);
++    for (size_t n = 0; n < HEAD; n += 97) expect(!psx_vab_parse(vh, n, vb, sizeof vb), "half a header");
++    psx_vab_free(psx_vab_parse(vh, HEAD, vb, 100));
++    unsigned seed = 1;
++    for (int round = 0; round < 60; ++round) {
++        build(vh, vb);
++        uint8_t noisy[sizeof seq];
++        memcpy(noisy, seq, sizeof seq);
++        for (int k = 0; k < 20; ++k) {
++            seed = seed * 1103515245u + 12345u;
++            vh[24 + (seed >> 8) % (HEAD - 24)] = (uint8_t)(seed >> 24);
++            seed = seed * 1103515245u + 12345u;
++            vb[(seed >> 8) % sizeof vb] = (uint8_t)(seed >> 24);
++        }
++        noisy[15 + (seed >> 9) % (sizeof seq - 15)] = (uint8_t)(seed >> 20);
++        if (!(v = psx_vab_parse(vh, HEAD, vb, sizeof vb))) continue;
++        for (int i = 0; i < psx_vab_sounds(v); ++i) if (psx_vab_sound(v, i, &s)) psx_xa_free(&s);
++        if (psx_vab_play(v, noisy, sizeof noisy, &s)) psx_xa_free(&s);
++        psx_vab_free(v);
++    }
++    if (!failed) puts("psx_vab: ok");
++    return failed;
++}
 diff --git a/tests/psx_xa_test.c b/tests/psx_xa_test.c
 new file mode 100644
 index 0000000..b9c6ed2

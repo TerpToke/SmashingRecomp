@@ -19,6 +19,12 @@ All notable changes to Smashing are recorded here. The format follows
 - Eleven recordings nothing in the game seems to play, ready to listen to on
   the same tab. They have no names yet. They need a .cue with its .bin, or a
   .chd, because an .iso leaves them out.
+- Seven pictures the game never shows: a forest crossroads with an animal on
+  every sign, two "We Win!" cards and a "We have to Start Over!".
+- A title tune and a drum loop nothing plays, put together from the notes and
+  instruments on your disc, and 28 unused sounds on pads you can press.
+- Two moves the game never asks for: Donnie with a big swing, and Eliza
+  tapping her foot at you.
 - Notes on the finds you can't look at: the hidden reset, the game playing
   itself, a room with no way in, and what is left of a cheat room.
 
