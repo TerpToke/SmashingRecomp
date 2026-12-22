@@ -1,5 +1,5 @@
-// smashing_gfxdebug.cpp -- frame recorder for the Graphics debug page
-// (F10 > Graphics debug > Record frames).
+// smashing_gfxdebug.cpp -- frame recorder for the menu's Debug tools
+// (F10 > Debug tools > Record 12 frames).
 //
 // Records the next kFrames images the player actually sees, in the order
 // they were shown, through the runtime's display-sequence capture
@@ -237,7 +237,7 @@ void write_record(int count, const std::string &stamp) {
                   "each be about half of that game frame's d2.\n\n"
                   " #  kind          dt ms     d1      d2    size\n",
                   stamp.c_str(),
-                  smashing_smooth60_mode() == 0 ? "in-between frames" : "capture only",
+                  smashing_smooth60_showing() ? "in-between frames" : "switched off",
                   smashing_smooth60_timing() == 0 ? "in-between first" : "game frame first",
                   smashing_smooth60_point() == 1   ? "older frame"
                   : smashing_smooth60_point() == 2 ? "newer frame"

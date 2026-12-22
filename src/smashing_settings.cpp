@@ -19,7 +19,7 @@
 
 namespace {
 
-// Off until the player turns it on (F10 > Smashing): it shows their activity
+// Off until the player turns it on (F10 > General): it shows their activity
 // to their Discord friends, so it is opt-in like every outward-facing feature.
 std::atomic<int> g_discord{0};
 std::atomic<int> g_overlay{0};
@@ -87,11 +87,11 @@ void save() {
     FILE *f = open_settings("wb");
 #endif
     if (!f) return;
-    std::fprintf(f, "; Smashing settings, written by the game menu (F10 > Smashing).\n");
+    std::fprintf(f, "; Smashing settings, written by the game menu (F10).\n");
     std::fprintf(f, "discord = %d\n", g_discord.load());
     std::fprintf(f, "; performance overlay: 0 off, 1 compact, 2 full\n");
     std::fprintf(f, "overlay = %d\n", g_overlay.load());
-    std::fprintf(f, "; 60 FPS debug panel (F10 > Graphics debug): 0 off, 1 on\n");
+    std::fprintf(f, "; 60 FPS debug panel (F10 > Debug tools): 0 off, 1 on\n");
     std::fprintf(f, "debug_panel = %d\n", g_debug_panel.load());
     std::fprintf(f, "; GPU: 0 auto (dedicated), 1 dedicated, 2 integrated; next start\n");
     std::fprintf(f, "gpu = %d\n", g_gpu.load());
