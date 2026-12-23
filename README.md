@@ -169,6 +169,9 @@ new version's folder before you play.
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
+- Analog stick: Eliza walks any way you point, in the levels where the game has
+  analog walking, and the stick is a steady D-pad everywhere else. Needs the pad
+  set to DualShock in the launcher; turn it off in the **Mods** tab
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
   **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated

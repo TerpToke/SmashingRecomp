@@ -48,6 +48,8 @@ strict = true
 # See src/smashing_playlog.cpp.
 mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FC74", "0x8001FDAC", "0x800121E8", "0x80025B94", "0x80047930", "0x80047C30", "0x80049EE0", "0x8005443C"]
 mod_instruction_sites = [
+  # analog stick: the game reads the pads, the game reads the stick (src/smashing_stick.cpp)
+  "0x80016294", "0x80016934",
   # drawing: ordering-table links
   "0x800184EC", "0x80018580", "0x8001873C", "0x80018798", "0x8001880C", "0x800188A0",
   # level files: where the game puts something at a new place (kPlaceSites)
@@ -71,7 +73,8 @@ renderer = "opengl"
 aspect_ratio = "4:3"
 
 [controller]
-default_mode = "digital"
+# DualShock. The Analog stick mod sends the real stick only where the game walks with it.
+default_mode = "analog"
 
 # Online mount gate: digests + track count + optional TOC fingerprint
 # (see docs/NETPLAY.md).
