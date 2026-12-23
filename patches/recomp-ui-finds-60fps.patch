@@ -1,0 +1,494 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 32c9b14..7499b8c 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -121,6 +121,8 @@ extern "C" void recomp_launcher_set_host_frame_hook(RecompLauncherCHostFrame hoo
+ #include <functional>
+ #include <ctime>
+ #include <string>
++#include <system_error>
++#include <thread>
+ #include <unordered_map>
+ #include <vector>
+ #if defined(_WIN32)
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 15adccc..298e5bf 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -2118,7 +2118,7 @@ constexpr float kShellFindLookSeconds = 1.8f;  // with each texture of a sign th
+ constexpr int kShellFindBars = 96;             // in a sound's picture
+ 
+ // A sign or a puddle, lying on the ground: looked at from above.
+-bool shell_find_flat(PsxModel* actor, int first, int last) { return actor && psx_model_aspect(actor, first, last) > 8.0f; }
++bool shell_find_flat(PsxModel* actor, const LauncherFind& e) { return actor && psx_model_aspect(actor, e.first, e.last, e.in_place) > 8.0f; }
+ 
+ void shell_finds_face_front(ShellFinds& f, bool flat = false) {
+     f.yaw = flat ? kShellFindYawFlat : -0.45f;
+@@ -2224,7 +2224,7 @@ void shell_finds_poll(LauncherModel* m) {
+             v.first = v.last = v.from = v.to = (e.first + e.last) / 2;
+             v.pitch = 0.3f;
+         }
+-        const bool flat = shell_find_flat(s.actor, e.first, e.last);
++        const bool flat = shell_find_flat(s.actor, e);
+         v.yaw = flat ? kShellFindYawFlat : -0.45f;
+         if (flat) v.pitch = kShellFindPitchFlat;
+         v.zoom = 1.0f;
+@@ -2273,6 +2273,30 @@ void shell_finds_poll(LauncherModel* m) {
+             if (f.model[i].actor && finds->model[i].move == move) f.open[move] = i;
+ }
+ 
++// Shares a picture's bands between up to four threads, this one included. They
++// live only as long as the picture takes, so nothing is left running behind
++// the page or the game. A thread that can't start leaves its bands to the rest.
++void shell_find_share(void (*band)(void* job, int i), void* job, int bands) {
++    std::atomic<int> next{0};
++    const auto work = [&] { for (int i; (i = next.fetch_add(1)) < bands;) band(job, i); };
++    std::thread helper[3];
++    const int helpers = std::min({3, (int)std::thread::hardware_concurrency() - 1, bands - 1});
++    try {
++        for (int i = 0; i < helpers; ++i) helper[i] = std::thread(work);
++    } catch (const std::system_error&) {}
++    work();
++    for (std::thread& t : helper) if (t.joinable()) t.join();
++}
++
++// Whether the stage is due a new picture: evenly spaced, at the rate nearest
++// 60 a second that doesn't fall short of it. 60 and 120 Hz screens get 60,
++// 75 Hz gets 75, 144 Hz 72.
++bool shell_find_due(double now, double drawn_at) {
++    const float fps = ImGui::GetIO().Framerate;   // the launcher's own, over its last 60 frames
++    const int apart = (int)(fps / 58.0f);         // in those; 58, as screens are 59.94 Hz and timing wavers
++    return drawn_at < 0.0 || apart < 2 || now - drawn_at >= (apart - 0.5) / fps;
++}
++
+ // The chosen model in [a, b]: drag turns it, right-drag slides it up and
+ // down, the wheel zooms, a double-click puts it back.
+ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* actor, ImVec2 a, ImVec2 b) {
+@@ -2281,7 +2305,7 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* a
+     const ImGuiIO& io = ImGui::GetIO();
+     const float w = b.x - a.x, h = b.y - a.y;
+     if (w < 8.0f || h < 8.0f) return;
+-    const bool flat = shell_find_flat(actor, e.first, e.last);
++    const bool flat = shell_find_flat(actor, e);
+     ImGui::SetCursorScreenPos(a);
+     ImGui::InvisibleButton("##shell_find_stage", ImVec2(w, h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+ #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= 19140
+@@ -2335,15 +2359,14 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* a
+     dl->AddEllipseFilled(gc, ImVec2(grx * 0.55f, gry * 0.55f), IM_COL32(0, 0, 0, 70), 0.0f, 40);
+     dl->AddEllipse(gc, ImVec2(grx, gry), imcol(th.accent2, 0.30f), 0.0f, 64, px(1.2f));
+ 
+-    // Redrawn at most 60 times a second, and at no more than about a
+-    // 900-pixel-high picture; a bigger window stretches that.
++    // At no more than about a 900-pixel-high picture; a bigger window stretches that.
+     const double now = ImGui::GetTime();
+-    if (f.drawn_at < 0.0 || now - f.drawn_at >= 1.0 / 65.0) {
++    if (shell_find_due(now, f.drawn_at)) {
+         const float density = std::max(1.0f, io.DisplayFramebufferScale.y);
+         const float most = std::min(1.0f, std::sqrt(900000.0f / (w * h * density * density)));
+         const int tw = std::max(1, (int)(w * density * most)), tall = std::max(1, (int)(h * density * most));
+         f.pixels.resize((size_t)tw * (size_t)tall * 4u);
+-        if (psx_model_render(actor, &v, f.pixels.data(), tw, tall)) launcher_texture_update(&f.stage, f.pixels.data(), tw, tall);
++        if (psx_model_render_shared(actor, &v, f.pixels.data(), tw, tall, shell_find_share)) launcher_texture_update(&f.stage, f.pixels.data(), tw, tall);
+         f.drawn_at = now;
+     }
+     if (f.stage.id) dl->AddImage(tid(f.stage), a, b);
+@@ -2378,7 +2401,7 @@ void shell_find_show(int i) {
+     open = i;
+     f.pose = f.worn = 0.0f;
+     f.drawn_at = -1.0;
+-    shell_finds_face_front(f, shell_find_flat(f.model[i].actor, e.first, e.last));
++    shell_finds_face_front(f, shell_find_flat(f.model[i].actor, e));
+ }
+ 
+ std::string shell_find_time(float seconds) {
+@@ -2832,7 +2855,7 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+                 f.list = i;
+                 if (i <= SHELL_FINDS_MOVES) {
+                     const LauncherFind& e = finds->model[f.open[i]];
+-                    shell_finds_face_front(f, shell_find_flat(f.model[f.open[i]].actor, e.first, e.last));
++                    shell_finds_face_front(f, shell_find_flat(f.model[f.open[i]].actor, e));
+                 }
+                 f.pose = f.worn = 0.0f;
+                 f.drawn_at = -1.0;
+diff --git a/src/consoles/psx/psx_model.c b/src/consoles/psx/psx_model.c
+index ca4b6f4..1c477a2 100644
+--- a/src/consoles/psx/psx_model.c
++++ b/src/consoles/psx/psx_model.c
+@@ -61,6 +61,7 @@ void psx_model_free(PsxModel* a) {
+     for (int i = 0; i < 2; ++i) { free(a->pos[i]); free(a->mats[i]); }
+     free(a->depth);
+     free(a->color);
++    free(a->faces);
+     if (a->file) a->format->close(a);
+     free(a);
+ }
+@@ -139,9 +140,9 @@ static void fit(PsxModel* a, int first, int last, int in_place) {
+     a->fit_radius = r2 > 0.0f ? sqrtf(r2) : 1.0f;
+ }
+ 
+-float psx_model_aspect(PsxModel* a, int first, int last) {
++float psx_model_aspect(PsxModel* a, int first, int last, int in_place) {
+     if (!a) return 1.0f;
+-    fit(a, first, last, 0);
++    fit(a, first, last, in_place != 0);
+     return 2.0f * a->fit_radius / (a->fit_hi - a->fit_lo);
+ }
+ 
+@@ -149,67 +150,168 @@ float psx_model_aspect(PsxModel* a, int first, int last) {
+ 
+ typedef struct { float x, y, iz, u, v; } Corner;
+ 
+-// One triangle into the depth and colour buffers. `console` skips perspective
+-// correction on the texture, as the hardware did.
+-static void raster(PsxModel* a, int w, int h, const Corner c[3], const PsxModelTexture* tex, const float light[3], int console) {
++// A triangle ready to be filled: where it is in the picture, and its light.
++typedef struct PsxModelFace {
++    Corner c[3];
++    const PsxModelTexture* tex;
++    unsigned mul[3];      // light, 256 = 1
++    int x0, x1, y0, y1;   // the pixels it can touch
++} PsxModelFace;
++
++// Everything the bands of one picture share. Each writes only its own rows.
++typedef struct {
++    PsxModel* a;
++    uint8_t* rgba;
++    int w, h;             // the picture
++    int dw, dh;           // drawn at this size
++    int console;
++    int faces;
++    int x0, x1, y0, y1;   // the drawn pixels the model can touch
++} Job;
++
++enum { STEP = 8, BAND = 32 };   // pixels filled at a time; rows of the picture in a band
++
++// Where a face lands, and its light. 0 when none of it is in the picture.
++static int place(PsxModelFace* f, int w, int h, const float light[3]) {
++    const Corner* c = f->c;
+     const float area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);
+-    if (!(fabsf(area) > 1e-6f)) return;
+-    float fx0 = fminf(c[0].x, fminf(c[1].x, c[2].x)), fx1 = fmaxf(c[0].x, fmaxf(c[1].x, c[2].x));
+-    float fy0 = fminf(c[0].y, fminf(c[1].y, c[2].y)), fy1 = fmaxf(c[0].y, fmaxf(c[1].y, c[2].y));
+-    if (fx1 <= 0.0f || fy1 <= 0.0f || fx0 >= (float)w || fy0 >= (float)h) return;
+-    const int x0 = fx0 > 0.0f ? (int)fx0 : 0, x1 = fx1 < (float)(w - 1) ? (int)fx1 : w - 1;
+-    const int y0 = fy0 > 0.0f ? (int)fy0 : 0, y1 = fy1 < (float)(h - 1) ? (int)fy1 : h - 1;
+-    const float inv = 1.0f / area;
++    if (!(fabsf(area) > 1e-6f)) return 0;
++    const float fx0 = fminf(c[0].x, fminf(c[1].x, c[2].x)), fx1 = fmaxf(c[0].x, fmaxf(c[1].x, c[2].x));
++    const float fy0 = fminf(c[0].y, fminf(c[1].y, c[2].y)), fy1 = fmaxf(c[0].y, fmaxf(c[1].y, c[2].y));
++    if (fx1 <= 0.0f || fy1 <= 0.0f || fx0 >= (float)w || fy0 >= (float)h) return 0;
++    f->x0 = fx0 > 0.0f ? (int)fx0 : 0;
++    f->x1 = fx1 < (float)(w - 1) ? (int)fx1 : w - 1;
++    f->y0 = fy0 > 0.0f ? (int)fy0 : 0;
++    f->y1 = fy1 < (float)(h - 1) ? (int)fy1 : h - 1;
++    for (int i = 0; i < 3; ++i) f->mul[i] = (unsigned)(light[i] * 256.0f + 0.5f);
++    return 1;
++}
++
++// Rows top..bottom of one triangle into the depth and colour buffers.
++// `console` skips perspective correction on the texture, as the hardware did.
++static void raster(PsxModel* a, int w, const PsxModelFace* f, int top, int bottom, int console) {
++    const Corner* c = f->c;
++    const PsxModelTexture* tex = f->tex;
++    const float inv = 1.0f / ((c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y));
+     // Weights of corners 1 and 2 as planes over the picture; corner 0 has the rest.
+     const float w1x = (c[2].y - c[0].y) * inv, w1y = -(c[2].x - c[0].x) * inv;
+     const float w2x = -(c[1].y - c[0].y) * inv, w2y = (c[1].x - c[0].x) * inv;
++    const float c0x = c[0].x, right = (float)(tex->w - 1), low = (float)(tex->h - 1);
+     float q[3], u[3], v[3];
+     for (int i = 0; i < 3; ++i) {
+         q[i] = c[i].iz;
+         u[i] = console ? c[i].u : c[i].u * c[i].iz;
+         v[i] = console ? c[i].v : c[i].v * c[i].iz;
+     }
+-    unsigned mul[3];   // light, 256 = 1
+-    for (int i = 0; i < 3; ++i) mul[i] = (unsigned)(light[i] * 256.0f + 0.5f);
+-    for (int y = y0; y <= y1; ++y) {
++    if (top < f->y0) top = f->y0;
++    if (bottom > f->y1) bottom = f->y1;
++    for (int y = top; y <= bottom; ++y) {
+         const float py = (float)y + 0.5f - c[0].y;
+         const float r1 = w1y * py, r2 = w2y * py;
+         float* zrow = a->depth + (size_t)y * (size_t)w;
+         uint8_t* crow = a->color + (size_t)y * (size_t)w * 4;
+-        // The stretch of this row inside all three edges, a pixel wide of it.
+-        float from = (float)x0, to = (float)x1;
++        // The stretch of this row inside all three edges, a pixel wide of it...
++        float from = (float)f->x0, to = (float)f->x1;
+         const float slope[3] = {-(w1x + w2x), w1x, w2x}, start[3] = {1.0f - r1 - r2, r1, r2};
+         for (int i = 0; i < 3; ++i) {
+             if (fabsf(slope[i]) < 1e-9f) continue;
+-            const float at = c[0].x - 0.5f - start[i] / slope[i];
++            const float at = c0x - 0.5f - start[i] / slope[i];
+             if (slope[i] > 0.0f) from = fmaxf(from, at - 1.0f);
+             else to = fminf(to, at + 1.0f);
+         }
+-        for (int x = (int)from, last = (int)to; x <= last; ++x) {
+-            const float px = (float)x + 0.5f - c[0].x;
+-            const float b1 = w1x * px + r1, b2 = w2x * px + r2, b0 = 1.0f - b1 - b2;
+-            if (b0 < -1e-5f || b1 < -1e-5f || b2 < -1e-5f) continue;
+-            const float iz = b0 * q[0] + b1 * q[1] + b2 * q[2];
+-            if (iz <= zrow[x]) continue;   // larger is nearer
+-            float tu = b0 * u[0] + b1 * u[1] + b2 * u[2], tv = b0 * v[0] + b1 * v[1] + b2 * v[2];
+-            if (!console) { const float z = 1.0f / iz; tu *= z; tv *= z; }
+-            int ix = (int)(tu + 0.01f), iy = (int)(tv + 0.01f);
+-            ix = ix < 0 ? 0 : ix >= tex->w ? tex->w - 1 : ix;
+-            iy = iy < 0 ? 0 : iy >= tex->h ? tex->h - 1 : iy;
+-            const uint8_t* s = tex->rgba + ((size_t)iy * (size_t)tex->w + (size_t)ix) * 4;
+-            if (!s[3]) continue;
+-            zrow[x] = iz;
+-            uint8_t* o = crow + 4 * (size_t)x;
+-            for (int i = 0; i < 3; ++i) {
+-                const unsigned l = (s[i] * mul[i]) >> 8;
+-                o[i] = (uint8_t)(l > 255 ? 255 : l);
++        if (from > to) continue;
++        // ...then exactly, so that the pixels between needn't be tested.
++        int x = (int)from, last = (int)to;
++        for (int side = 0; side < 2; ++side)
++            while (x <= last) {
++                const float px = (float)(side ? last : x) + 0.5f - c0x;
++                const float b1 = w1x * px + r1, b2 = w2x * px + r2, b0 = 1.0f - b1 - b2;
++                if (!(b0 < -1e-5f || b1 < -1e-5f || b2 < -1e-5f)) break;
++                if (side) --last;
++                else ++x;
++            }
++        for (; x <= last; x += STEP) {
++            // Always a whole step, with no branches: compilers make it SIMD.
++            // What lies past the end is worked out and dropped.
++            float depth[STEP];
++            int across[STEP], down[STEP];
++            for (int i = 0; i < STEP; ++i) {
++                const float px = (float)(x + i) + 0.5f - c0x;
++                const float b1 = w1x * px + r1, b2 = w2x * px + r2, b0 = 1.0f - b1 - b2;
++                const float iz = b0 * q[0] + b1 * q[1] + b2 * q[2];
++                const float z = console ? 1.0f : 1.0f / iz;
++                float tu = (b0 * u[0] + b1 * u[1] + b2 * u[2]) * z + 0.01f;
++                float tv = (b0 * v[0] + b1 * v[1] + b2 * v[2]) * z + 0.01f;
++                tu = tu > 0.0f ? tu : 0.0f;
++                tv = tv > 0.0f ? tv : 0.0f;
++                depth[i] = iz;
++                across[i] = (int)(tu < right ? tu : right);
++                down[i] = (int)(tv < low ? tv : low);
++            }
++            const int n = last - x + 1 < STEP ? last - x + 1 : STEP;
++            for (int i = 0; i < n; ++i) {
++                if (depth[i] <= zrow[x + i]) continue;   // larger is nearer
++                const uint8_t* s = tex->rgba + ((size_t)down[i] * (size_t)tex->w + (size_t)across[i]) * 4;
++                if (!s[3]) continue;
++                zrow[x + i] = depth[i];
++                uint8_t* o = crow + 4 * (size_t)(x + i);
++                const unsigned r = (s[0] * f->mul[0]) >> 8, g = (s[1] * f->mul[1]) >> 8, b = (s[2] * f->mul[2]) >> 8;
++                o[0] = (uint8_t)(r > 255 ? 255 : r);
++                o[1] = (uint8_t)(g > 255 ? 255 : g);
++                o[2] = (uint8_t)(b > 255 ? 255 : b);
++                o[3] = 255;
++            }
++        }
++    }
++}
++
++// The triangles into drawn rows top..bottom, cleared first where the model goes.
++static void fill(const Job* j, int top, int bottom) {
++    if (top < j->y0) top = j->y0;
++    if (bottom > j->y1) bottom = j->y1;
++    if (!j->faces && !j->console) return;
++    const size_t across = (size_t)(j->x1 - j->x0 + 1);
++    for (int y = top; y <= bottom; ++y) {
++        const size_t at = (size_t)y * (size_t)j->dw + (size_t)j->x0;
++        memset(j->a->depth + at, 0, across * sizeof(float));
++        memset(j->a->color + at * 4, 0, across * 4);
++    }
++    for (int i = 0; i < j->faces; ++i) raster(j->a, j->dw, &j->a->faces[i], top, bottom, j->console);
++}
++
++// One band of the smooth picture: filled at twice the size, then averaged down.
++static void band(void* job, int n) {
++    const Job* j = (const Job*)job;
++    const int top = n * BAND, end = top + BAND < j->h ? top + BAND : j->h;
++    fill(j, 2 * top, 2 * end - 1);
++    const uint32_t even = 0x00FF00FFu;   // two channels at a time, whichever way the bytes lie
++    for (int y = top; y < end; ++y) {
++        uint8_t* o = j->rgba + (size_t)y * (size_t)j->w * 4;
++        memset(o, 0, (size_t)j->w * 4);
++        if (2 * y < j->y0 || 2 * y > j->y1) continue;
++        o += (size_t)(j->x0 / 2) * 4;
++        const uint8_t* r0 = j->a->color + ((size_t)(2 * y) * (size_t)j->dw + (size_t)j->x0) * 4;
++        const uint8_t* r1 = r0 + (size_t)j->dw * 4;
++        for (int x = j->x0; x < j->x1; x += 2, r0 += 8, r1 += 8, o += 4) {
++            const unsigned n = (r0[3] + r0[7] + r1[3] + r1[7]) / 255u;   // samples the model covers
++            if (n == 4) {   // inside, as most are
++                uint32_t s[4];
++                memcpy(s, r0, 8);
++                memcpy(s + 2, r1, 8);
++                const uint32_t a = (s[0] & even) + (s[1] & even) + (s[2] & even) + (s[3] & even);
++                const uint32_t b = (s[0] >> 8 & even) + (s[1] >> 8 & even) + (s[2] >> 8 & even) + (s[3] >> 8 & even);
++                const uint32_t whole = (a >> 2 & even) | (b >> 2 & even) << 8;
++                memcpy(o, &whole, 4);
++            } else if (n) {
++                for (int i = 0; i < 3; ++i) o[i] = (uint8_t)((r0[i] + r0[4 + i] + r1[i] + r1[4 + i]) / n);
++                o[3] = (uint8_t)(n * 255u / 4u);
+             }
+-            o[3] = 255;
+         }
+     }
+ }
+ 
+ static int grow_scratch(PsxModel* a, size_t pixels) {
++    if (!a->faces && !(a->faces = (PsxModelFace*)malloc((size_t)a->tri_count * sizeof *a->faces))) return 0;
+     if (pixels <= a->scratch) return 1;
+     free(a->depth);
+     free(a->color);
+@@ -246,6 +348,10 @@ void psx_model_floor(PsxModel* a, const PsxModelView* view, float w, float h, fl
+ }
+ 
+ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w, int h) {
++    return psx_model_render_shared(a, view, rgba, w, h, NULL);
++}
++
++int psx_model_render_shared(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w, int h, PsxModelShare share) {
+     if (!a || !view || !rgba || w < 1 || h < 1 || w > 4096 || h > 4096) return 0;
+     fit(a, view->first, view->last, view->in_place != 0);
+     // Drawn at twice the size and averaged down for smooth edges; as the
+@@ -256,8 +362,7 @@ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w
+     const int dw = (w + block - 1) / block * over, dh = (h + block - 1) / block * over;
+     const size_t pixels = (size_t)dw * (size_t)dh;
+     if (!grow_scratch(a, pixels)) return 0;
+-    memset(a->depth, 0, pixels * sizeof(float));
+-    memset(a->color, 0, pixels * 4);
++    Job job = {a, rgba, w, h, dw, dh, view->console, 0, dw, -1, dh, -1};
+ 
+     const int from = clamp_pose(a, view->from), to = clamp_pose(a, view->to);
+     const float blend = from == to ? 0.0f : fminf(1.0f, fmaxf(0.0f, view->blend));
+@@ -270,7 +375,8 @@ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w
+ 
+     for (int i = 0; i < a->tri_count; ++i) {
+         const PsxModelTri* t = &a->tris[i];
+-        Corner c[3];
++        PsxModelFace* f = &a->faces[job.faces];
++        Corner* c = f->c;
+         int ok = 1;
+         for (int j = 0; j < 3; ++j) {
+             const float* p0 = a->pos[0] + 3 * t->v[j];
+@@ -302,10 +408,20 @@ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w
+         const float vy = cp * n[1] - sp * nz, vz = sp * n[1] + cp * nz;
+         const float shade = 0.72f + 0.46f * fmaxf(0.0f, -0.35f * nx + 0.45f * vy + 0.82f * vz);
+         const float light[3] = {t->c[0] * shade, t->c[1] * shade, t->c[2] * shade};
+-        raster(a, dw, dh, c, &a->textures[sheet], light, view->console);
++        f->tex = &a->textures[sheet];
++        if (!place(f, dw, dh, light)) continue;
++        ++job.faces;
++        if (f->x0 < job.x0) job.x0 = f->x0;
++        if (f->x1 > job.x1) job.x1 = f->x1;
++        if (f->y0 < job.y0) job.y0 = f->y0;
++        if (f->y1 > job.y1) job.y1 = f->y1;
+     }
+ 
+-    if (view->console) {
++    if (view->console) {   // small enough not to share out
++        job.x0 = job.y0 = 0;   // all of it is copied below, so all of it is cleared
++        job.x1 = dw - 1;
++        job.y1 = dh - 1;
++        fill(&job, 0, dh - 1);
+         static const int dither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};   // the GPU's own
+         for (int y = 0; y < dh; ++y)
+             for (int x = 0; x < dw; ++x) {
+@@ -321,21 +437,15 @@ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w
+                        a->color + ((size_t)(y / block) * (size_t)dw + (size_t)(x / block)) * 4, 4);
+         return 1;
+     }
+-    for (int y = 0; y < h; ++y) {
+-        const uint8_t* r0 = a->color + (size_t)(2 * y) * (size_t)dw * 4;
+-        const uint8_t* r1 = r0 + (size_t)dw * 4;
+-        uint8_t* o = rgba + (size_t)y * (size_t)w * 4;
+-        for (int x = 0; x < w; ++x, r0 += 8, r1 += 8, o += 4) {
+-            if (r0[3] & r0[7] & r1[3] & r1[7]) {   // inside, as most are
+-                for (int i = 0; i < 3; ++i) o[i] = (uint8_t)((r0[i] + r0[4 + i] + r1[i] + r1[4 + i]) >> 2);
+-                o[3] = 255;
+-                continue;
+-            }
+-            const unsigned n = (r0[3] + r0[7] + r1[3] + r1[7]) / 255u;   // samples the model covers
+-            if (!n) { memset(o, 0, 4); continue; }
+-            for (int i = 0; i < 3; ++i) o[i] = (uint8_t)((r0[i] + r0[4 + i] + r1[i] + r1[4 + i]) / n);
+-            o[3] = (uint8_t)(n * 255u / 4u);
+-        }
++    if (job.faces) {   // whole pixels of the picture
++        job.x0 &= ~1;
++        job.y0 &= ~1;
++        job.x1 |= 1;
++        job.y1 |= 1;
+     }
++    const int bands = (h + BAND - 1) / BAND;
++    if (share) share(band, &job, bands);
++    else
++        for (int i = 0; i < bands; ++i) band(&job, i);
+     return 1;
+ }
+diff --git a/src/consoles/psx/psx_model.h b/src/consoles/psx/psx_model.h
+index 7d528aa..e282817 100644
+--- a/src/consoles/psx/psx_model.h
++++ b/src/consoles/psx/psx_model.h
+@@ -45,7 +45,7 @@ typedef struct {
+ 
+ // Width over height of the space the model needs over poses first..last,
+ // whichever way it is turned.
+-float psx_model_aspect(PsxModel* a, int first, int last);
++float psx_model_aspect(PsxModel* a, int first, int last, int in_place);
+ 
+ // The ground under the model's feet, as an ellipse in a w x h picture of `view`:
+ // centre x, centre y, half its width, half its height.
+@@ -55,6 +55,12 @@ void psx_model_floor(PsxModel* a, const PsxModelView* view, float w, float h, fl
+ // Returns 1 on success, 0 when out of memory or given a bad size.
+ int psx_model_render(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w, int h);
+ 
++// The same picture, with the filling shared between threads. `share` calls
++// band(job, i) once for every i in 0..bands-1, on whichever threads and in any
++// order, and returns when all are done. Most of the time a picture takes is in there.
++typedef void (*PsxModelShare)(void (*band)(void* job, int i), void* job, int bands);
++int psx_model_render_shared(PsxModel* a, const PsxModelView* view, uint8_t* rgba, int w, int h, PsxModelShare share);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/consoles/psx/psx_model_format.h b/src/consoles/psx/psx_model_format.h
+index d541db4..7f30894 100644
+--- a/src/consoles/psx/psx_model_format.h
++++ b/src/consoles/psx/psx_model_format.h
+@@ -51,6 +51,7 @@ struct PsxModel {
+     float* depth;         // drawing scratch, grown as needed
+     uint8_t* color;
+     size_t scratch;
++    struct PsxModelFace* faces;   // the triangles in the picture being drawn
+ };
+ 
+ extern const PsxModelFormat psx_model_3dactor;   // Wild Thornberrys: Animal Adventures
+diff --git a/tests/psx_model_test.c b/tests/psx_model_test.c
+index 17d7ab5..e136ee6 100644
+--- a/tests/psx_model_test.c
++++ b/tests/psx_model_test.c
+@@ -56,6 +56,11 @@ static void expect(int ok, const char* what) {
+ }
+ static const uint8_t* at(const uint8_t* rgba, int x, int y) { return rgba + (y * W + x) * 4; }
+ 
++/* Bands in another order than drawn alone, as threads might take them. */
++static void backwards(void (*band)(void* job, int i), void* job, int bands) {
++    while (bands-- > 0) band(job, bands);
++}
++
+ int main(void) {
+     static uint8_t file[SIZE], rgba[W * H * 4];
+     build(file);
+@@ -70,6 +75,14 @@ int main(void) {
+     expect(left[3] == 255 && left[0] > 150 && left[2] < 60, "red on the viewer's left");
+     expect(right[3] == 255 && right[2] > 150 && right[0] < 60, "blue on the viewer's right");
+     expect(at(rgba, 2, 2)[3] == 0, "clear around it");
++    static uint8_t shared[W * H * 4];
++    v.zoom = 1.3f;
++    v.yaw = 0.7f;
++    psx_model_render(a, &v, rgba, W, H);
++    memset(shared, 0xAA, sizeof shared);
++    expect(psx_model_render_shared(a, &v, shared, W, H, backwards) && !memcmp(rgba, shared, sizeof shared),
++           "shared out, the same picture");
++    v.zoom = 0.5f;
+     v.yaw = 3.14159265f;
+     psx_model_render(a, &v, rgba, W, H);
+     expect(at(rgba, 25, 32)[2] > 100, "turned round, the sides swap");
