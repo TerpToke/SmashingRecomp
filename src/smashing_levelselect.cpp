@@ -1,5 +1,5 @@
 // smashing_levelselect.cpp -- Level select (mod "Level select", Extras, on by
-// default). F10 > Level select lists all 46 of the game's levels by country;
+// default). F10 > Level select lists 45 of the game's levels by country;
 // pressing one sends the game there.
 //
 // It goes through the game's own path, the one its doors, maps and briefings
@@ -40,22 +40,7 @@
 //
 //   0x8001AFC0  set_lens(h): keeps h at 0x800C94E0, then SetGeomScreen(h)
 //
-// Both calls are the game's own code. One level needs more than that.
-//
-// Level 36 (MENU) is an old forest crossroads that the finished game never
-// opens. Three things in it are named "lev": the signs that would have named
-// each country. The code that ran them was taken out of the game, and its name
-// with it, so the game can't find "lev" in its list of things (0x8006226C). It
-// doesn't check for that: it takes what lies in front of the list for the
-// sign's code, and jumps to address 0.
-//
-//   0x8001E3DC  sets up a thing in a level (a0): looks up its name, fills in
-//               its fields, then calls its own start routine
-//
-// For "lev" the hook does the same setup and gives the sign routines that do
-// nothing, two the game already has for the thing behind its boot logos. The
-// signs then stand where the level puts them, and the rest of the room runs on
-// the game's own code. No other level has a thing the list doesn't know.
+// Nothing here writes game RAM itself; both calls are the game's own code.
 #include "smashing_levelselect.h"
 
 #include "cpu_state.h"
@@ -149,8 +134,6 @@ const SmashingLevelEntry smashing_level_entries[SMASHING_LEVEL_COUNT] = {
      "Level 44 (COMV)."},
     {45, "title.level.45", "Level select/Maps and menus", "Title menu",
      "Level 45 (EXT)."},
-    {36, "title.level.36", "Level select/Maps and menus", "Menu",
-     "Level 36 (MENU)."},
     {35, "title.level.35", "Level select/Maps and menus", "Logos and intro",
      "Level 35 (TITL)."},
     {14, "title.level.14", "Level select/Golf test levels", "Golf test grid",
@@ -166,13 +149,6 @@ constexpr uint32_t kLevelStatePtr = 0x8008DA88u;
 constexpr uint32_t kFnSetLens = 0x8001AFC0u;
 constexpr uint32_t kFnGoToLevel = 0x8001B7C0u;
 constexpr uint32_t kFnFrameLevelChange = 0x8001D2D0u;
-constexpr uint32_t kFnSetUpThing = 0x8001E3DCu;
-constexpr uint32_t kFnDrawThing = 0x8001E2E4u;    // draws a thing's model; the game's default
-constexpr uint32_t kFnDoNothing = 0x80031854u;    // jr $ra
-constexpr uint32_t kFnNoResponse = 0x8003185Cu;   // jr $ra
-constexpr uint32_t kModelSlots = 0x800CBA94u;     // which loaded model each thing uses
-constexpr uint32_t kThingCount = 0x8008D89Cu;     // -0x7FD4(gp), a byte
-constexpr uint32_t kNameLev = 0x0076656Cu;        // "lev" and its end
 constexpr int kLevelThroneRoom = 24;  // JING
 constexpr uint32_t kLensNormal = 440;  // 0x1B8, the lens set at boot
 
@@ -199,41 +175,6 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
                        entry_for(level), 0, 0);
 }
 
-// What 0x8001E3DC does, field for field, with routines of our choice.
-void on_set_up_thing(CPUState *cpu, uint32_t) {
-    const uint32_t thing = cpu->gpr[4];
-    if (psx_mod_read_word(thing + 12) != kNameLev) return;
-
-    psx_mod_write_word(thing + 0x2C,
-                       psx_mod_read_half(kModelSlots + 2u * psx_mod_read_half(thing + 8)));
-    psx_mod_write_word(thing + 0x30, kFnDoNothing);   // every frame
-    psx_mod_write_word(thing + 0x34, kFnNoResponse);  // when something calls on it
-    psx_mod_write_word(thing + 0x38, kFnDrawThing);
-    psx_mod_write_word(thing + 0x3C, kFnDoNothing);   // on leaving the level
-    psx_mod_write_half(thing + 0x44, 0);              // frame
-    psx_mod_write_half(thing + 0x46, 0);              // move
-    psx_mod_write_word(thing + 0x4C, 0x800);
-    psx_mod_write_word(thing + 0x54, 0);
-    for (uint32_t c = 0x58; c <= 0x5A; ++c) psx_mod_write_byte(thing + c, 0x80);  // colour
-    psx_mod_write_half(thing + 0x5C, 0);              // heading
-    psx_mod_write_half(thing + 0x6A, 0xFFFF);
-    for (uint32_t f = 0x70; f <= 0x84; f += 4) psx_mod_write_word(thing + f, 0);
-    psx_mod_write_word(thing + 0x88, 0x10000);
-
-    uint8_t number = psx_mod_read_byte(kThingCount);
-    if (!number) number = 1;
-    psx_mod_write_byte(kThingCount, (uint8_t)(number + 1));
-
-    // A thing can belong to one camera (+0x40); it starts only if that one is on.
-    const uint32_t camera = psx_mod_read_half(thing + 0x40);
-    const bool on = !camera ||
-                    camera == psx_mod_read_byte(psx_mod_read_word(kLevelStatePtr) + 3);
-    psx_mod_write_byte(thing + 0x8F, on ? number : 0);
-    psx_mod_write_half(thing + 0x42, on ? 1 : 0);
-
-    psx_mod_finish_function(cpu);
-}
-
 void on_activate() { g_enabled.store(1, std::memory_order_relaxed); }
 
 void on_session_reset() {
@@ -249,14 +190,13 @@ PSX_MOD_CONSTRUCTOR(smashing_levelselect_register) {
     psx_mod_register_savestate_plugin(kPluginId, on_savestate);
     psx_mod_register_function_entry_plugin(kPluginId, kFnFrameLevelChange,
                                            on_frame_level_change);
-    psx_mod_register_function_entry_plugin(kPluginId, kFnSetUpThing, on_set_up_thing);
 }
 
 }  // namespace
 
 int smashing_levelselect_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
 int smashing_levelselect_go(int level) {
-    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_COUNT)
+    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_IDS)
         return 0;
     g_pending.store(level, std::memory_order_relaxed);
     return 1;

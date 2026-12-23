@@ -5,7 +5,8 @@
 extern "C" {
 #endif
 
-#define SMASHING_LEVEL_COUNT 46
+#define SMASHING_LEVEL_COUNT 45  /* rows: every level but 36, which can't load */
+#define SMASHING_LEVEL_IDS 46    /* the game's own numbers, 0 to 45 */
 
 // One row of the in-game menu's Level select page, in menu order.
 typedef struct SmashingLevelEntry {

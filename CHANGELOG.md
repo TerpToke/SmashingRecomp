@@ -19,15 +19,13 @@ All notable changes to Smashing are recorded here. The format follows
 - The small leftovers too, so the list is complete: a ball, a clump of grass,
   three splashes, a floor switch with a fish on it, and
   Eliza five more ways, two of them in files called BEAR and SQUIRREL.
-- The signs for the seven countries from the old forest crossroads. Canada's
-  says Vancouver Island.
 - Nine voice lines we couldn't find the game playing, ready to listen to on
   the same tab, with what is said and who says it. Five are a retired lion with
   advice for crossing the Nile, and in another Darwin gives away the secret of
   monkey gloves. They need a .cue with its .bin, or a .chd, because an .iso
   leaves them out.
-- Seven pictures we couldn't find the game showing: a forest crossroads with an animal on
-  every sign, two "We Win!" cards and a "We have to Start Over!".
+- Three pictures we couldn't find the game showing: two "We Win!" cards and a
+  "We have to Start Over!".
 - A title tune and a drum loop we found nothing playing, put together from the
   notes and instruments on your disc, and 50 more such sounds on pads you can
   press.
@@ -50,10 +48,7 @@ All notable changes to Smashing are recorded here. The format follows
   file holds nothing about you or your PC.
 
 ### Fixed
-- Level select: picking *Menu*, the old forest crossroads, crashed the game.
-  The code for its three country signs was taken out before the game shipped,
-  and the game fell over looking for it. The signs now stand there without it,
-  so the room can load.
+- Level select no longer lists *Menu*, which crashed the game.
 
 ## [0.5.0] - 2026-12-22
 
