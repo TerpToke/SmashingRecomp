@@ -48,6 +48,10 @@ All notable changes to Smashing are recorded here. The format follows
   played, and what the log caught there. It adds up over your sessions, and the
   file ends with a link for sending it in. Nothing is sent by itself, and the
   file holds nothing about you or your PC.
+- Crossroads signs, a mod in Extras, off by default. The old forest crossroads
+  ("Menu" in Level select) has blank red banners. This writes the country
+  Eliza is facing on them, using the seven signs left on your disc. It is our
+  reconstruction: when they appear and how big they are is our best guess.
 
 ### Fixed
 - Level select: picking *Menu*, the old forest crossroads, crashed the game.

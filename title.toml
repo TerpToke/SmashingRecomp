@@ -21,6 +21,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_gpu.cpp       GPU choice (Auto = dedicated) for two-GPU PCs
 #   smashing_smooth60.cpp  60 FPS (Settings > Display): scene capture for in-between frames
 #   smashing_levelselect.cpp  Level select (mod, Extras): F10 > Level select, a row per level
+#   smashing_crossroads.cpp  Crossroads signs (mod, Extras, off): our reconstruction of level 36's signs
 #   smashing_playlog.cpp   Play log (mod, Diagnostics, off): what the game uses, checked against the
 #                          Hidden Finds. Rerun tools/playlog_table.py when [finds] changes
 hook_globs = ["src/*.cpp"]

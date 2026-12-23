@@ -108,7 +108,8 @@ fault. `lev` is the only name in all 46 levels that the list doesn't know.
 
 **The fix.** Level select's hook on the set-up routine recognises `lev`, fills
 in the same fields and gives the sign routines that do nothing. The signs stand
-where the level puts them and all show their first picture.
+where the level puts them, but you can't see them: their board lies flat, so
+each camera sees it edge-on, and it is only about 22 pixels wide.
 
 **What is still there.**
 
@@ -126,6 +127,41 @@ where the level puts them and all show their first picture.
 only handles levels 37 to 43, and it expects a `room` zone that level 36 lacks.
 Without it nothing sets where the X button goes, so X takes its starting value,
 level 1 (Bamboo Baffle, part 2). Triangle goes to the Comvee, as on the maps.
+
+### Crossroads signs, our reconstruction
+
+`src/smashing_crossroads.cpp`, a mod in Extras, off by default. It writes the
+country Eliza is facing on the blank red banner. The art and the places are the
+disc's; the code is ours.
+
+Read from the disc and the code:
+
+- One `lev` for each close-up camera (2, 3, 4), in that order in the level.
+  Each lands on the middle of the banner from its own camera: x 257, y 38 of
+  512 by 240.
+- One model, a flat board of 332 by 37 with seven pictures of 248 by 48:
+  Belize, Colombia, Egypt, Iceland, Kenya, Tasmania, Vancouver Island. A
+  thing's move (+0x46) picks the picture.
+- The `name` zones count in door order (`aus` 1 to `ken` 7). Eliza's code
+  (`0x801F7888`) hands the number to the sign, but looks for `lev2`.
+
+Guessed:
+
+- That the banner names the path you stand in front of, and is blank elsewhere.
+- The size, 12 times the board. The finished country maps don't use `lev2`'s
+  own board (its start routine hides it for good); their names are painted into
+  the picture. "Tasmania" is about 236 pixels wide there and "Belize" about
+  150. At 12 times, the signs' own lettering comes out within a few pixels of
+  that, and fits inside the banner.
+- Standing the board up and turning it to its camera.
+
+Colombia's picture has a solid black background and Tasmania's a thin line
+around its edge; the mod makes both see-through, in memory only. Belize's
+letters are hollow on the disc and stay so.
+
+The logic was run against the level's own data for every camera and zone, and
+the result drawn over the backdrops. It has not been seen in the running game
+yet.
 
 ## Passwords and PPPP
 

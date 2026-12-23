@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.extras.crossroads"
+version = "1.0.0"
+name = "Crossroads signs (our reconstruction)"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "crossroads_signs"
+name = "Crossroads signs (our reconstruction)"
+description = "The old forest crossroads has blank red banners, because the code that filled them in was cut from the game. This writes the country Eliza is facing on the banner, using the seven signs left on your disc. When they appear and how big they are is our best guess, not the developers' work. To get there: F10 > Level select > Maps and menus > Menu."
+group = "Extras"
+default_enabled = false
+
+[[plugin]]
+feature = "crossroads_signs"
+id = "slus-01128.extras.crossroads"
