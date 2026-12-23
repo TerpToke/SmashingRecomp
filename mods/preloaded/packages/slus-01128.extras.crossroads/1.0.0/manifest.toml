@@ -19,14 +19,14 @@ default_enabled = true
 feature = "crossroads"
 id = "home"
 label = "Home between countries"
-description = "Triangle goes back and forth between the two rooms, and the one you put first is where you start and come back to. You can also change this while you play: F10 > General."
+description = "Comvee only is the original game. The other two open up the old forest crossroads: Triangle goes back and forth between the two rooms, and the one you put first is where you start and come back to. Same save either way. Also in Settings > General, and in F10 > General while you play."
 group = "Extras"
 type = "choice"
 default = "comvee_only"
 
 [[option.choice]]
 value = "comvee_only"
-label = "Comvee only (the original game)"
+label = "Comvee only"
 
 [[option.choice]]
 value = "comvee"

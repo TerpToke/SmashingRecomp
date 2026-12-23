@@ -159,7 +159,7 @@ void set_fps60(int on) {
 }
 
 // The home is an option of the crossroads mod, so this row and the launcher's
-// Mods page are the same setting. mod_set saves it.
+// (Settings > General and the Mods page) are the same setting. mod_set saves it.
 void set_home(int home) {
     if (home < 0 || home >= SMASHING_HOME_COUNT || !g_host || !g_host->mod_set) return;
     smashing_crossroads_set_home(home);

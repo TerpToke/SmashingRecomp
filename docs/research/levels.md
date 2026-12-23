@@ -132,8 +132,8 @@ level 1 (Bamboo Baffle, part 2). Triangle goes to the Comvee, as on the maps.
 
 ### Playing through it, our reconstruction
 
-`src/smashing_crossroads.cpp`, the mod *Forest crossroads* in Extras. F10 >
-General > *Home between countries*: Comvee only (the default, the original
+`src/smashing_crossroads.cpp`, the mod *Forest crossroads* in Extras. *Home
+between countries* (F10 > General, and Settings > General in the launcher): Comvee only (the default, the original
 game), Comvee first, or Crossroads first. The hook sits at `0x8001D2D0` and
 changes the destination `go_to_level` left behind:
 

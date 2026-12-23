@@ -8,8 +8,9 @@ All notable changes to Smashing are recorded here. The format follows
 
 ### Added
 - Play through the forest crossroads, an early way to pick a country that the
-  developers left on the disc with no door to it. F10 > General > *Home between
-  countries* has three choices: *Comvee only* is the original game, and
+  developers left on the disc with no door to it. *Home between countries*, in
+  the launcher under Settings > General and in the game under F10 > General, has
+  three choices: *Comvee only* is the original game, and
   *Comvee first* and *Crossroads first* open both rooms, with Triangle to go
   back and forth. The one you put first is where you start and where you come
   back to. It uses the same save either way, and you can change your mind at
