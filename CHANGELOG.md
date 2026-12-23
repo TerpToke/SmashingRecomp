@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 - A Hidden Finds tab in the launcher, glowing so you can't miss it. It shows
   characters the developers finished and left on the disc, and that we found in
@@ -22,8 +24,8 @@ All notable changes to Smashing are recorded here. The format follows
 - Nine voice lines we couldn't find the game playing, ready to listen to on
   the same tab, with what is said and who says it. Five are a retired lion with
   advice for crossing the Nile, and in another Darwin gives away the secret of
-  monkey gloves. They need a .cue with its .bin, or a .chd, because an .iso
-  leaves them out.
+  monkey gloves. They need a .cue/.bin, a lone .bin or a .chd, because an
+  .iso leaves them out.
 - Three pictures we couldn't find the game showing: two "We Win!" cards and a
   "We have to Start Over!".
 - A title tune and a drum loop we found nothing playing, put together from the
@@ -37,8 +39,8 @@ All notable changes to Smashing are recorded here. The format follows
   different animal's track in each corner.
 - Notes on the finds you can't look at: the hidden reset, the game playing
   itself, a room with no way in, seven animals who all share one drum, what is
-  left of a cheat room, a menu that is loaded and never drawn, four more
-  languages for the memory card, and lightning that never strikes.
+  left of a cheat room, a menu whose drawing code is empty, four more
+  languages for the memory card, and a clean-up for lightning we never found.
 - A play log, so you can help check those finds. We searched the whole game, but
   one of them could still turn up while you play. Turn the log on in the Mods
   tab, under Diagnostics, and just play. It writes `hidden-finds-log.txt` beside

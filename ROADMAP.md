@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 22 December 2026*
+*Last updated: 23 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
@@ -8,11 +8,12 @@ statement of intent, not a schedule; priorities may change.
 ## Where we are
 
 The game is finished in the way that matters most: it is playable from the
-first chapter to the last, from your own disc, at the original speed. Eight days
-after the first playtest build, Smashing has a launcher of its own, a map that
+first chapter to the last, from your own disc, at the original speed. Little more than
+a week after the first playtest build, Smashing has a launcher of its own, a map that
 remembers your expedition, the game's own postcards pinned to it, updates that
 arrive when you ask for them, a 60 FPS mode that leaves the game's own timing
-alone, and a level select built on the game's own level-change code.
+alone, a level select built on the game's own level-change code, and a tab for
+the characters left behind on the disc.
 
 What's left is polish, reach and sharing. Polish: a "What's new" panel, per-level checks against the original. Reach: Linux, the
 Steam Deck, more installers. Sharing: packaging the pieces that aren't
@@ -158,6 +159,16 @@ finishes the in-between pictures, and puts the menus in order.
 | Menus tidied | Done | The game menu starts at Resume and uses the launcher's section names; window settings are under Display and drawing settings under Graphics, as in other emulators and ports; debug tools come last |
 | Launcher map without a spare pin, and a progress line that wraps | Done | The pin showed beside Colombia, Belize or Canada once their chapters were done |
 
+### v0.6.0 — Hidden Finds
+
+**0.6.0** (released 23 December 2026) shows what the developers left on the
+disc, and gives players a way to help check it.
+
+| Item | Status | Notes |
+|---|---|---|
+| Hidden Finds tab: Nigel, Marianne, everyday Debbie and 18 smaller models, 40 moves, three pictures, two tunes, nine voice lines, 50 sounds and 13 notes | Done | Things we searched the whole game for and couldn't find in use. Read from the player's own disc; never shipped with Smashing |
+| Play log: players help check the finds while they play | Done | Mods → Diagnostics, off by default; writes a text file, sends nothing |
+
 ### Next
 
 | Item | Status | Notes |
@@ -229,8 +240,8 @@ finishes the in-between pictures, and puts the menus in order.
 | Item | Status | Notes |
 |---|---|---|
 | Dashboard redesign to match the settings layout | Done | The expedition shell, v0.3.0 |
-| Hidden Finds tab: characters, pictures, music and sounds left on the player's own disc, and notes on the rest | Built | 21 models, 40 moves, three pictures, two tunes, nine voice lines, 50 unnamed sounds, 13 notes; each is a line in `theme_game.ini` |
-| Play log: players help check the Hidden Finds while they play | Built | Mods > Diagnostics, off by default; writes a text file, sends nothing. First run in the game 22 December 2026 |
+| Hidden Finds tab: characters, pictures, music and sounds left on the player's own disc, and notes on the rest | Done | v0.6.0. 21 models, 40 moves, three pictures, two tunes, nine voice lines, 50 unnamed sounds, 13 notes; each is a line in `theme_game.ini` |
+| Play log: players help check the Hidden Finds while they play | Done | v0.6.0. Mods > Diagnostics, off by default; writes a text file, sends nothing |
 | "What's new" panel | Planned | |
 | Updates from GitHub Releases | Done | Opt-in; downloads only after you press Update, and verifies the checksum first. v0.3.1 |
 | Fuller Controls and Memory Cards tabs | Done | v0.3.2 |
