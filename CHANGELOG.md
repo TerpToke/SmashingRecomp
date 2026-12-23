@@ -48,6 +48,8 @@ All notable changes to Smashing are recorded here. The format follows
   pause until you come back.
 
 ### Changed
+- The Play page's title, Play button and switches are centered over the cards
+  below them.
 - The in-game menu (F10) looks like the launcher now, with the logo, the big
   title, the handwriting and the same switches. Everything is where it was.
 - The analog stick is calmer. It used to press the D-pad at the slightest
