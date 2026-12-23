@@ -30,6 +30,9 @@ All notable changes to Smashing are recorded here. The format follows
   and straight and diagonal get equal room. Turn it off in the **Mods** tab
   (Analog stick), or set the pad to Digital for the D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
+- The launcher's **Mods** tab now looks and works like Settings: sections on the
+  left, and every mod on one page with its switch, what it does and its options.
+  Installing, versions and *Disable all* are under *Manage*.
 
 ### Fixed
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz
