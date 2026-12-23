@@ -1,5 +1,6 @@
 // smashing_settings.cpp -- see smashing_settings.h.
 #include "smashing_settings.h"
+#include "smashing_sound.h"
 
 #include <atomic>
 #include <cstdio>
@@ -26,8 +27,15 @@ std::atomic<int> g_overlay{0};
 std::atomic<int> g_debug_panel{0};
 std::atomic<int> g_gpu{0};
 std::atomic<int> g_gpu_written{-1};
+std::atomic<int> g_volume[SMASHING_VOLUME_COUNT] = {{100}, {100}, {100}};
+std::atomic<int> g_background{SMASHING_BACKGROUND_KEEP_PLAYING};
 std::once_flag g_loaded;
 std::mutex g_save_lock;
+
+int percent(int v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
+int background(int v) {
+    return v < 0 || v > SMASHING_BACKGROUND_PAUSE ? SMASHING_BACKGROUND_KEEP_PLAYING : v;
+}
 
 #if defined(_WIN32)
 std::wstring settings_path() {
@@ -74,6 +82,14 @@ void load() {
             g_gpu = v < 0 ? 0 : (v > 2 ? 0 : v);
         else if (std::sscanf(line, " gpu_pref_written = %d", &v) == 1)
             g_gpu_written = v < -1 ? -1 : (v > 9 ? -1 : v);
+        else if (std::sscanf(line, " volume_music = %d", &v) == 1)
+            g_volume[SMASHING_VOLUME_MUSIC] = percent(v);
+        else if (std::sscanf(line, " volume_effects = %d", &v) == 1)
+            g_volume[SMASHING_VOLUME_EFFECTS] = percent(v);
+        else if (std::sscanf(line, " volume_voices = %d", &v) == 1)
+            g_volume[SMASHING_VOLUME_VOICES] = percent(v);
+        else if (std::sscanf(line, " background = %d", &v) == 1)
+            g_background = background(v);
     }
     std::fclose(f);
 }
@@ -97,6 +113,12 @@ void save() {
     std::fprintf(f, "gpu = %d\n", g_gpu.load());
     std::fprintf(f, "; Windows GpuPreference Smashing last wrote for this exe (-1 none)\n");
     std::fprintf(f, "gpu_pref_written = %d\n", g_gpu_written.load());
+    std::fprintf(f, "; music, effects and voices, 0-100, on top of the main volume\n");
+    std::fprintf(f, "volume_music = %d\n", g_volume[SMASHING_VOLUME_MUSIC].load());
+    std::fprintf(f, "volume_effects = %d\n", g_volume[SMASHING_VOLUME_EFFECTS].load());
+    std::fprintf(f, "volume_voices = %d\n", g_volume[SMASHING_VOLUME_VOICES].load());
+    std::fprintf(f, "; when you Alt+Tab: 0 keep playing, 1 mute, 2 pause\n");
+    std::fprintf(f, "background = %d\n", g_background.load());
     std::fclose(f);
 }
 
@@ -154,6 +176,31 @@ int smashing_gpu_pref_written(void) {
 void smashing_set_gpu_pref_written(int pref) {
     ensure_loaded();
     g_gpu_written = pref;
+    save();
+}
+
+int smashing_volume(int which) {
+    ensure_loaded();
+    return which < 0 || which >= SMASHING_VOLUME_COUNT ? 100 : g_volume[which].load();
+}
+
+void smashing_set_volume(int which, int value) {
+    if (which < 0 || which >= SMASHING_VOLUME_COUNT) return;
+    ensure_loaded();
+    g_volume[which] = percent(value);
+    smashing_sound_apply();
+    save();
+}
+
+int smashing_background(void) {
+    ensure_loaded();
+    return g_background.load();
+}
+
+void smashing_set_background(int mode) {
+    ensure_loaded();
+    g_background = background(mode);
+    smashing_sound_apply();
     save();
 }
 

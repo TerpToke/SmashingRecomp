@@ -28,6 +28,13 @@ All notable changes to Smashing are recorded here. The format follows
   letters R to Z are drawn but can't be picked, Wild Things has a scene that
   looks like a way to lose, and the ball was a trap for the Sphinx. Where
   something is our guess, the tab says so.
+- Separate volumes for music, effects and voices, under F10 > Audio. They sit on
+  top of the main volume and the game's own Sound and Music options, and at 100
+  the mix is exactly the original's. Some short shouts are stored with the
+  effects and follow that one. Movies follow only the main volume, because
+  their music and voices are one recording.
+- *When you Alt+Tab*, also under F10 > Audio: keep playing (as before), mute, or
+  pause until you come back.
 
 ### Changed
 - The analog stick is calmer. It used to press the D-pad at the slightest
