@@ -1,0 +1,41 @@
+format_version = 5
+id = "slus-01128.extras.crossroads"
+version = "1.0.0"
+name = "Forest crossroads"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "crossroads"
+name = "Forest crossroads"
+description = "The developers left an early way to pick a country on the disc: a forest clearing with seven paths. Pick below whether to play through it. Your saves work the same either way. The room and its art are the original's. How you get there and back, and the country names on its banners, are our reconstruction."
+group = "Extras"
+default_enabled = true
+
+[[option]]
+feature = "crossroads"
+id = "home"
+label = "Home between countries"
+description = "Comvee only is the original game. The other two open up the old forest crossroads: Triangle goes back and forth between the two rooms, and the one you put first is where you start and come back to. Same save either way. Also in Settings > General, and in F10 > General while you play."
+group = "Extras"
+type = "choice"
+default = "comvee_only"
+
+[[option.choice]]
+value = "comvee_only"
+label = "Comvee only"
+
+[[option.choice]]
+value = "comvee"
+label = "Comvee first"
+
+[[option.choice]]
+value = "crossroads"
+label = "Crossroads first"
+
+[[plugin]]
+feature = "crossroads"
+id = "slus-01128.extras.crossroads"
