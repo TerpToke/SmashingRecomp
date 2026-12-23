@@ -6,18 +6,9 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
-- The launcher's Settings pages have a card that explains the option you're on.
-  For graphics options and 60 FPS it shows a before and after, drawn by the
-  launcher from your own disc: move the line across Nigel to compare.
-- **Reset to defaults** at the foot of every Settings and Mods page.
-- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
-  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
-- The crossroads' four views, read from your disc, beside its mod in the
-  launcher.
-- What's new, on the Play page.
-- **Menu size**, under Display: Normal, Large or Extra
-  large, for a 4K screen or the couch. It sizes the launcher too.
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
   the launcher under Mods > Forest crossroads and in the game under F10 > Mods, has
@@ -30,6 +21,17 @@ All notable changes to Smashing are recorded here. The format follows
   three of the names, such as Belize's, which is only outlines on the disc.
   Left and right follow the screen in there. In the original room she walks
   diagonally in the left and right views.
+- The launcher's Settings pages have a card that explains the option you're on.
+  For graphics options and 60 FPS it shows a before and after, drawn by the
+  launcher from your own disc: move the line across Nigel to compare.
+- **Reset to defaults** at the foot of every Settings and Mods page.
+- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
+  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
+- The crossroads' four views, read from your disc, beside its mod in the
+  launcher.
+- What's new, on the Play page.
+- **Menu size**, under Display: Normal, Large or Extra
+  large, for a 4K screen or the couch. It sizes the launcher too.
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
 - Hidden Finds: five more, from reading the game's code. Grin and Capybara It
@@ -56,8 +58,8 @@ All notable changes to Smashing are recorded here. The format follows
   touch, and anything a little off straight became a diagonal. Now Eliza walks
   in any direction you point, with the game's own analog walking, in the levels
   that have it. In the rest, and in menus, the stick needs a real push
-  and straight and diagonal get equal room. Set the pad to Digital for the
-  D-pad version everywhere.
+  and straight and diagonal get equal room. Set the pad to D-Pad under
+  **Controls** for the D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
 - The launcher's **Settings** and the in-game menu (F10) now have the same
   sections, in the same order, with the same names: Display, Graphics, Audio,
@@ -76,7 +78,8 @@ All notable changes to Smashing are recorded here. The format follows
 ### Fixed
 - Exclusive fullscreen: switching to another window no longer slows the game and
   makes the sound stutter. Windows minimizes the game then, and it went on
-  waiting for a screen that wasn't showing it.
+  waiting for a screen that wasn't showing it. Not yet tried again on the laptop
+  that showed it.
 - A diagnostics file beside the game no longer appears and disappears ten times
   a second while you play.
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz
@@ -86,6 +89,10 @@ All notable changes to Smashing are recorded here. The format follows
 - Level select: the old forest crossroads, listed as *Menu* before 0.6.0, crashed
   the game while it loaded. It is back, as *Forest crossroads*. The original has
   the same fault, but nothing in it leads there.
+
+### Known issues
+- The game closed once on the way from the crossroads into Colombia, and we
+  haven't been able to make it happen again.
 
 ## [0.6.0] - 2026-12-23
 

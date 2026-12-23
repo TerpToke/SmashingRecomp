@@ -12,10 +12,11 @@ first chapter to the last, from your own disc, at the original speed. Little mor
 a week after the first playtest build, Smashing has a launcher of its own, a map that
 remembers your expedition, the game's own postcards pinned to it, updates that
 arrive when you ask for them, a 60 FPS mode that leaves the game's own timing
-alone, a level select built on the game's own level-change code, and a tab for
-the characters left behind on the disc.
+alone, a level select built on the game's own level-change code, a tab for
+the characters left behind on the disc, and a way to walk the room they left
+behind too.
 
-What's left is polish, reach and sharing. Polish: a "What's new" panel, per-level checks against the original. Reach: Linux, the
+What's left is polish, reach and sharing. Polish: per-level checks against the original. Reach: Linux, the
 Steam Deck, more installers. Sharing: packaging the pieces that aren't
 specific to this game so other ports can use them.
 
@@ -169,6 +170,21 @@ disc, and gives players a way to help check it.
 | Hidden Finds tab: Nigel, Marianne, everyday Debbie and 18 smaller models, 40 moves, three pictures, two tunes, nine voice lines, 50 sounds and 13 notes | Done | Things we searched the whole game for and couldn't find in use. Read from the player's own disc; never shipped with Smashing |
 | Play log: players help check the finds while they play | Done | Mods → Diagnostics, off by default; writes a text file, sends nothing |
 
+### v0.7.0 — The lost crossroads
+
+**0.7.0** (released 23 December 2026) opens a room the game never led to, and
+makes everything around the game sound, steer and read better.
+
+| Item | Status | Notes |
+|---|---|---|
+| Play through the forest crossroads, level 36 | Done | Off until chosen under Mods → Forest crossroads. The room is the original's; the way there and back and the banner names are our reconstruction. The game closed once on the way into Colombia and it hasn't happened again. See [docs/research/levels.md](docs/research/levels.md) |
+| Calmer analog stick, with the game's own analog walking | Done | Built in. See [docs/research/analog-stick.md](docs/research/analog-stick.md) |
+| Separate music, effects and voices volumes; mute or pause on Alt+Tab | Done | At their defaults the mix is the original's. See [docs/research/sound.md](docs/research/sound.md) |
+| One settings map for the launcher and F10, with search, explanations, before and after pictures and Reset to defaults | Done | F10 wears the launcher's look; Menu size makes both larger |
+| Hidden Finds: five more from the game's code, the crossroads' pictures and signs, and models at 60 FPS | Done | Read from the player's own disc |
+| What's new, on the Play page | Done | `theme_game.ini` `[news]` |
+| Exclusive fullscreen keeps its speed when you switch away | Done | Not yet tried again on the laptop that showed the slowdown |
+
 ### Next
 
 | Item | Status | Notes |
@@ -230,7 +246,7 @@ disc, and gives players a way to help check it.
 | Item | Status |
 |---|---|
 | Reduced motion (title setting, and Windows' animation switch) | Done |
-| Interface scaling and larger text | Planned |
+| Interface scaling and larger text (Menu size, v0.7.0) | Done |
 | High-contrast theme | Planned |
 | Complete input remapping review | Planned |
 | Translatable interface text | Planned |
@@ -242,7 +258,7 @@ disc, and gives players a way to help check it.
 | Dashboard redesign to match the settings layout | Done | The expedition shell, v0.3.0 |
 | Hidden Finds tab: characters, pictures, music and sounds left on the player's own disc, and notes on the rest | Done | v0.6.0. 21 models, 40 moves, three pictures, two tunes, nine voice lines, 50 unnamed sounds, 13 notes; each is a line in `theme_game.ini` |
 | Play log: players help check the Hidden Finds while they play | Done | v0.6.0. Mods > Diagnostics, off by default; writes a text file, sends nothing |
-| "What's new" panel | Planned | |
+| "What's new" panel | Done | v0.7.0. `theme_game.ini` `[news]`; update its lines and version with each release |
 | Updates from GitHub Releases | Done | Opt-in; downloads only after you press Update, and verifies the checksum first. v0.3.1 |
 | Fuller Controls and Memory Cards tabs | Done | v0.3.2 |
 | A disc picker on the Play page for switching dumps | Planned | Today the disc is chosen once and kept in `settings.toml` |

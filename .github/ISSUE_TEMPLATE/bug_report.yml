@@ -12,7 +12,7 @@ body:
     attributes:
       label: Smashing version
       description: Shown in the launcher's header, or the release zip's name.
-      placeholder: v0.6.0
+      placeholder: v0.7.0
     validations:
       required: true
   - type: dropdown
