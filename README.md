@@ -38,6 +38,10 @@
   <img src="docs/screenshots/launcher.png" alt="The Smashing launcher: the expedition map with every postcard pinned" width="100%">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/hidden-finds.png" alt="The Hidden Finds tab: Nigel, left on the disc, in his green and gold frame" width="100%">
+</p>
+
 ## Overview
 
 Smashing runs *The Wild Thornberrys: Animal Adventures* (USA, SLUS-01128) as a
@@ -133,7 +137,7 @@ new version's folder before you play.
   from your own disc when the launcher starts and never leave your PC (cue/bin,
   iso or `.chd`)
 - A borderless window: one slim strip holds the name, the tabs (Play,
-  Hidden Finds, Controls, Memory Cards, Mods, Settings), the disc status and the window
+  Controls, Memory Cards, Mods, Settings, Hidden Finds), the disc status and the window
   buttons, and every page sits in the same centred column at any size
 - A memory card editor on the Memory Cards tab, for the saves on both cards
 - A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc,
