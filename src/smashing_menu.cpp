@@ -9,20 +9,27 @@
 //    wants the full menu.
 // 2. Add our own rows (recomp-ui title rows, RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
 //    and lay out the whole menu (RECOMP_UI_PSX_MENU_HAS_LAYOUT, kLayout below),
-//    with section names that match the launcher's Settings page:
+//    with the section names, option names and order of the launcher's Settings
+//    page (its kPsxRows in recomp-ui's launcher_psx_settings.inc):
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
-//      General       pause in menu, home between countries, Discord status
-//      Display       window, VSync, 60 FPS, performance overlay
-//      Graphics      renderer, GPU, resolution, PGXP, filters, CRT
-//      Audio, Input
+//      Mods          home between countries (the Forest crossroads mod)
+//      Display       window, menu size, 60 FPS, VSync, performance overlay
+//      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
+//      Audio         volume, then music, effects and voices (smashing_sound.cpp)
+//      System        pause in menu, Alt+Tab, Discord status
+//      Advanced      controller port, render and present threads
 //      Debug tools   60 FPS panel, timing switches and the frame recorder
 //                    (smashing_gfxdebug.cpp)
 //    The overlay draws through the title HUD hooks in the same recomp-ui
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without the layout support the
 //    rows still show, in recomp-ui's own order.
 //
-// Both must happen before the game window opens; static initializers do it.
+// 3. Put the rows a player may want before the game starts on the launcher's
+//    Settings pages too (kLauncherRows, recomp_ui_psx_launcher_rows.h): the
+//    same items, so the same names, words and saved values.
+//
+// All must happen before the game window opens; static initializers do it.
 // Compiles to nothing when recomp-ui is missing, and on SDL2, where the
 // provider cannot read keys and the framebuffer menu must stay in charge.
 #if defined(__has_include)
@@ -35,6 +42,9 @@
 #include "psx_menu_host.h"
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
+#if __has_include("recomp_ui_psx_launcher_rows.h")
+#include "recomp_ui_psx_launcher_rows.h"
+#endif
 #include "smashing_crossroads.h"
 #include "smashing_gfxdebug.h"
 #include "smashing_gpu.h"
@@ -42,8 +52,10 @@
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
+#include "smashing_sound.h"
 
 #include <atomic>
+#include <cstring>
 
 // The mod runtime's saved choice for a feature (psxrecomp mod_plugins.h).
 extern "C" int psx_mod_feature_selected(const char *package_id, const char *feature_id);
@@ -55,10 +67,12 @@ std::atomic<int> g_fps60{0};          // the player's 60 FPS choice, as saved
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
 enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_HOME, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+       ROW_MUSIC, ROW_EFFECTS, ROW_VOICES, ROW_BACKGROUND,
        ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
 const char *const kHomeChoices[SMASHING_HOME_COUNT] = {"Comvee only", "Comvee first", "Crossroads first"};
+const char *const kBackgroundChoices[] = {"Keep playing", "Mute", "Pause"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
@@ -78,11 +92,11 @@ const RecompRuntimeUiItem kRows[] = {
      "is loaded, drawn over the game. Compact is one line; Full adds the "
      "frame-time graph.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
-    {"title.discord_status", "General", "Discord status",
+    {"title.discord_status", "System", "Discord status",
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.home", "General", "Home between countries",
+    {"title.home", "Mods", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "
      "crossroads: Triangle goes back and forth between it and the Comvee, and "
      "the one you put first is where you start and come back to. Same save "
@@ -110,42 +124,71 @@ const RecompRuntimeUiItem kRows[] = {
      "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
      "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
+    {"title.volume_music", "Audio", "Music volume",
+     "The game's music, on top of the main volume. 100 is the original mix. The "
+     "Music level in the game's own options still counts too.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.volume_effects", "Audio", "Effects volume",
+     "Footsteps, animals, menu sounds and short shouts, on top of the main "
+     "volume. 100 is the original mix.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.volume_voices", "Audio", "Voices volume",
+     "Spoken lines, on top of the main volume. 100 is the original mix. Movies "
+     "have their music and voices in one recording, so they follow only the "
+     "main volume.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.background", "System", "When you Alt+Tab",
+     "What the game does while another window is in front: keep playing, go "
+     "quiet, or pause until you come back.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kBackgroundChoices, 3, nullptr},
 };
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_LAYOUT)
 // The whole menu, top to bottom. Keys without "title." are recomp-ui's rows
 // (psx_menu_provider.cpp). A row recomp-ui adds later shows after these, in
-// the section it came with.
+// the section it came with. The third column is the launcher's name for a row
+// recomp-ui calls something else here.
+#if defined(RECOMP_RUNTIME_UI_PLACE_HAS_LABEL)
+#define SMASHING_ROW(key, section, label) {key, section, label}
+#else
+#define SMASHING_ROW(key, section, label) {key, section}
+#endif
 const RecompRuntimeUiPlace kLayout[] = {
-    {RECOMP_RUNTIME_UI_KEY_RESUME, "Game"},
-    {"system.restart_game", "Game"},
-    {"media.reinsert", "Game"},
-    {RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game"},
-    {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
-    {"title.level.*", nullptr},
-    {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "General"},
-    {"title.home", "General"},
-    {"title.discord_status", "General"},
-    {RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display"},
-    {RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display"},
-    {"graphics.vsync", "Display"},
-    {"title.fps60", "Display"},
-    {"title.perf_overlay", "Display"},
-    {"graphics.renderer", "Graphics"},
-    {"title.gpu", "Graphics"},
-    {"graphics.internal_resolution", "Graphics"},
-    {"graphics.pgxp", "Graphics"},
-    {"graphics.antialiasing", "Graphics"},
-    {"display.texture_filtering", "Graphics"},
-    {"display.smoothing", "Graphics"},
-    {"display.dithering", "Graphics"},
-    {"graphics.crt_filter", "Graphics"},
-    {"display.scanlines", "Graphics"},
-    {"graphics.render_thread", "Graphics"},
-    {"graphics.present_thread", "Graphics"},
-    {RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio"},
-    {"input.controller_port", "Input"},
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RESUME, "Game", nullptr),
+    SMASHING_ROW("system.restart_game", "Game", nullptr),
+    SMASHING_ROW("media.reinsert", "Game", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_QUIT, "Game", nullptr),
+    SMASHING_ROW("title.level.*", nullptr, nullptr),
+    SMASHING_ROW("title.home", "Mods", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display", "Window size"),
+    SMASHING_ROW("display.menu_size", "Display", nullptr),   // the launcher's too (recomp-ui)
+    SMASHING_ROW("title.fps60", "Display", nullptr),
+    SMASHING_ROW("graphics.vsync", "Display", nullptr),
+    SMASHING_ROW("title.perf_overlay", "Display", nullptr),
+    SMASHING_ROW("graphics.internal_resolution", "Graphics", nullptr),
+    SMASHING_ROW("graphics.antialiasing", "Graphics", nullptr),
+    SMASHING_ROW("graphics.pgxp", "Graphics", "PGXP (steadier 3D)"),
+    SMASHING_ROW("display.texture_filtering", "Graphics", nullptr),
+    SMASHING_ROW("display.smoothing", "Graphics", nullptr),
+    SMASHING_ROW("display.dithering", "Graphics", nullptr),
+    SMASHING_ROW("graphics.crt_filter", "Graphics", nullptr),
+    SMASHING_ROW("display.scanlines", "Graphics", nullptr),
+    SMASHING_ROW("graphics.renderer", "Graphics", nullptr),
+    SMASHING_ROW("title.gpu", "Graphics", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio", nullptr),
+    SMASHING_ROW("title.volume_music", "Audio", nullptr),
+    SMASHING_ROW("title.volume_effects", "Audio", nullptr),
+    SMASHING_ROW("title.volume_voices", "Audio", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", nullptr),
+    SMASHING_ROW("title.background", "System", nullptr),
+    SMASHING_ROW("title.discord_status", "System", nullptr),
+    SMASHING_ROW("input.controller_port", "Advanced", nullptr),
+    SMASHING_ROW("graphics.render_thread", "Advanced", nullptr),
+    SMASHING_ROW("graphics.present_thread", "Advanced", nullptr),
 };
+#undef SMASHING_ROW
 #endif
 
 // 60 FPS is a mod feature: its saved choice lives with the mods, so this row
@@ -159,7 +202,7 @@ void set_fps60(int on) {
 }
 
 // The home is an option of the crossroads mod, so this row and the launcher's
-// (Settings > General and the Mods page) are the same setting. mod_set saves it.
+// (Mods > Forest crossroads) are the same setting. mod_set saves it.
 void set_home(int home) {
     if (home < 0 || home >= SMASHING_HOME_COUNT || !g_host || !g_host->mod_set) return;
     smashing_crossroads_set_home(home);
@@ -200,6 +243,10 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &g_rows[ROW_60FPS]) { *out = g_fps60.load(std::memory_order_relaxed); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
+    if (item == &g_rows[ROW_MUSIC]) { *out = smashing_volume(SMASHING_VOLUME_MUSIC); return 1; }
+    if (item == &g_rows[ROW_EFFECTS]) { *out = smashing_volume(SMASHING_VOLUME_EFFECTS); return 1; }
+    if (item == &g_rows[ROW_VOICES]) { *out = smashing_volume(SMASHING_VOLUME_VOICES); return 1; }
+    if (item == &g_rows[ROW_BACKGROUND]) { *out = smashing_background(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
@@ -211,6 +258,10 @@ int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &g_rows[ROW_60FPS]) { set_fps60(value ? 1 : 0); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
+    if (item == &g_rows[ROW_MUSIC]) { smashing_set_volume(SMASHING_VOLUME_MUSIC, value); return 1; }
+    if (item == &g_rows[ROW_EFFECTS]) { smashing_set_volume(SMASHING_VOLUME_EFFECTS, value); return 1; }
+    if (item == &g_rows[ROW_VOICES]) { smashing_set_volume(SMASHING_VOLUME_VOICES, value); return 1; }
+    if (item == &g_rows[ROW_BACKGROUND]) { smashing_set_background(value); return 1; }
     return 0;
 }
 int row_run(void *, const RecompRuntimeUiItem *item) {
@@ -254,10 +305,53 @@ const RecompUiPsxTitleRows kTitleRows = {
 };
 #endif
 
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS)
+// The launcher's copies of rows above, by page and heading, with what a fresh
+// install starts with. Pause in menu is recomp-ui's own row in the game menu;
+// Smashing keeps its value (smashing_pause_in_menu) for both.
+const RecompRuntimeUiItem kPauseRow = {
+    RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", "Pause in menu",
+    "The game waits while its menu (F10) is open.",
+    RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr};
+const RecompUiPsxLauncherRow kLauncherRows[] = {
+    {kRows[ROW_GPU], "Hardware", SMASHING_GPU_AUTO},
+    {kRows[ROW_MUSIC], "Volumes", 100},
+    {kRows[ROW_EFFECTS], "Volumes", 100},
+    {kRows[ROW_VOICES], "Volumes", 100},
+    {kPauseRow, "While you play", 1},
+    {kRows[ROW_BACKGROUND], "While you play", SMASHING_BACKGROUND_KEEP_PLAYING},
+    {kRows[ROW_DISCORD], "While you play", 0},
+};
+// The game menu's item with the same key: its callbacks go by the item's place.
+const RecompRuntimeUiItem *menu_item(const RecompRuntimeUiItem *item) {
+    for (size_t i = 0; i < ROW_FIXED_COUNT; ++i)
+        if (!std::strcmp(g_rows[i].key, item->key)) return &g_rows[i];
+    return item;
+}
+void pause_changed(int on) { smashing_set_pause_in_menu(on); }
+int launcher_get(void *, const RecompRuntimeUiItem *item, int *out) {
+    if (!std::strcmp(item->key, kPauseRow.key)) { *out = smashing_pause_in_menu(); return 1; }
+    return row_get(nullptr, menu_item(item), out);
+}
+int launcher_set(void *, const RecompRuntimeUiItem *item, int value) {
+    if (!std::strcmp(item->key, kPauseRow.key)) { smashing_set_pause_in_menu(value); return 1; }
+    return row_set(nullptr, menu_item(item), value);
+}
+int launcher_enabled(void *, const RecompRuntimeUiItem *item) { return row_enabled(nullptr, menu_item(item)); }
+const RecompUiPsxLauncherRows kLauncherTable = {
+    kLauncherRows, sizeof kLauncherRows / sizeof kLauncherRows[0], nullptr,
+    launcher_get, launcher_set, launcher_enabled,
+};
+#endif
+
 // recomp-ui's provider, with an attach that also keeps the runtime's host (for
 // mod_set) and reads the saved 60 FPS choice for this session.
 int attach(void *ctx, void *window, void *gl, const PsxMenuHost *host) {
     g_host = host;
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS) && defined(RECOMP_UI_PSX_MENU_HAS_PAUSE_CHOICE)
+    recomp_ui_psx_menu_pause_in_menu(smashing_pause_in_menu(), pause_changed);
+#endif
+    smashing_sound_apply();  // the background choice, even with no mods running
     g_fps60.store(psx_mod_feature_selected(SMASHING_SMOOTH60_PACKAGE, SMASHING_SMOOTH60_FEATURE),
                   std::memory_order_relaxed);
     return recomp_ui_psx_menu_provider()->attach(ctx, window, gl, host);
@@ -272,6 +366,9 @@ struct SmashingMenu {
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
         build_rows();
         recomp_ui_psx_menu_set_title_rows(&kTitleRows);
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS)
+        recomp_ui_psx_launcher_set_rows(&kLauncherTable);
+#endif
 #endif
     }
 };

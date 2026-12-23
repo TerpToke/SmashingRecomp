@@ -18,9 +18,9 @@ globals (gp = `0x80095870`):
 |---|---|---|
 | 0 | `0x8008DA58` (`-32280(gp)`) | progress flags, set A (bits 0–6) + parity (bit 7) |
 | 1 | `0x8008DA59` (`-32279(gp)`) | progress flags, set B (bits 0–6) + parity (bit 7) |
-| 2 | `0x8008D948` (`-32552(gp)`) | music volume, 0–9 (×14 → SPU volume) |
-| 3 | `0x8008D949` (`-32551(gp)`) | sound-effects volume, 0–9 (×14) |
-| 4 | `0x8008D94A` (`-32550(gp)`) | an on/off setting (picks `0x800178DC` or `0x800178B4` on load; not yet identified) |
+| 2 | `0x8008D948` (`-32552(gp)`) | sound volume (effects, voice lines, movies), 0–9 (×14 → SPU volume) |
+| 3 | `0x8008D949` (`-32551(gp)`) | music volume, 0–9 (×14) |
+| 4 | `0x8008D94A` (`-32550(gp)`) | stereo (1) or mono (0): `0x800178DC` or `0x800178B4` on load |
 
 The save has no time, no score, no current level, and no photos. Progress is
 14 yes/no flags.

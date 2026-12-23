@@ -1,0 +1,779 @@
+diff --git a/docs/SETTINGS_STANDARD.md b/docs/SETTINGS_STANDARD.md
+index f769e46..6a86b57 100644
+--- a/docs/SETTINGS_STANDARD.md
++++ b/docs/SETTINGS_STANDARD.md
+@@ -50,6 +50,11 @@ psxrecomp tracker beads-eio.3.398.)
+    Best turns them on, Faithful turns them off, and nothing changes until the
+    player presses one.
+ 
++   On PSX the Mods page has the Settings page's layout (`draw_psx_sidebar`): a
++   section for each mod group, a row for each mod with its description and
++   options under it, and *Manage* for installing, versions and removal. A mod's
++   `group` is therefore the section a player finds it in.
++
+ Hosts follow the standard through the existing ABI: a row is offered only when
+ the host sets its capability (`GameInfo.has_*`, the profile's video caps and
+ `hide_audio_freq`). Moving a row to a mod means the host clears that
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 7499b8c..08e5d65 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -15666,6 +15666,138 @@ static void draw_mod_catalog_diagnostics(LauncherModel* m,
+     ImGui::Spacing();
+ }
+ 
++/* The files a feature needs from the player, with their pickers and verdicts. */
++static void draw_mod_feature_files(LauncherModel* m, const LauncherTheme& th,
++                                   const RecompLauncherCModFeature& feature) {
++    const auto* mods = m->mods;
++    if (mods->feature_resource_count &&
++        mods->feature_resource_get &&
++        (mods->feature_resource_set_path || mods->feature_resource_import)) {
++        const int resource_count = mods->feature_resource_count(
++            mods->ctx, feature.package_id, feature.id);
++        if (resource_count > 0) {
++            ImGui::Spacing();
++            ImGui::Separator();
++            ImGui::Spacing();
++            ImGui::TextColored(col(th.accent), "%s", ui_text("Files"));
++            for (int resource_index = 0;
++                 resource_index < resource_count; ++resource_index) {
++                RecompLauncherCModResource resource{};
++                if (!mods->feature_resource_get(
++                        mods->ctx, feature.package_id, feature.id,
++                        resource_index, &resource))
++                    continue;
++                if (recomp_mod_resource_is_managed(&resource)) continue;
++                if (!mods->feature_resource_set_path &&
++                    !(resource.import_on_select && mods->feature_resource_import))
++                    continue;
++                ImGui::PushID(resource.id);
++                if (resource.required) {
++                    ImGui::TextUnformatted(resource.label);
++                } else {
++                    ImGui::Text("%s %s", resource.label,
++                                ui_text("(optional)"));
++                }
++                if (resource.description[0])
++                    ImGui::TextWrapped("%s", resource.description);
++                if (!mod_resource_is_directory(resource)) {
++                    std::vector<std::string> patterns;
++                    std::vector<const char*> filter_patterns;
++                    const std::string list = resource.file_patterns;
++                    size_t start = 0;
++                    while (start < list.size()) {
++                        const size_t end = list.find(',', start);
++                        patterns.push_back(list.substr(start, end == std::string::npos ? end : end - start));
++                        if (end == std::string::npos) break;
++                        start = end + 1;
++                    }
++                    for (const auto& pattern : patterns) filter_patterns.push_back(pattern.c_str());
++                    char types[512];
++                    launcher_file_types_text(filter_patterns.data(), (int)filter_patterns.size(), types, sizeof(types));
++                    ImGui::TextWrapped("File types: %s", types);
++                }
++                ImGui::PushTextWrapPos(0.0f);
++                ImGui::TextColored(
++                    resource.verified && std::strcmp(resource.file_description,"HD texture pack")==0 ? ImVec4(0.25f,0.80f,0.35f,1.0f) :
++                    resource.verified ? col(th.accent2) :
++                        (std::strncmp(resource.status,"Not installed",13)==0 || std::strncmp(resource.status,"No texture pack installed",25)==0) ? col(th.text_muted) :
++                        !resource.required && !resource.path[0] ? col(th.text_muted) : col(th.warn),
++                    "%s", resource.status[0]
++                              ? resource.status : ui_text("Not selected"));
++                ImGui::PopTextWrapPos();
++                if (resource.path[0]) {
++                    const char* basename = resource.path;
++                    for (const char* p = resource.path; *p; ++p)
++                        if (*p == '/' || *p == '\\') basename = p + 1;
++                    ImGui::TextColored(col(th.text_muted), "%s", basename);
++                    if (ImGui::IsItemHovered())
++                        ImGui::SetTooltip("%s", resource.path);
++                }
++                const bool directory_resource =
++                    mod_resource_is_directory(resource);
++                if (ImGui::Button(
++                        std::strcmp(resource.file_description,"HD texture pack")==0 ? "Select Texture Pack Folder" :
++                        resource.path[0]
++                            ? (directory_resource ? ui_text("Change folder")
++                                                  : ui_text("Change file"))
++                            : (directory_resource ? ui_text("Select folder")
++                                                  : ui_text("Select file")))) {
++                    pick_mod_feature_resource(m, feature.package_id,
++                                              feature.id, resource);
++                }
++                if (std::strcmp(resource.format, "file-or-directory") == 0) {
++                    ImGui::SameLine();
++                    if (ImGui::Button(ui_text("Select folder"))) {
++                        RecompLauncherCModResource folder = resource;
++                        std::snprintf(folder.format, sizeof(folder.format), "directory");
++                        pick_mod_feature_resource(m, feature.package_id,
++                                                  feature.id, folder);
++                    }
++                }
++                if (!resource.required && resource.path[0] &&
++                    mods->feature_resource_set_path) {
++                    ImGui::SameLine();
++                    if (ImGui::Button(ui_text("Clear selection"))) {
++                        if (!mods->feature_resource_set_path(
++                                mods->ctx, feature.package_id,
++                                feature.id, resource.id, "")) {
++                            mod_note_error(m);
++                        } else {
++                            std::snprintf(m->mod_status, sizeof(m->mod_status),
++                                "%s selection cleared. Changes apply on PLAY.", resource.label);
++                        }
++                    }
++                }
++                if (directory_resource && resource.path[0]) {
++                    ImGui::SameLine();
++                    if (ImGui::Button(ui_text("Open folder"))) {
++                        std::string url, error;
++                        if (launcher_directory_url(resource.path, url, error)) {
++#if defined(LNG_SDL3)
++                            const bool opened = SDL_OpenURL(url.c_str());
++#else
++                            const bool opened = SDL_OpenURL(url.c_str()) == 0;
++#endif
++                            if (!opened) {
++                                error = SDL_GetError();
++                                if (error.empty()) error = "The system folder opener failed.";
++                            } else {
++                                std::snprintf(m->mod_status, sizeof(m->mod_status),
++                                              "%s opened.", resource.label);
++                            }
++                        }
++                        if (!error.empty())
++                            std::snprintf(m->mod_status, sizeof(m->mod_status),
++                                          "Could not open folder: %s", error.c_str());
++                    }
++                }
++                ImGui::PopID();
++                ImGui::Spacing();
++            }
++        }
++    }
++}
++
+ static void draw_mod_features(LauncherModel* m, const LauncherTheme& th) {
+     if (!m || m->setup_preparing) return;
+     const auto* mods = m->mods;
+@@ -15935,132 +16067,7 @@ static void draw_mod_features(LauncherModel* m, const LauncherTheme& th) {
+                 }
+                 draw_mod_feature_option(m, feature, option);
+             }
+-            if (mods->feature_resource_count &&
+-                mods->feature_resource_get &&
+-                (mods->feature_resource_set_path || mods->feature_resource_import)) {
+-                const int resource_count = mods->feature_resource_count(
+-                    mods->ctx, feature.package_id, feature.id);
+-                if (resource_count > 0) {
+-                    ImGui::Spacing();
+-                    ImGui::Separator();
+-                    ImGui::Spacing();
+-                    ImGui::TextColored(col(th.accent), "%s", ui_text("Files"));
+-                    for (int resource_index = 0;
+-                         resource_index < resource_count; ++resource_index) {
+-                        RecompLauncherCModResource resource{};
+-                        if (!mods->feature_resource_get(
+-                                mods->ctx, feature.package_id, feature.id,
+-                                resource_index, &resource))
+-                            continue;
+-                        if (recomp_mod_resource_is_managed(&resource)) continue;
+-                        if (!mods->feature_resource_set_path &&
+-                            !(resource.import_on_select && mods->feature_resource_import))
+-                            continue;
+-                        ImGui::PushID(resource.id);
+-                        if (resource.required) {
+-                            ImGui::TextUnformatted(resource.label);
+-                        } else {
+-                            ImGui::Text("%s %s", resource.label,
+-                                        ui_text("(optional)"));
+-                        }
+-                        if (resource.description[0])
+-                            ImGui::TextWrapped("%s", resource.description);
+-                        if (!mod_resource_is_directory(resource)) {
+-                            std::vector<std::string> patterns;
+-                            std::vector<const char*> filter_patterns;
+-                            const std::string list = resource.file_patterns;
+-                            size_t start = 0;
+-                            while (start < list.size()) {
+-                                const size_t end = list.find(',', start);
+-                                patterns.push_back(list.substr(start, end == std::string::npos ? end : end - start));
+-                                if (end == std::string::npos) break;
+-                                start = end + 1;
+-                            }
+-                            for (const auto& pattern : patterns) filter_patterns.push_back(pattern.c_str());
+-                            char types[512];
+-                            launcher_file_types_text(filter_patterns.data(), (int)filter_patterns.size(), types, sizeof(types));
+-                            ImGui::TextWrapped("File types: %s", types);
+-                        }
+-                        ImGui::PushTextWrapPos(0.0f);
+-                        ImGui::TextColored(
+-                            resource.verified && std::strcmp(resource.file_description,"HD texture pack")==0 ? ImVec4(0.25f,0.80f,0.35f,1.0f) :
+-                            resource.verified ? col(th.accent2) :
+-                                (std::strncmp(resource.status,"Not installed",13)==0 || std::strncmp(resource.status,"No texture pack installed",25)==0) ? col(th.text_muted) :
+-                                !resource.required && !resource.path[0] ? col(th.text_muted) : col(th.warn),
+-                            "%s", resource.status[0]
+-                                      ? resource.status : ui_text("Not selected"));
+-                        ImGui::PopTextWrapPos();
+-                        if (resource.path[0]) {
+-                            const char* basename = resource.path;
+-                            for (const char* p = resource.path; *p; ++p)
+-                                if (*p == '/' || *p == '\\') basename = p + 1;
+-                            ImGui::TextColored(col(th.text_muted), "%s", basename);
+-                            if (ImGui::IsItemHovered())
+-                                ImGui::SetTooltip("%s", resource.path);
+-                        }
+-                        const bool directory_resource =
+-                            mod_resource_is_directory(resource);
+-                        if (ImGui::Button(
+-                                std::strcmp(resource.file_description,"HD texture pack")==0 ? "Select Texture Pack Folder" :
+-                                resource.path[0]
+-                                    ? (directory_resource ? ui_text("Change folder")
+-                                                          : ui_text("Change file"))
+-                                    : (directory_resource ? ui_text("Select folder")
+-                                                          : ui_text("Select file")))) {
+-                            pick_mod_feature_resource(m, feature.package_id,
+-                                                      feature.id, resource);
+-                        }
+-                        if (std::strcmp(resource.format, "file-or-directory") == 0) {
+-                            ImGui::SameLine();
+-                            if (ImGui::Button(ui_text("Select folder"))) {
+-                                RecompLauncherCModResource folder = resource;
+-                                std::snprintf(folder.format, sizeof(folder.format), "directory");
+-                                pick_mod_feature_resource(m, feature.package_id,
+-                                                          feature.id, folder);
+-                            }
+-                        }
+-                        if (!resource.required && resource.path[0] &&
+-                            mods->feature_resource_set_path) {
+-                            ImGui::SameLine();
+-                            if (ImGui::Button(ui_text("Clear selection"))) {
+-                                if (!mods->feature_resource_set_path(
+-                                        mods->ctx, feature.package_id,
+-                                        feature.id, resource.id, "")) {
+-                                    mod_note_error(m);
+-                                } else {
+-                                    std::snprintf(m->mod_status, sizeof(m->mod_status),
+-                                        "%s selection cleared. Changes apply on PLAY.", resource.label);
+-                                }
+-                            }
+-                        }
+-                        if (directory_resource && resource.path[0]) {
+-                            ImGui::SameLine();
+-                            if (ImGui::Button(ui_text("Open folder"))) {
+-                                std::string url, error;
+-                                if (launcher_directory_url(resource.path, url, error)) {
+-#if defined(LNG_SDL3)
+-                                    const bool opened = SDL_OpenURL(url.c_str());
+-#else
+-                                    const bool opened = SDL_OpenURL(url.c_str()) == 0;
+-#endif
+-                                    if (!opened) {
+-                                        error = SDL_GetError();
+-                                        if (error.empty()) error = "The system folder opener failed.";
+-                                    } else {
+-                                        std::snprintf(m->mod_status, sizeof(m->mod_status),
+-                                                      "%s opened.", resource.label);
+-                                    }
+-                                }
+-                                if (!error.empty())
+-                                    std::snprintf(m->mod_status, sizeof(m->mod_status),
+-                                                  "Could not open folder: %s", error.c_str());
+-                            }
+-                        }
+-                        ImGui::PopID();
+-                        ImGui::Spacing();
+-                    }
+-                }
+-            }
++            draw_mod_feature_files(m, th, feature);
+             draw_mod_feature_diagnostics(m, th, feature);
+ 
+         } else {
+@@ -16173,6 +16180,8 @@ static void draw_mod_presets(LauncherModel* m, const LauncherTheme& th) {
+     ImGui::Spacing();
+ }
+ 
++#include "launcher_psx_mods.inc"
++
+ void draw_mods(LauncherModel* m, const LauncherTheme& th) {
+     const auto* mods = m ? m->mods : nullptr;
+     if (!m || (!mods && !m->rom_patch_supported)) return;
+@@ -16190,6 +16199,10 @@ void draw_mods(LauncherModel* m, const LauncherTheme& th) {
+     const bool feature_provider =
+         mods->feature_count && mods->feature_get && mods->feature_enable;
+     if (!feature_provider) m->mod_show_packages = true;
++    if (psx_mods_page(m)) {   // laid out as PSX Settings is
++        draw_psx_mods_sidebar(m, th);
++        return;
++    }
+ 
+     if (feature_provider && is_ps2_host(m)) m->mod_show_packages=false;
+     if (feature_provider && !is_ps2_host(m)) {
+diff --git a/src/common/backends/imgui/launcher_psx_mods.inc b/src/common/backends/imgui/launcher_psx_mods.inc
+new file mode 100644
+index 0000000..d2a9386
+--- /dev/null
++++ b/src/common/backends/imgui/launcher_psx_mods.inc
+@@ -0,0 +1,242 @@
++// PSX Mods page: laid out as PSX Settings is (draw_psx_sidebar), so the two
++// read as one launcher. The mods' own groups are the sections on the left. A
++// mod is a row with its switch in the control column, what it does underneath,
++// and its options as rows of their own, greyed while it is off. "Manage" holds
++// what is about the packages rather than the game: adding one, turning
++// everything off, versions, credits and removal. The host's provider still
++// owns every value.
++
++static const char kPsxModsManage[]="Manage";
++
++// Hosts without features (packages only) keep the shared page.
++static bool psx_mods_page(const LauncherModel* m) {
++    const auto* prof=m ? (const SystemProfile*)m->profile : nullptr;
++    const auto* p=m ? m->mods : nullptr;
++    return prof && prof->id && !std::strcmp(prof->id,"psx") &&
++           p && p->feature_count && p->feature_get && p->feature_enable;
++}
++
++// Tools for looking into the game go after the mods that change it.
++static int psx_mod_group_rank(const std::string& group) {
++    return group=="Advanced" ? 2 : group=="Diagnostics" ? 1 : 0;
++}
++
++// Small print under a row, kept to the label column so the controls stay clear.
++static void psx_mod_note(const char* text,const ImVec4& color) {
++    if (!text || !text[0]) return;
++    ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+settings_label_width()-px(g_th->spacing_sm));
++    ImGui::PushStyleColor(ImGuiCol_Text,color);
++    ImGui::TextUnformatted(text);
++    ImGui::PopStyleColor();
++    ImGui::PopTextWrapPos();
++}
++
++static void psx_mod_source(const char* name,const char* url,const LauncherTheme& th) {
++    if (!url[0]) return;
++    ImGui::TextColored(col(th.text_muted),"%s",ui_text("Source: "));
++    ImGui::SameLine(0,0);
++    ImGui::TextLinkOpenURL(name[0] ? name : ui_text("Project page"),url);
++}
++
++// A mod's name in the page's full text colour: it heads the rows under it.
++static void psx_mod_row(const char* name,const LauncherTheme& th,float control_w) {
++    LauncherTheme head=th;
++    head.text_muted=th.text;
++    row_label_right(name,head,control_w);
++}
++
++static void psx_mod_options(LauncherModel* m,const RecompLauncherCModFeature& f) {
++    const auto* p=m->mods;
++    if (!p->feature_option_get || !p->feature_set_option) return;
++    // Greyed while the mod is off, as its rows under Settings > General are.
++    ImGui::BeginDisabled(!f.enabled);
++    std::string heading;
++    for (int i=0;i<f.option_count;++i) {
++        RecompLauncherCModOption o{};
++        // Device options live on the Controls page.
++        if (!p->feature_option_get(p->ctx,f.package_id,f.id,i,&o) || o.device_option) continue;
++        const std::string next=psx_option_headed(f,o) ? o.group : "";
++        if (next!=heading && !next.empty()) psx_subgroup(next.c_str());
++        heading=next;
++        draw_mod_feature_option(m,f,o);
++    }
++    ImGui::EndDisabled();
++}
++
++static void psx_mod_feature(LauncherModel* m,const LauncherTheme& th,const RecompLauncherCModFeature& f) {
++    const auto* p=m->mods;
++    ImGui::PushID(f.package_id); ImGui::PushID(f.id);
++    bool enabled=f.enabled!=0;
++    psx_mod_row(f.name,th,ImGui::GetFrameHeight());
++    if (ImGui::Checkbox("##enabled",&enabled)) change_mod_feature(m,f,enabled);
++    // The description belongs to the name: closer to it than a new row would be.
++    ImGui::SetCursorPosY(ImGui::GetCursorPosY()-ImGui::GetStyle().ItemSpacing.y);
++    psx_mod_note(f.description,col(th.text_muted));
++    if (const char* tag=mod_channel_tag(f.channel)) {
++        const std::string note=std::string(tag)+": "+mod_channel_blurb(f.channel);
++        psx_mod_note(note.c_str(),col(mod_channel_color(f.channel,th)));
++    }
++    if (f.author[0]) draw_linkified_mod_author(f.author,f.author_links,f.author_link_count,th);
++    psx_mod_source(f.source_name,f.source_url,th);
++
++    // No hairline between a mod and its own rows, and room before the next mod.
++    g_psx_row_rule_next=false;
++    ImGui::Indent(px(16.0f));
++    if (m->dashboard_quick_controls && p->feature_set_quick) {
++        bool quick=f.quick!=0;
++        row_label_right("Show in Quick Mods",th,ImGui::GetFrameHeight());
++        if (ImGui::Checkbox("##quick",&quick) &&
++            !p->feature_set_quick(p->ctx,f.package_id,f.id,quick ? 1 : 0)) mod_note_error(m);
++    }
++    if (f.camera_controls && f.enabled) {
++        row_label_right("3D camera controls",th,px(230));
++        if (ImGui::Button(ui_text("Review Camera Bindings"))) launcher_model_open_config(m,0);
++    }
++    RecompLauncherCModFeature display{};
++    if (!std::strcmp(f.id,"inputs") && diagnostic_sibling(p,f,"osd",&display)) {
++        bool on=display.enabled!=0;
++        row_label_right("Input Display",th,ImGui::GetFrameHeight());
++        if (ImGui::Checkbox("##input_display",&on)) change_mod_feature(m,display,on);
++        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",display.description);
++    }
++    psx_mod_options(m,f);
++    // Shown while the mod is off too: it may need its files before it can go on.
++    draw_mod_feature_files(m,th,f);
++    draw_mod_feature_diagnostics(m,th,f);
++    ImGui::Unindent(px(16.0f));
++    ImGui::Dummy(ImVec2(0,px(4.0f)));
++    g_psx_row_rule_next=true;
++    ImGui::PopID(); ImGui::PopID();
++}
++
++static void psx_mod_package(LauncherModel* m,const LauncherTheme& th,const RecompLauncherCModPackage& package) {
++    const auto* p=m->mods;
++    ImGui::PushID(package.id);
++    const float width=settings_fit_w(package.name,th,0,true);
++    psx_mod_row(package.name,th,width);
++    const int versions=p->version_count && p->version_get && p->select_version
++        ? p->version_count(p->ctx,package.id) : 0;
++    if (versions>1) {
++        ImGui::SetNextItemWidth(width);
++        if (ImGui::BeginCombo("##version",package.version)) {
++            for (int i=0;i<versions;++i) {
++                RecompLauncherCModVersion version{};
++                if (!p->version_get(p->ctx,package.id,i,&version)) continue;
++                if (ImGui::Selectable(version.version,version.selected!=0) &&
++                    !p->select_version(p->ctx,package.id,version.version)) mod_note_error(m);
++                if (version.selected) ImGui::SetItemDefaultFocus();
++            }
++            ImGui::EndCombo();
++        }
++        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",ui_text("Select an installed version (rollback)"));
++    } else {
++        ImGui::AlignTextToFramePadding();
++        ImGui::TextColored(col(th.text_muted),"%s",package.version);
++    }
++    if (package.has_error) psx_mod_note(package.status,col(th.warn));
++    psx_mod_note(package.description,col(th.text_muted));
++    if (package.author[0])
++        draw_linkified_mod_author(package.author,package.author_links,package.author_link_count,th);
++    psx_mod_source(package.source_name,package.source_url,th);
++    if (package.license[0]) ImGui::TextColored(col(th.text_muted),"License: %s",package.license);
++    if (package.removable) {
++        if (ImGui::Button(ui_text("Remove"))) ImGui::OpenPopup("Remove mod package?");
++        if (ImGui::BeginPopupModal("Remove mod package?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
++            ImGui::Text("Remove %s %s from this installation?",package.name,package.version);
++            if (ImGui::Button(ui_text("Cancel"),ImVec2(px(110),0))) ImGui::CloseCurrentPopup();
++            ImGui::SameLine();
++            if (ImGui::Button(ui_text("Remove"),ImVec2(px(110),0))) {
++                if (!p->remove_package || !p->remove_package(p->ctx,package.id,package.version)) mod_note_error(m);
++                ImGui::CloseCurrentPopup();
++            }
++            ImGui::EndPopup();
++        }
++    }
++    ImGui::PopID();
++}
++
++static void psx_mods_manage(LauncherModel* m,const LauncherTheme& th) {
++    const auto* p=m->mods;
++    const float width=settings_fit_w("Add a mod",th,0,false);
++    if (p->install_archive) {
++        const std::string extension=p->archive_extension && p->archive_extension[0] ? p->archive_extension : ".psxmod";
++        const std::string description=p->archive_description && p->archive_description[0]
++            ? p->archive_description : "PSXRecomp mod package (.psxmod)";
++        row_label_right("Add a mod",th,width);
++        if (ImGui::Button((std::string(ui_text("Install"))+" "+extension).c_str(),ImVec2(width,0)))
++            ui_pick_file(m,ui_text("Install Mod Package"),{"*"+extension},description.c_str(),[m,p](const char* path) {
++                if (!path) return;
++                if (!p->install_archive(p->ctx,path)) mod_note_error(m);
++                else std::snprintf(m->mod_status,sizeof m->mod_status,"%s",
++                                   ui_text("Package installed. Changes apply when you press PLAY."));
++            });
++    }
++    row_label_right("Turn every mod off",th,width);
++    if (ImGui::Button(ui_text("Disable all"),ImVec2(width,0))) disable_all_mod_features(m);
++    if (!p->package_count || !p->package_get) return;
++    bool headed=false;
++    for (int i=0;i<p->package_count(p->ctx);++i) {
++        RecompLauncherCModPackage package{};
++        if (!p->package_get(p->ctx,i,&package) || !launcher_mod_package_listed(p,package.id) ||
++            launcher_settings_group(package.id)) continue;
++        if (!headed) psx_subgroup("Installed");
++        headed=true;
++        psx_mod_package(m,th,package);
++    }
++}
++
++static void draw_psx_mods_sidebar(LauncherModel* m,const LauncherTheme& th) {
++    if (m->setup_preparing) return;
++    const auto* p=m->mods;
++    // The same features the shared page lists, under the same groups.
++    std::vector<ModFeatureListItem> features;
++    for (int i=0,n=p->feature_count(p->ctx);i<n;++i) {
++        ModFeatureListItem item{};
++        item.index=i;
++        if (p->feature_get(p->ctx,i,&item.feature) && launcher_mod_feature_listed(p,&item.feature) &&
++            !nested_input_display(p,item.feature) && !launcher_settings_group(item.feature.package_id))
++            features.push_back(item);
++    }
++    std::stable_sort(features.begin(),features.end(),mod_feature_less);
++    std::vector<std::string> groups;
++    const auto group_of=[](const RecompLauncherCModFeature& f) { return std::string(f.group[0] ? f.group : "General"); };
++    for (const auto& item:features)
++        if (std::find(groups.begin(),groups.end(),group_of(item.feature))==groups.end())
++            groups.push_back(group_of(item.feature));
++    std::stable_sort(groups.begin(),groups.end(),[](const std::string& a,const std::string& b) {
++        return psx_mod_group_rank(a)<psx_mod_group_rank(b);
++    });
++
++    // A search box only once there is something to search through.
++    if (features.size()>10 || m->mod_search[0]) {
++        ImGui::SetNextItemWidth(px(300));
++        ImGui::InputTextWithHint("##mod_search",ui_text("Search mods..."),m->mod_search,sizeof m->mod_search);
++        ImGui::Spacing();
++    }
++    const bool searching=m->mod_search[0]!=0;
++
++    std::vector<const char*> names;
++    if (searching) names.push_back("Results");
++    else for (const auto& group:groups) names.push_back(group.c_str());
++    names.push_back(kPsxModsManage);
++    const int manage=(int)names.size()-1;
++
++    static PsxSidebar page{"psx_mods"};
++    draw_psx_sidebar(page,th,names,[&](int section) {
++        if (m->mod_status[0]) {
++            ImGui::PushStyleColor(ImGuiCol_Text,col(th.warn));
++            ImGui::TextWrapped("%s",m->mod_status);
++            ImGui::PopStyleColor();
++            ImGui::Spacing();
++        }
++        if (section==manage) { psx_mods_manage(m,th); return; }
++        int drawn=0;
++        for (const auto& item:features) {
++            if (searching ? !mod_feature_text_matches(m->mod_search,item.feature)
++                          : group_of(item.feature)!=groups[section]) continue;
++            psx_mod_feature(m,th,item.feature);
++            ++drawn;
++        }
++        if (!drawn) ImGui::TextColored(col(th.text_muted),"%s",ui_text("No matching mods."));
++    });
++}
+diff --git a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/backends/imgui/launcher_psx_settings.inc
+index 09c219c..7b62720 100644
+--- a/src/common/backends/imgui/launcher_psx_settings.inc
++++ b/src/common/backends/imgui/launcher_psx_settings.inc
+@@ -578,22 +578,34 @@ static bool psx_nav_item(const char* label,bool selected,const LauncherTheme& th
+     ImGui::PopID();
+     return clicked;
+ }
+-/* Settings: a list of sections on the left, one column of rows on the right.
+- * Every visit opens on General, as the first tab did. */
+-static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th) {
+-    static int section=PSX_SEC_GENERAL;
+-    static int last_frame=-2;
++/* A page laid out as a list of sections on the left and one column of rows on
++ * the right: Settings and Mods. Each page keeps its own chosen section. */
++struct PsxSidebar {
++    const char* id;             // names the page's windows
++    int section=0;
++    int last_frame=-2;
++    int shown_section=-1;
++};
++/* names: one entry per section, null for a section left out of the list.
++ * Every visit opens on the first one, and `body` draws the chosen section's
++ * rows under its title. */
++template <typename Body>
++static void draw_psx_sidebar(PsxSidebar& page,const LauncherTheme& th,
++                             const std::vector<const char*>& names,Body&& body) {
++    int first=-1;
++    for (size_t i=0;i<names.size() && first<0;++i) if (names[i]) first=(int)i;
++    if (first<0) return;
++    int& section=page.section;
+     const int frame=ImGui::GetFrameCount();
+-    // Settings just opened: start at General, and put the pill straight there.
+-    const bool appeared=frame!=last_frame+1;
+-    if (appeared) section=PSX_SEC_GENERAL;
+-    last_frame=frame;
+-    bool shown[PSX_SEC_COUNT];
+-    for (int i=0;i<PSX_SEC_COUNT;++i) shown[i]=psx_section_shown(m,i);
+-    if (!shown[section]) section=PSX_SEC_GENERAL;
++    // Page just opened: start at the top, and put the pill straight there.
++    const bool appeared=frame!=page.last_frame+1;
++    if (appeared) section=first;
++    page.last_frame=frame;
++    if (section<0 || section>=(int)names.size() || !names[section]) section=first;
+ 
++    ImGui::PushID(page.id);
+     ImGui::PushStyleColor(ImGuiCol_ChildBg,ImVec4(0,0,0,0));
+-    ImGui::BeginChild("psx_settings_nav",ImVec2(px(190.0f),0));
++    ImGui::BeginChild((std::string(page.id)+"_nav").c_str(),ImVec2(px(190.0f),0));
+     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(ImGui::GetStyle().ItemSpacing.x,px(3.0f)));
+     {
+         // The entries draw on the upper channel; the sliding pill goes under
+@@ -603,9 +615,9 @@ static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th)
+         nav_dl->ChannelsSetCurrent(1);
+         const int was=section;
+         float sel_y=-1.0f,sel_h=0.0f,item_w=0.0f;
+-        for (int i=0;i<PSX_SEC_COUNT;++i) {
+-            if (!shown[i]) continue;
+-            const bool clicked=psx_nav_item(kPsxSectionNames[i],i==was,th);
++        for (int i=0;i<(int)names.size();++i) {
++            if (!names[i]) continue;
++            const bool clicked=psx_nav_item(names[i],i==was,th);
+             if (i==was) {
+                 sel_y=ImGui::GetItemRectMin().y-ImGui::GetWindowPos().y;
+                 sel_h=ImGui::GetItemRectSize().y;
+@@ -634,10 +646,9 @@ static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th)
+         ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x-px(th.spacing_lg)*0.5f,p.y),
+             ImVec2(p.x-px(th.spacing_lg)*0.5f,p.y+ImGui::GetContentRegionAvail().y),imcol(th.border,0.7f),1.0f);
+     }
+-    ImGui::BeginChild("psx_settings_body",ImVec2(0,0));
++    ImGui::BeginChild((std::string(page.id)+"_body").c_str(),ImVec2(0,0));
+     // One scroll for every section: a new section starts at its top.
+-    static int shown_section=-1;
+-    if (shown_section!=section) { if (shown_section>=0) ImGui::SetScrollY(0.0f); shown_section=section; }
++    if (page.shown_section!=section) { if (page.shown_section>=0) ImGui::SetScrollY(0.0f); page.shown_section=section; }
+     // The new section's rows fade up into place.
+     const float section_in=ui_motion::ease_out(ui_motion::intro(ImGui::GetID("##psx-section-intro"),(ImGuiID)section));
+     if (section_in<1.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY()+(1.0f-section_in)*px(8.0f));
+@@ -645,18 +656,18 @@ static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th)
+     ImGui::PushID(section);
+     // One column, never so wide that a label drifts far from its control.
+     const float column_w=std::min(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ScrollbarSize,px(760.0f));
+-    ImGui::BeginChild("psx_settings_column",ImVec2(column_w,0),ImGuiChildFlags_AutoResizeY);
++    ImGui::BeginChild((std::string(page.id)+"_column").c_str(),ImVec2(column_w,0),ImGuiChildFlags_AutoResizeY);
+     g_psx_compact_settings=true;
+     g_psx_rows_ruled=true;
+     g_psx_row_rule_next=false;
+     g_psx_section_has_content=false;
+     g_psx_section_title=nullptr;
+-    std::string title=ui_text(kPsxSectionNames[section]);
++    std::string title=ui_text(names[section]);
+     for (char& c:title) c=(char)std::toupper((unsigned char)c);
+     eyebrow_tracked(title.c_str());
+-    g_psx_section_title=kPsxSectionNames[section];
++    g_psx_section_title=names[section];
+     g_psx_section_has_content=false;
+-    psx_section_body(m,th,section);
++    body(section);
+     psx_row_close(ImGui::GetCursorPosY()-ImGui::GetStyle().ItemSpacing.y);
+     g_psx_section_title=nullptr;
+     g_psx_rows_ruled=false;
+@@ -666,4 +677,11 @@ static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th)
+     ImGui::PopStyleVar();
+     ImGui::EndChild();
+     ImGui::PopStyleColor();
++    ImGui::PopID();
++}
++static void draw_psx_settings_sidebar(LauncherModel* m,const LauncherTheme& th) {
++    static PsxSidebar page{"psx_settings"};
++    std::vector<const char*> names(PSX_SEC_COUNT,nullptr);
++    for (int i=0;i<PSX_SEC_COUNT;++i) if (psx_section_shown(m,i)) names[i]=kPsxSectionNames[i];
++    draw_psx_sidebar(page,th,names,[&](int section) { psx_section_body(m,th,section); });
+ }
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 298e5bf..6fded8a 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -2942,7 +2942,8 @@ void shell_draw_body(LauncherModel* m, const LauncherTheme& th, int logical_w) {
+             else shell_draw_dash_tab(m, th, g_shell_dash_tab);
+             return;
+         case LNG_VIEW_MODS:
+-            shell_page_title(th, ui_text("Change how it plays"), ui_text("Mods"));
++            // The PSX page opens straight on its sections, as Settings does.
++            if (!psx_mods_page(m)) shell_page_title(th, ui_text("Change how it plays"), ui_text("Mods"));
+             draw_mods(m, th);
+             return;
+         default: break;   // the caller draws the rest as it always has
+diff --git a/tests/psx_settings_draw_test.cpp b/tests/psx_settings_draw_test.cpp
+index a1a0015..21e051f 100644
+--- a/tests/psx_settings_draw_test.cpp
++++ b/tests/psx_settings_draw_test.cpp
+@@ -260,6 +260,78 @@ static void general_mods(LauncherModel& model,const LauncherTheme& theme,RecompL
+         render_sections(model,theme,(std::string(folder)+"/general-mods").c_str());
+     model.mods=saved;game.mods=saved;
+ }
++// The Mods page: the Settings layout, a section per group, tools and Manage last.
++static bool mods_on[3]={true,false,false};
++static int mods_features(void*){return 12;}
++static int mods_feature(void* ctx,int index,RecompLauncherCModFeature* out){
++    if(index<9)return feature(ctx,index,out);
++    if(index>=12)return 0;
++    static const char* names[]={"Input log","Two homes","Big heads"};
++    static const char* groups[]={"Diagnostics","Extras","Extras"};
++    const int i=index-9;
++    *out={};out->enabled=mods_on[i];out->option_count=i==1;
++    std::snprintf(out->package_id,sizeof out->package_id,"a.title.mod%d",i);
++    std::snprintf(out->id,sizeof out->id,"mod%d",i);std::snprintf(out->name,sizeof out->name,"%s",names[i]);
++    std::snprintf(out->group,sizeof out->group,"%s",groups[i]);
++    std::snprintf(out->description,sizeof out->description,"What mod %d does.",i);
++    return 1;
++}
++static int mods_option(void* ctx,const char* package,const char* group,int index,RecompLauncherCModOption* out){
++    if(strcmp(package,"a.title.mod1"))return option(ctx,package,group,index,out);
++    return general_option(ctx,"a.title.home",group,index,out);
++}
++static int mods_enable(void*,const char* package,const char*,int on){mods_on[package[11]-'0']=on!=0;return 1;}
++static int mods_packages(void*){return 1;}
++static int mods_package(void*,int index,RecompLauncherCModPackage* out){
++    if(index)return 0;
++    *out={};std::snprintf(out->id,sizeof out->id,"a.title.mod1");
++    std::snprintf(out->name,sizeof out->name,"Two homes");std::snprintf(out->version,sizeof out->version,"3.2.1");
++    return 1;
++}
++static std::string mods_text(LauncherModel& model,const LauncherTheme& theme,ImVec2 click=ImVec2(-1,-1)){
++    auto& io=ImGui::GetIO();std::string text;
++    for(int step=0;step<4;++step){
++        if(click.x>=0){
++            io.AddMousePosEvent(click.x,click.y);
++            if(step==1 || step==2)io.AddMouseButtonEvent(0,step==1);
++        }
++        ImGui::NewFrame();
++        ImGui::SetNextWindowPos(ImVec2(0,0));ImGui::SetNextWindowSize(ImVec2(probe_width,probe_height));
++        ImGui::Begin("mods-probe",nullptr,ImGuiWindowFlags_NoSavedSettings);
++        ImGui::LogToBuffer(9);draw_mods(&model,theme);
++        text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();
++        ImGui::End();ImGui::Render();
++    }
++    return text;
++}
++static ImVec2 mods_entry(int row){
++    for(auto* w:ImGui::GetCurrentContext()->Windows)
++        if(w->Active && std::string(w->Name).find("psx_mods_nav")!=std::string::npos)
++            return ImVec2(w->DC.CursorStartPos.x+px(20),w->DC.CursorStartPos.y+px(41.0f*row+19.0f));
++    assert(!"no Mods sidebar");return ImVec2();
++}
++static void mods_page(LauncherModel& model,const LauncherTheme& theme,RecompLauncherCGameInfo& game){
++    RecompLauncherCModProvider provider{};
++    provider.feature_count=mods_features;provider.feature_get=mods_feature;provider.feature_option_get=mods_option;
++    provider.feature_choice_get=general_choice;provider.feature_enable=mods_enable;provider.feature_set_option=set;
++    provider.package_count=mods_packages;provider.package_get=mods_package;
++    const auto* saved=model.mods;model.mods=&provider;game.mods=&provider;
++    // Opens on the first group that is not a tool; built-in settings stay out.
++    std::string text=mods_text(model,theme);
++    for(const char* label:{"Big heads","What mod 2 does.","Two homes","Home between levels"})assert(has(text,label));
++    for(const char* label:{"Input log","3.2.1","psx.enhancement"})assert(!has(text,label));
++    text=mods_text(model,theme,mods_entry(1));
++    assert(has(text,"Input log") && !has(text,"Two homes"));
++    text=mods_text(model,theme,mods_entry(2));
++    assert(has(text,"Disable all") && has(text,"3.2.1") && !has(text,"Input log"));
++    // A search looks through every group.
++    std::snprintf(model.mod_search,sizeof model.mod_search,"mod 0 does");
++    text=mods_text(model,theme,mods_entry(0));
++    assert(has(text,"Input log") && !has(text,"Big heads"));
++    model.mod_search[0]=0;
++    assert(mods_on[0] && !mods_on[1] && !mods_on[2]); // looking around changes nothing
++    model.mods=saved;game.mods=saved;
++}
+ int main() {
+     RecompLauncherCModProvider provider{};
+     provider.feature_count=features;provider.feature_get=feature;provider.feature_option_get=option;
+@@ -341,6 +413,7 @@ int main() {
+     }
+     general_mods(model,theme,game);
+     preset_mods(model,game);
++    mods_page(model,theme,game);
+     if (const char* folder=std::getenv("RUI_LAYOUT_CAPTURE_DIR")) render_sections(model,theme,folder);
+     ImGui::DestroyContext();
+     puts("PASS: production Settings drawer General default/reentry,rows in their own Display/Graphics/PGXP sections,every provider control+6 real widgets,preserved values,built-in grouping,plugin boundary;CPU-only");

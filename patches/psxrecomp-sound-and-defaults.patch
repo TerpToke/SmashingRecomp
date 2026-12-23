@@ -1,0 +1,681 @@
+diff --git a/runtime/CMakeLists.txt b/runtime/CMakeLists.txt
+index 7580fe9..a477a03 100644
+--- a/runtime/CMakeLists.txt
++++ b/runtime/CMakeLists.txt
+@@ -1976,6 +1976,10 @@ add_test(NAME sio_dualshock_config_replies_test COMMAND sio_dualshock_config_rep
+     add_executable(spu_fidelity_test tests/test_spu_fidelity.c src/crc32.c)
+     target_include_directories(spu_fidelity_test PRIVATE include)
+     add_test(NAME spu_fidelity_test COMMAND spu_fidelity_test)
++    # Separate volumes: exact at 100 percent, and each group moves only itself.
++    add_executable(spu_mix_groups_test tests/test_spu_mix_groups.c)
++    target_include_directories(spu_mix_groups_test PRIVATE include)
++    add_test(NAME spu_mix_groups_test COMMAND spu_mix_groups_test)
+     add_executable(spu_irq_enable_test tests/test_spu_irq_enable.c src/crc32.c)
+     target_include_directories(spu_irq_enable_test PRIVATE include)
+     add_test(NAME spu_irq_enable_test COMMAND spu_irq_enable_test)
+diff --git a/runtime/include/host_overlay.h b/runtime/include/host_overlay.h
+index b8fb8cf..87a3153 100644
+--- a/runtime/include/host_overlay.h
++++ b/runtime/include/host_overlay.h
+@@ -25,6 +25,25 @@ int  psx_host_pause_depth(void);
+ const char *psx_host_pause_reason(void);
+ void psx_host_pause_set_refuse_probe(PsxHostPauseRefuseFn fn);
+ 
++/* ---- Background behaviour ----------------------------------------------------
++ * What the game does while its window does not have keyboard focus (Alt+Tab, a
++ * click on another window, an exclusive fullscreen window that minimized
++ * itself). The default keeps playing, exactly as before. Set the mode from any
++ * thread; it takes effect at the next frame, or at once in a host pause.
++ *
++ * The runtime calls update with the window's focus once per frame and from the
++ * host pause loop, so Pause holds and releases an ordinary nested host pause
++ * and an open menu's own pause is left alone. Nothing happens until the window
++ * has had focus once: a game that starts behind another window still starts.
++ * Netplay refuses the pause (see above) and is muted instead. */
++enum { PSX_BACKGROUND_KEEP_PLAYING = 0, PSX_BACKGROUND_MUTE = 1, PSX_BACKGROUND_PAUSE = 2 };
++#define PSX_HOST_HAS_BACKGROUND_MODE 1
++void psx_host_set_background_mode(int mode);
++int  psx_host_background_mode(void);
++void psx_host_background_update(int focused);   /* runtime side, main thread */
++int  psx_host_background_muted(void);           /* runtime side, main thread */
++void psx_host_background_reset(void);           /* runtime side: session start */
++
+ /* ---- P2: overlay draw callback ---------------------------------------------
+  * Called once per presented frame by the OpenGL backend after the game image
+  * and the host OSD layers are composed, before present_shot capture and the
+diff --git a/runtime/include/mod_plugins.h b/runtime/include/mod_plugins.h
+index ea99a41..195ae62 100644
+--- a/runtime/include/mod_plugins.h
++++ b/runtime/include/mod_plugins.h
+@@ -348,6 +348,12 @@ uint64_t psx_mod_spu_private_voice_owner(unsigned slot);
+ int psx_mod_spu_private_voice_play_owned(uint64_t owner,unsigned slot,uint32_t bank,const uint16_t regs[8],unsigned mode);
+ int psx_mod_spu_private_voice_stop_owned(uint64_t owner,uint32_t mask);
+ int psx_mod_spu_private_voice_volume_owned(uint64_t owner,unsigned slot,uint16_t left,uint16_t right);
++/* Separate volumes (spu.h, Mix groups): tag hardware voices and the CD input
++ * with a group 1..3 from hooks that know what each one is, and set that
++ * group's volume, 0..100, from any thread. 100 leaves the original mix exact. */
++int psx_mod_spu_voice_group(unsigned voice,unsigned group,int now);
++int psx_mod_spu_cd_group(unsigned group);
++int psx_mod_spu_group_volume(unsigned group,int percent);
+ /* PsyQ LoadImage completed synchronously: texture-cache flush, GP0 A0h
+  * rectangle copy of w*h 16-bit pixels from guest RAM (provenance attributed
+  * per word), then GP1(04h) DMA direction CPU->GP0 for uploads the library
+diff --git a/runtime/include/spu.h b/runtime/include/spu.h
+index 7c95e7d..373d30d 100644
+--- a/runtime/include/spu.h
++++ b/runtime/include/spu.h
+@@ -191,6 +191,29 @@ int spu_private_voice_play_owned(uint64_t owner,unsigned slot,uint32_t bank,cons
+ int spu_private_voice_stop_owned(uint64_t owner,uint32_t mask);
+ int spu_private_voice_volume_owned(uint64_t owner,unsigned slot,uint16_t left,uint16_t right);
+ 
++/* ---- Mix groups: separate volumes for what a title can tell apart ----------
++ * The SPU has no idea which voice is music and which is an effect; the game
++ * does. A trusted title hook tags each voice (and the CD input) with a group,
++ * and the player's volume for that group scales the source's own volume in the
++ * mix, reverb send included.
++ *
++ * Group 0 is untagged and always plays at its original level, so a title that
++ * tags nothing is unaffected. At 100 percent the volume is not touched at all
++ * and the output is bit-exact. Registers, envelopes, capture buffers and ENDX
++ * never see a group; the one guest-visible trace of a lowered group is the
++ * quieter echo the reverb unit stores in its own work area.
++ *
++ * A voice's tag is taken at its next KEYON (and kept for later ones), so a
++ * note that is still fading keeps its own group; now = 1 changes what already
++ * sounds, for use after a state load. Tags are not in the snapshot: retag from
++ * guest state in a savestate callback. Emulation thread, except the volumes,
++ * which any thread may set. */
++#define SPU_MIX_GROUPS 4
++int spu_set_voice_group(unsigned voice, unsigned group, int now);
++int spu_set_cd_group(unsigned group);
++int spu_set_group_volume(unsigned group, int percent);   /* group 1..3, 0..100 */
++int spu_get_group_volume(unsigned group);
++
+ /* ---- Verified-enhancement shadow tap (consumed by spu_shadow.c) ---------
+  *
+  * Present-time, opt-in float SPU re-render. When the shadow is enabled,
+diff --git a/runtime/src/host_overlay.c b/runtime/src/host_overlay.c
+index ceb00de..a451df0 100644
+--- a/runtime/src/host_overlay.c
++++ b/runtime/src/host_overlay.c
+@@ -35,6 +35,34 @@ const char *psx_host_pause_reason(void) {
+ 
+ void psx_host_pause_set_refuse_probe(PsxHostPauseRefuseFn fn) { s_pause_refuse = fn; }
+ 
++/* ---- Background behaviour -------------------------------------------------- */
++static _Atomic int s_background_mode = PSX_BACKGROUND_KEEP_PLAYING;
++static int s_background_had_focus = 0;   /* main thread, as is the rest */
++static int s_background_now = 0;
++static int s_background_paused = 0;
++
++void psx_host_set_background_mode(int mode) {
++    atomic_store(&s_background_mode, mode == PSX_BACKGROUND_MUTE || mode == PSX_BACKGROUND_PAUSE
++                                         ? mode : PSX_BACKGROUND_KEEP_PLAYING);
++}
++int psx_host_background_mode(void) { return atomic_load(&s_background_mode); }
++
++void psx_host_background_update(int focused) {
++    if (focused) s_background_had_focus = 1;
++    s_background_now = !focused && s_background_had_focus;
++    const int want = s_background_now && psx_host_background_mode() == PSX_BACKGROUND_PAUSE;
++    if (want && !s_background_paused) s_background_paused = psx_host_pause_push("background");
++    else if (!want && s_background_paused) { psx_host_pause_pop(); s_background_paused = 0; }
++}
++/* Pause also mutes: netplay refuses the pause, and the sound should go anyway. */
++int psx_host_background_muted(void) {
++    return s_background_now && psx_host_background_mode() != PSX_BACKGROUND_KEEP_PLAYING;
++}
++void psx_host_background_reset(void) {
++    if (s_background_paused) psx_host_pause_pop();
++    s_background_paused = s_background_now = s_background_had_focus = 0;
++}
++
+ /* ---- P2: overlay draw callback -------------------------------------------- */
+ /* Registered on the main thread, read on the render / present thread. The
+  * function and its context are published together as one immutable record
+diff --git a/runtime/src/launcher_player_settings.inc b/runtime/src/launcher_player_settings.inc
+index 5e8998d..1c34b0e 100644
+--- a/runtime/src/launcher_player_settings.inc
++++ b/runtime/src/launcher_player_settings.inc
+@@ -26,6 +26,7 @@ const PlayerSettingsPage kPlayerSettingsPages[] = {
+ constexpr int kPlayerSettingsPageCount=int(sizeof kPlayerSettingsPages/sizeof kPlayerSettingsPages[0]);
+ std::filesystem::path s_player_settings_path;
+ std::map<std::string,std::string> s_player_setting_values;
++std::map<std::string,std::string> s_player_setting_defaults;   // before the player's own file
+ std::string s_player_settings_error;
+ const RecompLauncherCModProvider* s_player_settings_original=nullptr;
+ RecompLauncherCModProvider s_player_settings_provider{};
+@@ -102,6 +103,11 @@ void player_settings_merge(PlayerPreferences& seed) {
+         if (player_setting_typed_get(current,id,value)) player_setting_typed_set(seed,id,value);
+     });
+ }
++/* What the title starts with before settings.toml is layered on. The launcher's
++ * "Reset to defaults" goes back to these. */
++void player_settings_set_defaults(std::map<std::string,std::string> values) {
++    s_player_setting_defaults=std::move(values);
++}
+ void player_settings_configure(const std::filesystem::path& path,
+                                 std::map<std::string,std::string> baseline) {
+     s_player_settings_path=path;
+@@ -149,6 +155,9 @@ int player_settings_option(void* context,const char* package,const char* feature
+     std::snprintf(out->label,sizeof out->label,"%s",spec->label);
+     std::snprintf(out->group,sizeof out->group,"%s",PSXRecompV4::player_setting_heading(*spec));
+     std::snprintf(out->value,sizeof out->value,"%s",s_player_setting_values[id].c_str());
++    const auto fresh=s_player_setting_defaults.find(id);
++    if (fresh!=s_player_setting_defaults.end())
++        std::snprintf(out->default_value,sizeof out->default_value,"%s",fresh->second.c_str());
+     std::snprintf(out->description,sizeof out->description,"Saved to [%s] %s. Applies next launch. Explicit command-line/environment overrides win.%s",spec->section,spec->key,
+                   id=="video.fast_boot"?" Skips the boot animation only; kernel initialization and executable loading still run.":
+                   id=="video.bios_hle"?" Computes supported BIOS kernel services in the host; this is separate from skipping the animation.":
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index 9e3060a..d6686dd 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -4636,6 +4636,12 @@ static void sdl_audio_gain_ramp(int16_t* buf, int frames, float g0, float g1) {
+     }
+ }
+ 
++/* What the host does to the finished mix: the master volume, and silence while
++ * the player wants none from a window in the background (host_overlay.h). */
++static float host_output_gain(void) {
++    return psx_host_background_muted() ? 0.0f : (float)host_volume_get() / 100.0f;
++}
++
+ /* Fade-in state: samples of rising ramp still to apply after an unmute.
+  * Consumed by sdl_audio_pump across however many pump calls it spans.
+  * MUST fit sdl_audio_buf (2048 frames): the fade-out tail renders this many
+@@ -4745,14 +4751,16 @@ static void sdl_audio_pump(bool discard_output = false) {
+         sdl_audio_gain_ramp(sdl_audio_buf, ramp, g0, g1);
+         sdl_audio_fadein_left -= ramp;
+     }
+-    /* Host master volume (launcher / numpad +/-). Applied after fade so mute
+-     * edges stay continuous and volume steps take effect immediately. */
++    /* Host master volume (launcher / numpad +/-) and background mute. Applied
++     * after fade so mute edges stay continuous. A change ramps across this one
++     * buffer, so leaving the window does not click. */
+     {
+-        const int vol = host_volume_get();
+-        if (vol < 100) {
+-            const float g = (float)vol / 100.0f;
+-            sdl_audio_gain_ramp(sdl_audio_buf, frames, g, g);
+-        }
++        static float s_gain = -1.0f;
++        const float gain = host_output_gain();
++        const float from = s_gain < 0.0f ? gain : s_gain;
++        if (from < 1.0f || gain < 1.0f)
++            sdl_audio_gain_ramp(sdl_audio_buf, frames, from, gain);
++        s_gain = gain;
+     }
+     if (legacy) {
+         /* T3 tap: the exact post-fade bytes handed to the host audio queue. */
+@@ -5970,7 +5978,7 @@ static void sdl_audio_update(int hard_mute_active, int turbo_sink_active) {
+             if (tail > buf_cap) tail = buf_cap;
+             /* An unmute ramp may still be in progress; start the down-ramp
+              * from its current gain so the edge stays continuous. */
+-            const float vol = (float)host_volume_get() / 100.0f;
++            const float vol = host_output_gain();
+             const float g0 = (1.0f - (float)sdl_audio_fadein_left
+                                      / (float)sdl_audio_fade_samples) * vol;
+             sdl_audio_fadein_left = 0;
+@@ -13480,6 +13488,9 @@ namespace {
+     std::string g_lnch_netplay_game_name;
+     int g_lnch_game_players = 2; /* from game.toml; lobby max_slots default */
+     std::filesystem::path g_lnch_settings_path;
++#if defined(RECOMP_LAUNCHER_HAS_PSX_DEFAULT_SETTINGS)
++    RecompLauncherCSettings g_lnch_default_settings{};  /* before settings.toml */
++#endif
+     std::string g_lnch_lobby_url;
+     RecompLauncherCNetplayLaunch g_lnch_pending_direct_launch{};
+     int g_lnch_lobby_input_delay = 6;
+@@ -19746,6 +19757,7 @@ static void recomp_overlay_detach(void) {
+ }
+ 
+ static void host_pause_service(void) {
++    if (!g_headless) psx_host_background_update(host_hotkey_input_focused());
+     if (!g_ovl_on) return;
+     mh_refresh_snapshot();
+     ovl_session_service();
+@@ -21209,6 +21221,19 @@ int main(int argc, char** argv) {
+                 game_config_path ? std::filesystem::path(game_config_path) : std::filesystem::path{}))
+             std::fprintf(stderr,"psxrecomp: legacy player settings were not preserved: %s\n",
+                          preservation_error.c_str());
++#if defined(RECOMP_LAUNCHER_HAS_PSX_DEFAULT_SETTINGS)
++        /* What a fresh install starts with, read before the player's file is
++         * layered on: the launcher's "Reset to defaults" goes back to it. */
++        g_lnch_default_settings.fullscreen     = g_fullscreen;
++        g_lnch_default_settings.window_width   = g_video_win_w;
++        g_lnch_default_settings.renderer       = g_video_renderer;
++        g_lnch_default_settings.render_thread  = g_render_thread ? 1 : 0;
++        g_lnch_default_settings.present_thread = g_present_thread ? 1 : 0;
++        g_lnch_default_settings.vsync          = psx_vsync_to_launcher(g_video_vsync);
++        g_lnch_default_settings.volume         = host_volume_get();
++        player_settings_set_defaults(player_settings_baseline(
++            fast_boot,bios_hle,bios_hle_keep_intro,resolved_audio_buffer_ms,memcard_dir));
++#endif
+         PSXRecompV4::UserSettings us =
+             PSXRecompV4::load_user_settings(settings_path);
+         if (us.has_volume) host_volume_set(us.volume);
+@@ -22118,6 +22143,9 @@ int main(int argc, char** argv) {
+                 (int)rui_lang_labels.size(),
+                 /*resume_netplay_room=*/0);
+             gi.discs = rui_discs.empty() ? nullptr : rui_discs.data();
++#if defined(RECOMP_LAUNCHER_HAS_PSX_DEFAULT_SETTINGS)
++            gi.psx_default_settings = &g_lnch_default_settings;
++#endif
+             gi.num_discs = (int)rui_discs.size();
+             launcher_boot_timing_mark("host:setup_checks_done");
+ #if defined(PSX_HAS_RECOMP_NET) && defined(PSX_HAS_LOBBY_CLIENT)
+@@ -23725,6 +23753,7 @@ session_reboot:
+      * through the gated wrapper so turbo mute/sink still apply. */
+     psx_set_midframe_audio_pump(sdl_audio_pump_midframe);
+     spu_set_output_gate(spu_output_suppressed);
++    psx_host_background_reset();   /* a new window has not had focus yet */
+     /* Establish the cycle-zero audio epoch before the first device deadline.
+      * Otherwise the first D-1 quiet-prefix service becomes the epoch and shifts
+      * every nominal 768-cycle sample boundary. */
+@@ -24943,6 +24972,9 @@ soft_return_lobby:
+             (int)rui_lang_labels.size(),
+             /*resume_netplay_room=*/rui_resume_room);
+         gi.discs = rui_discs.empty() ? nullptr : rui_discs.data();
++#if defined(RECOMP_LAUNCHER_HAS_PSX_DEFAULT_SETTINGS)
++        gi.psx_default_settings = &g_lnch_default_settings;
++#endif
+         gi.num_discs = (int)rui_discs.size();
+ 
+         char rui_out_disc[1024] = {0};
+diff --git a/runtime/src/mod_guest_services.c b/runtime/src/mod_guest_services.c
+index 37d0167..5342abf 100644
+--- a/runtime/src/mod_guest_services.c
++++ b/runtime/src/mod_guest_services.c
+@@ -207,6 +207,16 @@ int psx_mod_spu_private_voice_volume_owned(uint64_t owner,unsigned slot,uint16_t
+     return spu_private_voice_volume_owned(owner,slot,left,right);
+ }
+ 
++int psx_mod_spu_voice_group(unsigned voice,unsigned group,int now) {
++    if (psx_mod_host_output_scope()) return 0;
++    return spu_set_voice_group(voice,group,now);
++}
++int psx_mod_spu_cd_group(unsigned group) {
++    if (psx_mod_host_output_scope()) return 0;
++    return spu_set_cd_group(group);
++}
++int psx_mod_spu_group_volume(unsigned group,int percent) {return spu_set_group_volume(group,percent);}
++
+ int psx_mod_spu_upload(uint32_t spu_address, uint32_t guest_source,
+                        uint32_t bytes, int stop_after) {
+     if (psx_mod_host_output_scope()) return 0;
+diff --git a/runtime/src/mod_runtime.cpp b/runtime/src/mod_runtime.cpp
+index 62a93c5..c79fca0 100644
+--- a/runtime/src/mod_runtime.cpp
++++ b/runtime/src/mod_runtime.cpp
+@@ -1393,6 +1393,9 @@ int provider_feature_get(void*, int index, RecompLauncherCModFeature* out) {
+     }
+     out->enabled =
+         state().manager.feature_enabled(package->id, feature->id) ? 1 : 0;
++#if defined(RECOMP_LAUNCHER_HAS_MOD_DEFAULT_ENABLED)
++    out->default_enabled = feature->default_enabled ? 1 : 0;
++#endif
+ #if defined(RECOMP_LAUNCHER_HAS_MOD_VSYNC_OFF)
+     out->forces_vsync_off =
+         (feature->vsync_off ||
+diff --git a/runtime/src/spu.c b/runtime/src/spu.c
+index 464e539..b26d6c1 100644
+--- a/runtime/src/spu.c
++++ b/runtime/src/spu.c
+@@ -25,6 +25,7 @@
+ #include "psx_cycles.h"
+ #include "psx_board.h"
+ 
++#include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -50,6 +51,12 @@ static uint8_t private_modes[SPU_PRIVATE_VOICES];
+ static uint64_t private_owners[SPU_PRIVATE_VOICES];
+ static unsigned private_enabled;
+ static inline uint16_t voice_reg(int voice,int reg);
++/* Mix groups (spu.h). Host presentation, never guest state: not in the
++ * snapshot wire, and group 0 is always at its original level. */
++static uint8_t voice_group[SPU_VOICE_COUNT];        /* what is sounding now */
++static uint8_t voice_group_next[SPU_VOICE_COUNT];   /* from the next KEYON */
++static uint8_t cd_group;
++static _Atomic int group_percent[SPU_MIX_GROUPS] = {100, 100, 100, 100};
+ static uint32_t transfer_addr;
+ static uint32_t key_on_count;
+ static uint64_t render_frames;
+@@ -200,6 +207,36 @@ int spu_bind_next_voice_bank(unsigned voice,uint32_t bank) {
+     voices[voice].pending_bank=bank;return 1;
+ }
+ 
++int spu_set_voice_group(unsigned voice, unsigned group, int now) {
++    if (voice >= SPU_VOICE_COUNT || group >= SPU_MIX_GROUPS) return 0;
++    if (now) {
++        spu_catch_up();   /* samples owed so far belong to the old group */
++        voice_group[voice] = (uint8_t)group;
++    }
++    voice_group_next[voice] = (uint8_t)group;
++    return 1;
++}
++int spu_set_cd_group(unsigned group) {
++    if (group >= SPU_MIX_GROUPS) return 0;
++    if (group != cd_group) {
++        spu_catch_up();
++        cd_group = (uint8_t)group;
++    }
++    return 1;
++}
++int spu_set_group_volume(unsigned group, int percent) {
++    if (!group || group >= SPU_MIX_GROUPS) return 0;
++    atomic_store(&group_percent[group], percent < 0 ? 0 : percent > 100 ? 100 : percent);
++    return 1;
++}
++int spu_get_group_volume(unsigned group) {
++    return group < SPU_MIX_GROUPS ? atomic_load(&group_percent[group]) : 100;
++}
++/* 100 returns the volume untouched, so the original mix stays bit-exact. */
++static inline int16_t group_volume(int16_t volume, int percent) {
++    return percent == 100 ? volume : (int16_t)((int32_t)volume * percent / 100);
++}
++
+ static void spu_event_record(uint8_t kind, int voice, uint32_t addr) {
+     if (!PSX_HAS_DIAGNOSTIC_RINGS) return;
+     SpuEvent *e = &s_events[s_event_idx & (SPU_EVENT_CAP - 1u)];
+@@ -1051,6 +1088,7 @@ static void key_on(uint32_t mask) {
+         uint32_t bank=v->pending_bank;
+         memset(v, 0, sizeof(*v));
+         v->sample_bank=bank;
++        voice_group[i] = voice_group_next[i];
+         v->active = 1;
+         /* Address registers count 8-byte units but hardware ignores bit0
+          * — block fetches are 16-byte aligned (DuckStation Voice::KeyOn
+@@ -1177,6 +1215,9 @@ void spu_init(void) {
+     memset(private_regs,0,sizeof private_regs);memset(private_modes,0,sizeof private_modes);
+     memset(private_owners,0,sizeof private_owners);
+     private_enabled=0;
++    memset(voice_group, 0, sizeof(voice_group));
++    memset(voice_group_next, 0, sizeof(voice_group_next));
++    cd_group = 0;
+     memset(s_events, 0, sizeof(s_events));
+     transfer_addr = 0;
+     key_on_count = 0;
+@@ -1228,8 +1269,11 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
+     int cd_on    = (ctrl & 0x0001u) != 0;
+     int cd_rev   = cd_on && (ctrl & 0x0004u) != 0;  /* CD reverb send needs CD enable */
+     int rev_wren = (ctrl & 0x0080u) != 0;           /* reverb work-area write enable */
+-    int16_t cd_vol_l = cd_input_volume(spu_regs[reg_index(0x1F801DB0u)]);
+-    int16_t cd_vol_r = cd_input_volume(spu_regs[reg_index(0x1F801DB2u)]);
++    /* Group volumes scale each source's own volume, so its reverb send follows. */
++    int group_now[SPU_MIX_GROUPS];
++    for (int g = 0; g < SPU_MIX_GROUPS; g++) group_now[g] = atomic_load(&group_percent[g]);
++    int16_t cd_vol_l = group_volume(cd_input_volume(spu_regs[reg_index(0x1F801DB0u)]), group_now[cd_group]);
++    int16_t cd_vol_r = group_volume(cd_input_volume(spu_regs[reg_index(0x1F801DB2u)]), group_now[cd_group]);
+     uint32_t eon = (uint32_t)spu_regs[reg_index(0x1F801D98u)]
+                  | ((uint32_t)spu_regs[reg_index(0x1F801D9Au)] << 16);
+ 
+@@ -1408,6 +1452,10 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
+                     if (v == 3) v3_out = s;
+                     int16_t vl = chan_volume(voice_reg(v, 0), &sweep_voice_env[v][0]);
+                     int16_t vr = chan_volume(voice_reg(v, 1), &sweep_voice_env[v][1]);
++                    if (v < SPU_VOICE_COUNT) {
++                        vl = group_volume(vl, group_now[voice_group[v]]);
++                        vr = group_volume(vr, group_now[voice_group[v]]);
++                    }
+                     if (s_shadow_tap_on && f < SPU_SHADOW_TAP_FRAMES) {
+                         SpuShadowVoiceTap *t = &s_shadow_tap[f].voice[v];
+                         /* Tap keeps its historical 1.14 volume scale. */
+diff --git a/runtime/tests/test_host_overlay.c b/runtime/tests/test_host_overlay.c
+index 85bfa06..f023847 100644
+--- a/runtime/tests/test_host_overlay.c
++++ b/runtime/tests/test_host_overlay.c
+@@ -293,6 +293,54 @@ static void test_cmdline_quote(void) {
+     free(line);
+ }
+ 
++static void test_background(void) {
++    psx_host_pause_set_refuse_probe(refuse);
++    /* Default: nothing changes, focused or not. */
++    psx_host_background_update(1);
++    psx_host_background_update(0);
++    CHECK(psx_host_background_mode() == PSX_BACKGROUND_KEEP_PLAYING);
++    CHECK(!psx_host_background_muted() && psx_host_pause_depth() == 0);
++    /* Mute: only while away. */
++    psx_host_set_background_mode(PSX_BACKGROUND_MUTE);
++    CHECK(psx_host_background_muted() && psx_host_pause_depth() == 0);
++    psx_host_background_update(1);
++    CHECK(!psx_host_background_muted());
++    /* Pause: one push however many frames pass, one pop on return. */
++    psx_host_set_background_mode(PSX_BACKGROUND_PAUSE);
++    psx_host_background_update(0);
++    psx_host_background_update(0);
++    CHECK(psx_host_pause_depth() == 1 && psx_host_background_muted());
++    psx_host_background_update(1);
++    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
++    /* An open menu keeps its own pause. */
++    CHECK(psx_host_pause_push("overlay"));
++    psx_host_background_update(0);
++    CHECK(psx_host_pause_depth() == 2);
++    psx_host_background_update(1);
++    CHECK(psx_host_pause_depth() == 1);
++    psx_host_pause_pop();
++    /* Turned off while away: lets go at the next update. */
++    psx_host_background_update(0);
++    psx_host_set_background_mode(PSX_BACKGROUND_KEEP_PLAYING);
++    psx_host_background_update(0);
++    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
++    /* Netplay refuses the pause: silent instead, and nothing to pop. */
++    psx_host_set_background_mode(PSX_BACKGROUND_PAUSE);
++    refuse_on = 1;
++    psx_host_background_update(0);
++    CHECK(psx_host_pause_depth() == 0 && psx_host_background_muted());
++    refuse_on = 0;
++    psx_host_background_update(1);
++    /* A new session starts even if its window never had focus. */
++    psx_host_background_update(0);
++    psx_host_background_reset();
++    CHECK(psx_host_pause_depth() == 0);
++    psx_host_background_update(0);
++    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
++    psx_host_set_background_mode(99);
++    CHECK(psx_host_background_mode() == PSX_BACKGROUND_KEEP_PLAYING);
++}
++
+ int main(void) {
+     test_hud_lifetime();
+     test_hud_reentrant();
+@@ -303,6 +351,7 @@ int main(void) {
+     test_sink();
+     test_draw();
+     test_pause();
++    test_background();
+     printf("host_overlay_test: %s\n", g_fail ? "FAIL" : "ok");
+     return g_fail ? 1 : 0;
+ }
+diff --git a/runtime/tests/test_player_settings_provider.cpp b/runtime/tests/test_player_settings_provider.cpp
+index 2b33b57..76bd2cc 100644
+--- a/runtime/tests/test_player_settings_provider.cpp
++++ b/runtime/tests/test_player_settings_provider.cpp
+@@ -62,6 +62,7 @@ int main() {
+     RecompLauncherCModProvider original{};
+     original.feature_count=no_features;original.feature_get=no_feature;
+     original.feature_option_get=no_option;original.feature_set_option=no_set;original.feature_enable=no_enable;
++    player_settings_set_defaults(player_settings_baseline(false,false,false,100,"cards"));
+     player_settings_configure(path,player_settings_baseline(false,false,false,100,"cards"));
+     const auto* provider=player_settings_provider(&original);
+     assert(provider->feature_count(provider->ctx)==3);
+@@ -141,6 +142,14 @@ int main() {
+     bool intro=false;int audio=100;
+     apply_extra_player_settings(prefs,intro,audio);
+     assert(intro && audio==64 && controller_anti_deadzone==2048 && g_jogcon_ffb_invert && !g_title_select_shortcuts);
++    // A changed setting still says what the title started with.
++    for(int j=0;;++j) {
++        RecompLauncherCModOption option{};
++        assert(provider->feature_option_get(provider->ctx,kPlayerSettingsPackage,"display",j,&option));
++        if(std::strcmp(option.id,"video.antialiasing_mode")) continue;
++        assert(!std::strcmp(option.value,"fxaa_hq") && !std::strcmp(option.default_value,"off"));
++        break;
++    }
+     assert(g_video_post_aa==2 && g_video_bloom==0.75f && g_video_post_shader=="filters/test.pfx");
+     assert(g_video_ss_milli==1500 && g_title_ss_milli==1500 && g_title_resolution.supersample_milli==1500);
+     assert(g_video_dynres && g_title_resolution.dynamic_resolution && g_title_resolution.dynamic_resolution_min==PSX_IR_SCALE(2));
+diff --git a/runtime/tests/test_spu_mix_groups.c b/runtime/tests/test_spu_mix_groups.c
+new file mode 100644
+index 0000000..f80149d
+--- /dev/null
++++ b/runtime/tests/test_spu_mix_groups.c
+@@ -0,0 +1,156 @@
++/* Separate volumes (spu.h, Mix groups). The original mix must stay bit-exact
++ * at 100 percent, a group must move only its own sources (reverb send
++ * included), and a tag must wait for its KEYON. Includes src/spu.c directly. */
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include "../src/spu.c"
++uint64_t s_frame_count;
++static uint64_t guest_cycles;
++uint64_t psx_get_cycle_count(void) {return guest_cycles;}
++void audio_trace_pcm(int t,const int16_t *s,int n) {(void)t;(void)s;(void)n;}
++void audio_trace_event(uint16_t k,uint32_t a,uint32_t b) {(void)k;(void)a;(void)b;}
++void psx_irq_raise(uint32_t b,uint32_t d) {(void)b;(void)d;}
++uint32_t crc32_update(uint32_t c,const uint8_t *p,size_t n) {(void)p;(void)n;return c;}
++bool spu_shadow_enabled(void) {return false;}
++void spu_shadow_reset(void) {}
++void spu_shadow_process(int16_t *p,int n) {(void)p;(void)n;}
++#define CHECK(x) do {if(!(x)) {fprintf(stderr,"line %d: %s\n",__LINE__,#x);exit(1);}}while(0)
++
++enum { MUSIC = 1, EFFECTS = 2, VOICES = 3, FRAMES = 4096 };
++enum { WITH_MUSIC = 1, WITH_EFFECT = 2, WITH_CD = 4, WITH_REVERB = 8 };
++
++static void w16(uint32_t a, uint16_t v) { spu_write(a, v); }
++
++/* A looping note on voices 0 (music) and 1 (effect), and a CD line. */
++static void play(int what, int tag, int16_t *out) {
++    uint32_t rng = 12345;
++    guest_cycles = 0;
++    spu_init();
++    for (int i = 0; i < 16; i++) {
++        uint8_t *b = spu_ram + 0x2000 + i * 16;
++        b[0] = 0x02;
++        b[1] = i == 15 ? 3 : i == 0 ? 4 : 0;
++        for (int k = 2; k < 16; k++) b[k] = (uint8_t)((rng = rng * 1103515245u + 12345u) >> 16);
++    }
++    if (what & WITH_REVERB) {
++        w16(0x1F801DA2u, 0xF000);          /* mBASE */
++        w16(0x1F801D84u, 0x3000); w16(0x1F801D86u, 0x3000);
++        w16(0x1F801DC4u, 0x6000);          /* vIIR */
++        w16(0x1F801DC6u, 0x4000);          /* vCOMB1 */
++        for (uint32_t a = 0x1F801DD4u; a < 0x1F801DFCu; a += 2) w16(a, (uint16_t)(0x100 + (a & 0x7F)));
++        w16(0x1F801DFCu, 0x7FFF); w16(0x1F801DFEu, 0x7FFF);
++        w16(0x1F801D98u, 3);               /* EON: both voices */
++    }
++    w16(0x1F801D80u, 0x3FFF); w16(0x1F801D82u, 0x3FFF);
++    w16(0x1F801DB0u, 0x5000); w16(0x1F801DB2u, 0x5000);
++    w16(0x1F801DAAu, (uint16_t)(0xC001 | (what & WITH_REVERB ? 0x84 : 0)));
++    if (tag) {
++        CHECK(spu_set_voice_group(0, MUSIC, 0));
++        CHECK(spu_set_voice_group(1, EFFECTS, 0));
++        CHECK(spu_set_cd_group(VOICES));
++    }
++    for (int v = 0; v < 2; v++) {
++        const uint32_t r = 0x1F801C00u + (uint32_t)v * 16;
++        w16(r + 0, 0x1800); w16(r + 2, 0x1000);
++        w16(r + 4, (uint16_t)(v ? 0x1333 : 0x0C00));
++        w16(r + 6, 0x2000 >> 3);
++        w16(r + 8, 0x00FF); w16(r + 10, 0x0000);
++    }
++    uint16_t kon = (uint16_t)((what & WITH_MUSIC ? 1 : 0) | (what & WITH_EFFECT ? 2 : 0));
++    if (kon) w16(0x1F801D88u, kon);
++    if (what & WITH_CD) {
++        static int16_t cd[FRAMES * 2];
++        for (int i = 0; i < FRAMES * 2; i++)
++            cd[i] = (int16_t)((int)((rng = rng * 1103515245u + 12345u) >> 18) - 8192);
++        spu_cd_audio_push(cd, FRAMES);
++    }
++    guest_cycles += (uint64_t)FRAMES * SPU_CYCLES_PER_SAMPLE;
++    spu_catch_up();
++    CHECK(spu_output_pop(out, FRAMES) == FRAMES);
++}
++
++static void volumes(int music, int effects, int voice_lines) {
++    CHECK(spu_set_group_volume(MUSIC, music));
++    CHECK(spu_set_group_volume(EFFECTS, effects));
++    CHECK(spu_set_group_volume(VOICES, voice_lines));
++}
++static int loudest(const int16_t *s) {
++    int m = 0;
++    for (int i = 0; i < FRAMES * 2; i++) { int a = s[i] < 0 ? -s[i] : s[i]; if (a > m) m = a; }
++    return m;
++}
++
++static int16_t a[FRAMES * 2], b[FRAMES * 2];
++#define SAME() (memcmp(a, b, sizeof a) == 0)
++
++int main(void) {
++    const int all = WITH_MUSIC | WITH_EFFECT | WITH_CD;
++    for (int reverb = 0; reverb <= WITH_REVERB; reverb += WITH_REVERB) {
++        /* Tagged at 100 percent is the untagged mix, bit for bit. */
++        volumes(100, 100, 100);
++        play(all | reverb, 0, a);
++        CHECK(loudest(a) > 1000 && loudest(a) < 32767);
++        play(all | reverb, 1, b);
++        CHECK(SAME());
++        /* Each group at 0 leaves exactly the mix without that source. */
++        volumes(0, 100, 100);
++        play(all | reverb, 1, a);
++        volumes(100, 100, 100);
++        play((WITH_EFFECT | WITH_CD) | reverb, 1, b);
++        CHECK(SAME());
++        volumes(100, 0, 100);
++        play(all | reverb, 1, a);
++        volumes(100, 100, 100);
++        play((WITH_MUSIC | WITH_CD) | reverb, 1, b);
++        CHECK(SAME());
++        volumes(100, 100, 0);
++        play(all | reverb, 1, a);
++        volumes(100, 100, 100);
++        play((WITH_MUSIC | WITH_EFFECT) | reverb, 1, b);
++        CHECK(SAME());
++        /* All off is silence, and untagged sound ignores every volume. */
++        volumes(0, 0, 0);
++        play(all | reverb, 1, a);
++        CHECK(loudest(a) == 0);
++        play(all | reverb, 0, a);
++        volumes(100, 100, 100);
++        play(all | reverb, 0, b);
++        CHECK(SAME());
++    }
++    /* Half volume is about half as loud. */
++    play(WITH_MUSIC, 1, a);
++    volumes(50, 100, 100);
++    play(WITH_MUSIC, 1, b);
++    CHECK(abs(loudest(a) - 2 * loudest(b)) <= 4);
++
++    /* A tag waits for the KEYON, then stays for later ones. */
++    spu_init();
++    CHECK(spu_set_voice_group(5, EFFECTS, 0) && voice_group[5] == 0);
++    key_on(1u << 5);
++    CHECK(voice_group[5] == EFFECTS);
++    key_on(1u << 5);
++    CHECK(voice_group[5] == EFFECTS);
++    CHECK(spu_set_voice_group(5, MUSIC, 1) && voice_group[5] == MUSIC);
++    /* Neither tags nor volumes are guest state. */
++    const uint32_t n = spu_snapshot_bytes();
++    uint8_t *before = malloc(n), *after = malloc(n);
++    CHECK(before && after);
++    spu_snapshot_write(before);
++    CHECK(spu_set_voice_group(6, EFFECTS, 1) && spu_set_cd_group(VOICES));
++    volumes(10, 20, 30);
++    spu_snapshot_write(after);
++    CHECK(n == spu_snapshot_bytes() && !memcmp(before, after, n));
++    free(before); free(after);
++
++    CHECK(!spu_set_voice_group(SPU_VOICE_COUNT, MUSIC, 0) && !spu_set_voice_group(0, SPU_MIX_GROUPS, 0));
++    CHECK(!spu_set_cd_group(SPU_MIX_GROUPS));
++    CHECK(!spu_set_group_volume(0, 50) && !spu_set_group_volume(SPU_MIX_GROUPS, 50));
++    CHECK(spu_set_group_volume(MUSIC, 500) && spu_get_group_volume(MUSIC) == 100);
++    CHECK(spu_set_group_volume(MUSIC, -5) && spu_get_group_volume(MUSIC) == 0);
++    /* A new session forgets the tags and keeps the player's volumes. */
++    spu_init();
++    CHECK(!voice_group[6] && !cd_group && spu_get_group_volume(EFFECTS) == 20);
++    puts("spu mix groups: ok");
++    return 0;
++}

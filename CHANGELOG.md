@@ -7,9 +7,20 @@ All notable changes to Smashing are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- The launcher's Settings pages have a card that explains the option you're on.
+  For graphics options and 60 FPS it shows a before and after, drawn by the
+  launcher from your own disc: move the line across Nigel to compare.
+- **Reset to defaults** at the foot of every Settings and Mods page.
+- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
+  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
+- The crossroads' four views, read from your disc, beside its mod in the
+  launcher.
+- What's new, on the Play page.
+- **Menu size**, under Display: Normal, Large or Extra
+  large, for a 4K screen or the couch. It sizes the launcher too.
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
-  the launcher under Settings > General and in the game under F10 > General, has
+  the launcher under Mods > Forest crossroads and in the game under F10 > Mods, has
   three choices: *Comvee only* is the original game, and
   *Comvee first* and *Crossroads first* open both rooms, with Triangle to go
   back and forth. The one you put first is where you start and where you come
@@ -21,8 +32,26 @@ All notable changes to Smashing are recorded here. The format follows
   diagonally in the left and right views.
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
+- Hidden Finds: five more, from reading the game's code. Grin and Capybara It
+  gets a hundred ants ready and never draws one. The bongo drums turn out to be
+  written in two parts, and you can hear them with the second part held back and
+  with it brought in, the way Savannah Snarl's code would do it. The password
+  letters R to Z are drawn but can't be picked, Wild Things has a scene that
+  looks like a way to lose, and the ball was a trap for the Sphinx. Where
+  something is our guess, the tab says so.
+- Separate volumes for music, effects and voices, under Audio. They sit on
+  top of the main volume and the game's own Sound and Music options, and at 100
+  the mix is exactly the original's. Some short shouts are stored with the
+  effects and follow that one. Movies follow only the main volume, because
+  their music and voices are one recording.
+- *When you Alt+Tab*, under System: keep playing (as before), mute, or
+  pause until you come back.
 
 ### Changed
+- The Play page's title, Play button and switches are centered over the cards
+  below them.
+- The in-game menu (F10) looks like the launcher now, with the logo, the big
+  title, the handwriting and the same switches. Everything is where it was.
 - The analog stick is calmer. It used to press the D-pad at the slightest
   touch, and anything a little off straight became a diagonal. Now Eliza walks
   in any direction you point, with the game's own analog walking, in the levels
@@ -30,6 +59,19 @@ All notable changes to Smashing are recorded here. The format follows
   and straight and diagonal get equal room. Set the pad to Digital for the
   D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
+- The launcher's **Settings** and the in-game menu (F10) now have the same
+  sections, in the same order, with the same names: Display, Graphics, Audio,
+  System and Advanced. Every option has one home. The ones most players never
+  need are under Advanced.
+- Settings has a search box. Point at an option's name to read what it does, or
+  why it is greyed out.
+- PGXP is one choice instead of two switches: Off, On, Models only or Textures
+  only.
+- Hotkeys and the finer controller options moved to the **Controls** tab, and
+  the default card folder to **Memory Cards**.
+- The launcher's **Mods** tab looks and works like Settings: a tab for each
+  group, and every mod with its switch, what it does and its options.
+  Installing, versions and *Disable all* are under *Manage*.
 
 ### Fixed
 - Exclusive fullscreen: switching to another window no longer slows the game and

@@ -122,8 +122,8 @@ and update from DecompBuddy instead.
 
 Your memory cards are `saves/card1.mcd` and `saves/card2.mcd`, in the folder
 beside `SmashingRecomp.exe`, together with your settings (`settings.toml`,
-`smashing.ini`, `keybinds.ini`, `input.ini`). Updating from the launcher keeps
-all of them. If you update by hand, copy that folder and those files into the
+`smashing.ini`, `keybinds.ini`, `input.ini`, `menu.ini`). Updating from the
+launcher keeps all of them. If you update by hand, copy that folder and those files into the
 new version's folder before you play.
 
 ## Features
@@ -142,7 +142,7 @@ new version's folder before you play.
 - A memory card editor on the Memory Cards tab, for the saves on both cards
 - A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc,
   but in no level we could find, to turn around, zoom in on and watch walk. With
-  19 smaller finds under them, 40 moves, seven pictures, and tunes and sounds we
+  20 smaller finds under them, 40 moves, seven pictures, and tunes and sounds we
   couldn't find the game using, and notes on the rest. Read from your own disc, like the postcards
 - A play log for anyone who wants to help check those finds: turn it on under
   **Mods → Diagnostics → Play log**, play, and
@@ -176,6 +176,8 @@ new version's folder before you play.
 - Analog stick: Eliza walks any way you point, in the levels where the game has
   analog walking, and the stick is a steady D-pad everywhere else. Set
   the pad to Digital in the launcher if you want the D-pad version everywhere
+- Separate volumes for music, effects and voices, and a choice to mute or pause the game when you
+  Alt+Tab away: **F10 → Audio**. At their defaults nothing changes from the original
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
   **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated

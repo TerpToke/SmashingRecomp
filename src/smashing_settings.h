@@ -1,8 +1,8 @@
 // smashing_settings.h -- Smashing's own player settings (not the runtime's).
 //
 // Kept in smashing.ini next to the exe, beside the runtime's config.ini. The
-// game menu (F10) reads and writes them; every accessor is safe
-// from any thread.
+// launcher's Settings and the game menu (F10) read and write them; every
+// accessor is safe from any thread.
 #pragma once
 
 // Discord application ID for Rich Presence. It is public (it is not a
@@ -30,7 +30,7 @@ void smashing_set_overlay_mode(int mode);   // saves smashing.ini
 int  smashing_debug_panel(void);
 void smashing_set_debug_panel(int on);      // saves smashing.ini
 
-// GPU (F10 > Graphics > GPU): 0 Auto (the dedicated GPU unless the player
+// GPU (Graphics): 0 Auto (the dedicated GPU unless the player
 // picked one in Windows' graphics settings), 1 dedicated, 2 integrated.
 // Change it through smashing_gpu_set_choice (smashing_gpu.h), which also
 // tells Windows and the drivers.
@@ -41,3 +41,20 @@ void smashing_set_gpu_choice(int choice);   // saves smashing.ini
 // Lets Auto tell Smashing's own value from one the player set in Windows.
 int  smashing_gpu_pref_written(void);
 void smashing_set_gpu_pref_written(int pref);  // saves smashing.ini
+
+// Separate volumes (Audio), 0-100. They scale the game's own mix; 100,
+// the default, leaves it exactly as it was. Heard at once.
+enum { SMASHING_VOLUME_MUSIC = 0, SMASHING_VOLUME_EFFECTS = 1, SMASHING_VOLUME_VOICES = 2,
+       SMASHING_VOLUME_COUNT = 3 };
+int  smashing_volume(int which);
+void smashing_set_volume(int which, int percent);  // saves smashing.ini
+
+// While the game's window isn't the active one (System): default keep playing.
+enum { SMASHING_BACKGROUND_KEEP_PLAYING = 0, SMASHING_BACKGROUND_MUTE = 1,
+       SMASHING_BACKGROUND_PAUSE = 2 };
+int  smashing_background(void);
+void smashing_set_background(int mode);     // saves smashing.ini
+
+// The game waits while its menu (F10) is open. Default on.
+int  smashing_pause_in_menu(void);
+void smashing_set_pause_in_menu(int on);    // saves smashing.ini
