@@ -9,7 +9,7 @@ All notable changes to Smashing are recorded here. The format follows
 ### Added
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
-  the launcher under Settings > General and in the game under F10 > General, has
+  the launcher under Settings > System and in the game under F10 > System, has
   three choices: *Comvee only* is the original game, and
   *Comvee first* and *Crossroads first* open both rooms, with Triangle to go
   back and forth. The one you put first is where you start and where you come
@@ -30,9 +30,19 @@ All notable changes to Smashing are recorded here. The format follows
   and straight and diagonal get equal room. Turn it off in the **Mods** tab
   (Analog stick), or set the pad to Digital for the D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
-- The launcher's **Mods** tab now looks and works like Settings: sections on the
-  left, and every mod on one page with its switch, what it does and its options.
-  Installing, versions and *Disable all* are under *Manage*.
+- The launcher's **Settings** and the in-game menu (F10) now have the same
+  sections, in the same order, with the same names: Display, Graphics, Audio,
+  System and Advanced. Every option has one home. The ones most players never
+  need are under Advanced.
+- Settings has a search box. Point at an option's name to read what it does, or
+  why it is greyed out.
+- PGXP is one choice instead of two switches: Off, On, Models only or Textures
+  only.
+- Hotkeys and the finer controller options moved to the **Controls** tab, and
+  the default card folder to **Memory Cards**.
+- The launcher's **Mods** tab looks and works like Settings: a tab for each
+  group, and every mod with its switch and what it does. Installing, versions
+  and *Disable all* are under *Manage*.
 
 ### Fixed
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz

@@ -19,7 +19,7 @@
 
 namespace {
 
-// Off until the player turns it on (F10 > General): it shows their activity
+// Off until the player turns it on (F10 > System): it shows their activity
 // to their Discord friends, so it is opt-in like every outward-facing feature.
 std::atomic<int> g_discord{0};
 std::atomic<int> g_overlay{0};

@@ -9,13 +9,15 @@
 //    wants the full menu.
 // 2. Add our own rows (recomp-ui title rows, RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
 //    and lay out the whole menu (RECOMP_UI_PSX_MENU_HAS_LAYOUT, kLayout below),
-//    with section names that match the launcher's Settings page:
+//    with the section names, option names and order of the launcher's Settings
+//    page (its kPsxRows in recomp-ui's launcher_psx_settings.inc):
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
-//      General       pause in menu, home between countries, Discord status
-//      Display       window, VSync, 60 FPS, performance overlay
-//      Graphics      renderer, GPU, resolution, PGXP, filters, CRT
-//      Audio, Input
+//      Display       window, 60 FPS, VSync, performance overlay
+//      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
+//      Audio         volume
+//      System        home between countries, pause in menu, Discord status
+//      Advanced      controller port, render and present threads
 //      Debug tools   60 FPS panel, timing switches and the frame recorder
 //                    (smashing_gfxdebug.cpp)
 //    The overlay draws through the title HUD hooks in the same recomp-ui
@@ -78,11 +80,11 @@ const RecompRuntimeUiItem kRows[] = {
      "is loaded, drawn over the game. Compact is one line; Full adds the "
      "frame-time graph.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kOverlayChoices, 3, nullptr},
-    {"title.discord_status", "General", "Discord status",
+    {"title.discord_status", "System", "Discord status",
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.home", "General", "Home between countries",
+    {"title.home", "System", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "
      "crossroads: Triangle goes back and forth between it and the Comvee, and "
      "the one you put first is where you start and come back to. Same save "
@@ -115,37 +117,44 @@ const RecompRuntimeUiItem kRows[] = {
 #if defined(RECOMP_UI_PSX_MENU_HAS_LAYOUT)
 // The whole menu, top to bottom. Keys without "title." are recomp-ui's rows
 // (psx_menu_provider.cpp). A row recomp-ui adds later shows after these, in
-// the section it came with.
+// the section it came with. The third column is the launcher's name for a row
+// recomp-ui calls something else here.
+#if defined(RECOMP_RUNTIME_UI_PLACE_HAS_LABEL)
+#define SMASHING_ROW(key, section, label) {key, section, label}
+#else
+#define SMASHING_ROW(key, section, label) {key, section}
+#endif
 const RecompRuntimeUiPlace kLayout[] = {
-    {RECOMP_RUNTIME_UI_KEY_RESUME, "Game"},
-    {"system.restart_game", "Game"},
-    {"media.reinsert", "Game"},
-    {RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game"},
-    {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
-    {"title.level.*", nullptr},
-    {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "General"},
-    {"title.home", "General"},
-    {"title.discord_status", "General"},
-    {RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display"},
-    {RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display"},
-    {"graphics.vsync", "Display"},
-    {"title.fps60", "Display"},
-    {"title.perf_overlay", "Display"},
-    {"graphics.renderer", "Graphics"},
-    {"title.gpu", "Graphics"},
-    {"graphics.internal_resolution", "Graphics"},
-    {"graphics.pgxp", "Graphics"},
-    {"graphics.antialiasing", "Graphics"},
-    {"display.texture_filtering", "Graphics"},
-    {"display.smoothing", "Graphics"},
-    {"display.dithering", "Graphics"},
-    {"graphics.crt_filter", "Graphics"},
-    {"display.scanlines", "Graphics"},
-    {"graphics.render_thread", "Graphics"},
-    {"graphics.present_thread", "Graphics"},
-    {RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio"},
-    {"input.controller_port", "Input"},
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RESUME, "Game", nullptr),
+    SMASHING_ROW("system.restart_game", "Game", nullptr),
+    SMASHING_ROW("media.reinsert", "Game", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_QUIT, "Game", nullptr),
+    SMASHING_ROW("title.level.*", nullptr, nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display", "Window size"),
+    SMASHING_ROW("title.fps60", "Display", nullptr),
+    SMASHING_ROW("graphics.vsync", "Display", nullptr),
+    SMASHING_ROW("title.perf_overlay", "Display", nullptr),
+    SMASHING_ROW("graphics.internal_resolution", "Graphics", nullptr),
+    SMASHING_ROW("graphics.antialiasing", "Graphics", nullptr),
+    SMASHING_ROW("graphics.pgxp", "Graphics", "PGXP (steadier 3D)"),
+    SMASHING_ROW("display.texture_filtering", "Graphics", nullptr),
+    SMASHING_ROW("display.smoothing", "Graphics", nullptr),
+    SMASHING_ROW("display.dithering", "Graphics", nullptr),
+    SMASHING_ROW("graphics.crt_filter", "Graphics", nullptr),
+    SMASHING_ROW("display.scanlines", "Graphics", nullptr),
+    SMASHING_ROW("graphics.renderer", "Graphics", nullptr),
+    SMASHING_ROW("title.gpu", "Graphics", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio", nullptr),
+    SMASHING_ROW("title.home", "System", nullptr),
+    SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", nullptr),
+    SMASHING_ROW("title.discord_status", "System", nullptr),
+    SMASHING_ROW("input.controller_port", "Advanced", nullptr),
+    SMASHING_ROW("graphics.render_thread", "Advanced", nullptr),
+    SMASHING_ROW("graphics.present_thread", "Advanced", nullptr),
 };
+#undef SMASHING_ROW
 #endif
 
 // 60 FPS is a mod feature: its saved choice lives with the mods, so this row
@@ -159,7 +168,7 @@ void set_fps60(int on) {
 }
 
 // The home is an option of the crossroads mod, so this row and the launcher's
-// (Settings > General and the Mods page) are the same setting. mod_set saves it.
+// (Settings > System) are the same setting. mod_set saves it.
 void set_home(int home) {
     if (home < 0 || home >= SMASHING_HOME_COUNT || !g_host || !g_host->mod_set) return;
     smashing_crossroads_set_home(home);
