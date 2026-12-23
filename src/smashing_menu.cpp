@@ -12,7 +12,7 @@
 //    with section names that match the launcher's Settings page:
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
-//      General       pause in menu, Discord status
+//      General       pause in menu, home between countries, Discord status
 //      Display       window, VSync, 60 FPS, performance overlay
 //      Graphics      renderer, GPU, resolution, PGXP, filters, CRT
 //      Audio, Input
@@ -35,6 +35,7 @@
 #include "psx_menu_host.h"
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
+#include "smashing_crossroads.h"
 #include "smashing_gfxdebug.h"
 #include "smashing_gpu.h"
 #include "smashing_levelselect.h"
@@ -53,10 +54,11 @@ const PsxMenuHost *g_host = nullptr;  // set when the menu attaches
 std::atomic<int> g_fps60{0};          // the player's 60 FPS choice, as saved
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_HOME, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
        ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
+const char *const kHomeChoices[SMASHING_HOME_COUNT] = {"Comvee only", "Comvee first", "Crossroads first"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
@@ -80,6 +82,13 @@ const RecompRuntimeUiItem kRows[] = {
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
+    {"title.home", "General", "Home between countries",
+     "Comvee only is the original game. The other two open up the old forest "
+     "crossroads: Triangle goes back and forth between it and the Comvee, and "
+     "the one you put first is where you start and come back to. Same save "
+     "either way; it counts from your next trip. In the crossroads, press Start "
+     "and then Select to quit to the title menu.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_HOME_COUNT - 1, 1, kHomeChoices, SMASHING_HOME_COUNT, nullptr},
     // Debug tools: for looking into a 60 FPS problem, not for playing.
     {"title.gfx_panel", "Debug tools", "60 FPS panel",
      "Every 60 FPS readout in its own window on the left, apart from the "
@@ -115,6 +124,7 @@ const RecompRuntimeUiPlace kLayout[] = {
     {RECOMP_RUNTIME_UI_KEY_QUIT, "Game"},
     {"title.level.*", nullptr},
     {RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "General"},
+    {"title.home", "General"},
     {"title.discord_status", "General"},
     {RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display"},
     {RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display"},
@@ -148,6 +158,15 @@ void set_fps60(int on) {
                         on ? "true" : "false");
 }
 
+// The home is an option of the crossroads mod, so this row and the launcher's
+// Mods page are the same setting. mod_set saves it.
+void set_home(int home) {
+    if (home < 0 || home >= SMASHING_HOME_COUNT || !g_host || !g_host->mod_set) return;
+    smashing_crossroads_set_home(home);
+    g_host->mod_set(SMASHING_CROSSROADS_PACKAGE, SMASHING_CROSSROADS_FEATURE,
+                    SMASHING_CROSSROADS_OPTION, smashing_crossroads_home_value(home));
+}
+
 // The fixed rows, then one Level select row per level (smashing_level_entries
 // order). Built once, before the window opens; the menu keeps pointers into it.
 RecompRuntimeUiItem g_rows[ROW_FIXED_COUNT + SMASHING_LEVEL_COUNT];
@@ -175,6 +194,7 @@ int level_of(const RecompRuntimeUiItem *item) {
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &g_rows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
     if (item == &g_rows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
+    if (item == &g_rows[ROW_HOME]) { *out = smashing_crossroads_home(); return 1; }
     if (item == &g_rows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
     if (item == &g_rows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
     if (item == &g_rows[ROW_60FPS]) { *out = g_fps60.load(std::memory_order_relaxed); return 1; }
@@ -185,6 +205,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &g_rows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
     if (item == &g_rows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
+    if (item == &g_rows[ROW_HOME]) { set_home(value); return 1; }
     if (item == &g_rows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
     if (item == &g_rows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
     if (item == &g_rows[ROW_60FPS]) { set_fps60(value ? 1 : 0); return 1; }
@@ -210,7 +231,8 @@ int row_enabled(void *, const RecompRuntimeUiItem *item) {
     if (item == &g_rows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
     if (item == &g_rows[ROW_S60_TIMING] || item == &g_rows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
-    if (level_of(item) >= 0) return smashing_levelselect_enabled();
+    if (item == &g_rows[ROW_HOME]) return smashing_crossroads_enabled();
+    if (level_of(item) >= 0) return smashing_levelselect_can_go(level_of(item));
     return 1;
 }
 

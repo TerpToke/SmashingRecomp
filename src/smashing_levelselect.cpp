@@ -1,5 +1,5 @@
 // smashing_levelselect.cpp -- Level select (mod "Level select", Extras, on by
-// default). F10 > Level select lists 45 of the game's levels by country;
+// default). F10 > Level select lists all 46 of the game's levels by country;
 // pressing one sends the game there.
 //
 // It goes through the game's own path, the one its doors, maps and briefings
@@ -40,8 +40,11 @@
 //
 //   0x8001AFC0  set_lens(h): keeps h at 0x800C94E0, then SetGeomScreen(h)
 //
-// Nothing here writes game RAM itself; both calls are the game's own code.
+// Both calls are the game's own code. Level 36, the old forest crossroads, also
+// needs the fix in smashing_crossroads.cpp, or it crashes while it loads.
 #include "smashing_levelselect.h"
+
+#include "smashing_crossroads.h"
 
 #include "cpu_state.h"
 #include "mod_plugins.h"
@@ -134,6 +137,8 @@ const SmashingLevelEntry smashing_level_entries[SMASHING_LEVEL_COUNT] = {
      "Level 44 (COMV)."},
     {45, "title.level.45", "Level select/Maps and menus", "Title menu",
      "Level 45 (EXT)."},
+    {36, "title.level.36", "Level select/Maps and menus", "Forest crossroads",
+     "An early way to pick a country, left on the disc with no door to it. Level 36 (MENU)."},
     {35, "title.level.35", "Level select/Maps and menus", "Logos and intro",
      "Level 35 (TITL)."},
     {14, "title.level.14", "Level select/Golf test levels", "Golf test grid",
@@ -195,9 +200,13 @@ PSX_MOD_CONSTRUCTOR(smashing_levelselect_register) {
 }  // namespace
 
 int smashing_levelselect_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
-int smashing_levelselect_go(int level) {
-    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_IDS)
+int smashing_levelselect_can_go(int level) {
+    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_COUNT)
         return 0;
+    return level != SMASHING_LEVEL_CROSSROADS || smashing_crossroads_enabled();
+}
+int smashing_levelselect_go(int level) {
+    if (!smashing_levelselect_can_go(level)) return 0;
     g_pending.store(level, std::memory_order_relaxed);
     return 1;
 }

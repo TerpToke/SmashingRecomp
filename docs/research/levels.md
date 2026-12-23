@@ -16,12 +16,13 @@ of 20 bytes, each with a short name.
 | 0 to 34 | The playable chapters and their parts |
 | 14 (GEYX), 15 (GEYZ) | Golf test levels the developers left on the disc (below) |
 | 35 (TITL) | Boot logos and the intro; the boot code starts here |
-| 36 (MENU) | A menu level |
+| 36 (MENU) | The old forest crossroads for choosing a country (below) |
 | 37 to 43 | The seven country maps: AUS, BEL, CAN, COL, EGY, ICE, KEN |
 | 44 (COMV) | Inside the Comvee: the "Game Select" hub with the board of 14 photos and the world map |
 | 45 (EXT) | The title menu: logo, New Game, Load Game, Password |
 
-All 46 have been named and checked by loading each one.
+All 46 have been named. All but 36 were checked by loading each one; 36
+crashed the game until the fix described below.
 
 ## How the game changes level
 
@@ -91,6 +92,102 @@ into them has been found in normal play.
 
 Both look like the developers' test rooms for the golf game. The level select
 lists them under *Golf test levels*.
+
+## The old crossroads (level 36, MENU)
+
+Nothing in the finished game leads here, and the finished game can't load it.
+Seen on 2026-12-22, when picking it in Level select crashed the game; the rest
+of this section is read from the disc and the code.
+
+**Why it crashes.** The level places three things named `lev`, the country
+signs. The game's list of things (`0x8006226C`) has no `lev`. The lookup
+(`0x80031A00`) returns -1, and the set-up routine (`0x8001E3DC`) uses that as a
+row number without checking, so it reads the row in front of the list and calls
+address 0. The same bytes run on a PlayStation, so the original has the same
+fault. `lev` is the only name in all 46 levels that the list doesn't know.
+
+**The fix.** A hook on the set-up routine (`src/smashing_crossroads.cpp`) recognises `lev`, fills
+in the same fields and gives the sign routines that do nothing. The signs stand
+where the level puts them, but you can't see them: their board lies flat, so
+each camera sees it edge-on, and it is only about 22 pixels wide.
+
+**What is still there.**
+
+- Seven doors named `aus`, `bel`, `can`, `col`, `egy`, `ice` and `ken`, of the
+  same kind as every other door, so the game's own door code should lead to the
+  seven country maps.
+- Four cameras, each with its own Eliza, and the zones that switch between them.
+- Eliza's code for the maps and the Comvee (`0x801F69E0` and `0x801F7888` in
+  MENU.BIN) still checks for level 36 by number, to use the Comvee's wide lens
+  (192) on camera 1.
+- Nineteen `name` zones, numbered 1 to 7, in front of the paths. On the country
+  maps the same zones tell the sign `lev2` which place Eliza is facing.
+
+**What is gone.** The code that ran `lev`. `lev2` can't stand in for it: it
+only handles levels 37 to 43, and it expects a `room` zone that level 36 lacks.
+Without it nothing sets where the X button goes, so X takes its starting value,
+level 1 (Bamboo Baffle, part 2). Triangle goes to the Comvee, as on the maps.
+
+### Playing through it, our reconstruction
+
+`src/smashing_crossroads.cpp`, the mod *Forest crossroads* in Extras. F10 >
+General > *Home between countries*: Comvee only (the default, the original
+game), Comvee first, or Crossroads first. The hook sits at `0x8001D2D0` and
+changes the destination `go_to_level` left behind:
+
+| From | To, in the original | With the crossroads open |
+|---|---|---|
+| Title menu, ending, maps, chapters | Comvee | Crossroads, if that is first, on the camera that shows the country just left |
+| Comvee, Triangle | Title menu | Crossroads |
+| Crossroads, Triangle | Comvee | Comvee |
+| Crossroads, pause and Quit | Comvee | Title menu |
+
+- The save holds the 14 finished chapters, two volumes and one switch, and no
+  place, so both homes share it.
+- X goes to the level in Eliza's `+0x62`, and nowhere at 0. The mod fills in the
+  `name` zone's number plus 36, the country's map. In her code 43, Kenya's map,
+  stands for level 0, so a trip from here to level 0 is sent on to 43.
+- Camera 1 uses the wide lens (192). The mod puts 440 back on the way out.
+- The checkpoint box says "the forest" for "Commvee" when the crossroads is first.
+
+The routing, X and the text were run against the disc's own level data and
+program outside the game. None of it has been seen in the running game yet.
+
+### Crossroads signs, our reconstruction
+
+Part of the *Forest crossroads* mod, on when it is played through. It writes the
+country Eliza is facing on the blank red banner. The art and the places are the
+disc's; the code is ours.
+
+Read from the disc and the code:
+
+- One `lev` for each close-up camera (2, 3, 4), in that order in the level.
+  Each lands on the middle of the banner from its own camera: x 257, y 38 of
+  512 by 240.
+- One model, a flat board of 332 by 37 with seven pictures of 248 by 48:
+  Belize, Colombia, Egypt, Iceland, Kenya, Tasmania, Vancouver Island. A
+  thing's move (+0x46) picks the picture.
+- The `name` zones count in door order (`aus` 1 to `ken` 7). Eliza's code
+  (`0x801F7888`) hands the number to the sign, but looks for `lev2`.
+
+Guessed:
+
+- That the banner names the path you stand in front of, and is blank elsewhere.
+- The size and place. Every name has the same capital height, about 20 of 240
+  lines, and is centered on the banner. The finished country maps don't use
+  `lev2`'s own board (its start routine hides it for good); their names are
+  painted into the picture, with "Tasmania" about 236 pixels wide. Ours is
+  about 187, so every letter stays on the red of the ragged banner.
+- Standing the board up, square to its camera.
+
+Three pictures are touched up, in memory only. Belize's letters are empty
+outlines on the disc and are filled in black like the other six. Colombia's
+solid black background becomes see-through, and the red blot around its second
+"o" is cut down to an outline. Tasmania's loses a thin line around its edge.
+
+The logic was run against the level's own data for every camera and zone, and
+the result drawn over the backdrops. It has not been seen in the running game
+yet.
 
 ## Passwords and PPPP
 
