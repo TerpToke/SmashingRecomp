@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.diagnostics.playlog"
+version = "1.0.0"
+name = "Play log"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "play_log"
+name = "Play log"
+description = "Help check the Hidden Finds. Turn this on and just play. It notes what the game uses, adds it up over your sessions, and tells you if a lost find turns up after all. The result is hidden-finds-log.txt, beside the game, with a link for sending it in. Nothing is sent by itself, and the file holds nothing about you or your PC."
+group = "Diagnostics"
+default_enabled = false
+
+[[plugin]]
+feature = "play_log"
+id = "slus-01128.diagnostics.playlog"

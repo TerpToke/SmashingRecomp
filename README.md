@@ -136,10 +136,14 @@ new version's folder before you play.
   Controls, Memory Cards, Mods, Settings), the disc status and the window
   buttons, and every page sits in the same centred column at any size
 - A memory card editor on the Memory Cards tab, for the saves on both cards
-- A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc
-  but never used in a level, to turn around, zoom in on and watch walk, with
-  19 smaller finds under them, 40 moves and seven pictures the game never shows, tunes and
-  sounds it never seems to play, and notes on the rest. Read from your own disc, like the postcards
+- A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc,
+  but in no level we could find, to turn around, zoom in on and watch walk. With
+  18 smaller finds under them, 40 moves, three pictures, and tunes and sounds we
+  couldn't find the game using, and notes on the rest. Read from your own disc, like the postcards
+- A play log for anyone who wants to help check those finds: turn it on under
+  **Mods → Diagnostics → Play log**, play, and
+  [send us the file](https://github.com/TerpToke/SmashingRecomp/issues/new?template=play_log.yml)
+  if one turns up or you've finished a few levels. Off by default, and nothing is sent by itself
 
 **Picture**
 - Internal resolution from native up to 32×, starting at 4× on a new install

@@ -14,3 +14,4 @@ NotesDev/
 psx_freeze_heartbeat.json
 psx_last_run_report.json
 60fps-record-*
+__pycache__/

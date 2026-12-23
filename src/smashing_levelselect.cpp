@@ -1,5 +1,5 @@
 // smashing_levelselect.cpp -- Level select (mod "Level select", Extras, on by
-// default). F10 > Level select lists all 46 of the game's levels by country;
+// default). F10 > Level select lists 45 of the game's levels by country;
 // pressing one sends the game there.
 //
 // It goes through the game's own path, the one its doors, maps and briefings
@@ -134,8 +134,6 @@ const SmashingLevelEntry smashing_level_entries[SMASHING_LEVEL_COUNT] = {
      "Level 44 (COMV)."},
     {45, "title.level.45", "Level select/Maps and menus", "Title menu",
      "Level 45 (EXT)."},
-    {36, "title.level.36", "Level select/Maps and menus", "Menu",
-     "Level 36 (MENU)."},
     {35, "title.level.35", "Level select/Maps and menus", "Logos and intro",
      "Level 35 (TITL)."},
     {14, "title.level.14", "Level select/Golf test levels", "Golf test grid",
@@ -159,6 +157,8 @@ constexpr uint32_t entry_for(int level) { return level == kLevelThroneRoom ? 2 :
 
 std::atomic<int> g_enabled{0};
 std::atomic<int> g_pending{-1};
+unsigned g_jumps = 0;       // emulation thread only
+int g_jumped_to = -1;
 
 void on_frame_level_change(CPUState *cpu, uint32_t) {
     const uint32_t state = psx_mod_read_word(kLevelStatePtr);
@@ -168,6 +168,8 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
     // A change the game already started finishes first; ours waits a frame.
     if (psx_mod_read_word(state + 0x18) & 3u) return;
     if (!g_pending.compare_exchange_strong(level, -1)) return;  // re-picked meanwhile
+    ++g_jumps;
+    g_jumped_to = level;
     psx_mod_call_guest(cpu, kFnSetLens, cpu->gpr[31], kLensNormal, 0, 0, 0);
     psx_mod_call_guest(cpu, kFnGoToLevel, cpu->gpr[31], (uint32_t)level,
                        entry_for(level), 0, 0);
@@ -194,8 +196,12 @@ PSX_MOD_CONSTRUCTOR(smashing_levelselect_register) {
 
 int smashing_levelselect_enabled(void) { return g_enabled.load(std::memory_order_relaxed); }
 int smashing_levelselect_go(int level) {
-    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_COUNT)
+    if (!smashing_levelselect_enabled() || level < 0 || level >= SMASHING_LEVEL_IDS)
         return 0;
     g_pending.store(level, std::memory_order_relaxed);
     return 1;
+}
+unsigned smashing_levelselect_jumps(int *level) {
+    *level = g_jumped_to;
+    return g_jumps;
 }

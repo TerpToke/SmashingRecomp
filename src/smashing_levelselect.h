@@ -5,7 +5,8 @@
 extern "C" {
 #endif
 
-#define SMASHING_LEVEL_COUNT 46
+#define SMASHING_LEVEL_COUNT 45  /* rows: every level but 36, which can't load */
+#define SMASHING_LEVEL_IDS 46    /* the game's own numbers, 0 to 45 */
 
 // One row of the in-game menu's Level select page, in menu order.
 typedef struct SmashingLevelEntry {
@@ -23,6 +24,9 @@ int smashing_levelselect_enabled(void);
 // Ask the game to go to this level on its next frame. Returns 1 when queued,
 // 0 when the mod is off or the ID is out of range.
 int smashing_levelselect_go(int level);
+// How many jumps have been made since the game started, and where the last one
+// went. The play log uses it to tell a jump from the game's own way in.
+unsigned smashing_levelselect_jumps(int *level);
 
 #ifdef __cplusplus
 }

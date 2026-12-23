@@ -1,0 +1,27 @@
+name: Play log (Hidden Finds)
+description: You spotted a hidden find in the game, or you have a play log to share.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping. Every level you play makes the Hidden Finds surer.
+        Please never attach or link a disc image, BIOS or save from the original game.
+  - type: textarea
+    id: log
+    attributes:
+      label: Your play log
+      description: >-
+        Drag hidden-finds-log.txt in here. It is beside the game's exe. No log? Leave
+        this empty and tell us what you saw below. To make one, turn on Mods >
+        Diagnostics > Play log in the launcher and play.
+  - type: textarea
+    id: saw
+    attributes:
+      label: What did you see?
+      description: If you spotted a find in the game, which one, in which level, and what were you doing? A screenshot helps.
+  - type: input
+    id: version
+    attributes:
+      label: Smashing version
+      description: Shown in the launcher's header, or the release zip's name.
+      placeholder: v0.5.0
