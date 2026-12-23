@@ -51,7 +51,8 @@ All notable changes to Smashing are recorded here. The format follows
 - Crossroads signs, a mod in Extras, off by default. The old forest crossroads
   ("Menu" in Level select) has blank red banners. This writes the country
   Eliza is facing on them, using the seven signs left on your disc. It is our
-  reconstruction: when they appear and how big they are is our best guess.
+  reconstruction: when they appear and how big they are is our best guess, and
+  we filled in Belize's letters, which are only outlines on the disc.
 
 ### Fixed
 - Level select: picking *Menu*, the old forest crossroads, crashed the game.

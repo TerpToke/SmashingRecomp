@@ -11,7 +11,7 @@ game_id = "SLUS-01128"
 [[feature]]
 id = "crossroads_signs"
 name = "Crossroads signs (our reconstruction)"
-description = "The old forest crossroads has blank red banners, because the code that filled them in was cut from the game. This writes the country Eliza is facing on the banner, using the seven signs left on your disc. When they appear and how big they are is our best guess, not the developers' work. To get there: F10 > Level select > Maps and menus > Menu."
+description = "The old forest crossroads has blank red banners, because the code that filled them in was cut from the game. This writes the country Eliza is facing on the banner, using the seven signs left on your disc. When they appear and how big they are is our best guess, not the developers' work, and three of the signs are cleaned up. To get there: F10 > Level select > Maps and menus > Menu."
 group = "Extras"
 default_enabled = false
 

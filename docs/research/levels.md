@@ -148,16 +148,17 @@ Read from the disc and the code:
 Guessed:
 
 - That the banner names the path you stand in front of, and is blank elsewhere.
-- The size, 12 times the board. The finished country maps don't use `lev2`'s
-  own board (its start routine hides it for good); their names are painted into
-  the picture. "Tasmania" is about 236 pixels wide there and "Belize" about
-  150. At 12 times, the signs' own lettering comes out within a few pixels of
-  that, and fits inside the banner.
-- Standing the board up and turning it to its camera.
+- The size and place. Every name has the same capital height, about 20 of 240
+  lines, and is centered on the banner. The finished country maps don't use
+  `lev2`'s own board (its start routine hides it for good); their names are
+  painted into the picture, with "Tasmania" about 236 pixels wide. Ours is
+  about 187, so every letter stays on the red of the ragged banner.
+- Standing the board up, square to its camera.
 
-Colombia's picture has a solid black background and Tasmania's a thin line
-around its edge; the mod makes both see-through, in memory only. Belize's
-letters are hollow on the disc and stay so.
+Three pictures are touched up, in memory only. Belize's letters are empty
+outlines on the disc and are filled in black like the other six. Colombia's
+solid black background becomes see-through, and the red blot around its second
+"o" is cut down to an outline. Tasmania's loses a thin line around its edge.
 
 The logic was run against the level's own data for every camera and zone, and
 the result drawn over the backdrops. It has not been seen in the running game
