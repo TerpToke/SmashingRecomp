@@ -29,6 +29,7 @@ std::atomic<int> g_gpu{0};
 std::atomic<int> g_gpu_written{-1};
 std::atomic<int> g_volume[SMASHING_VOLUME_COUNT] = {{100}, {100}, {100}};
 std::atomic<int> g_background{SMASHING_BACKGROUND_KEEP_PLAYING};
+std::atomic<int> g_pause_in_menu{1};
 std::once_flag g_loaded;
 std::mutex g_save_lock;
 
@@ -90,6 +91,8 @@ void load() {
             g_volume[SMASHING_VOLUME_VOICES] = percent(v);
         else if (std::sscanf(line, " background = %d", &v) == 1)
             g_background = background(v);
+        else if (std::sscanf(line, " pause_in_menu = %d", &v) == 1)
+            g_pause_in_menu = v ? 1 : 0;
     }
     std::fclose(f);
 }
@@ -103,7 +106,7 @@ void save() {
     FILE *f = open_settings("wb");
 #endif
     if (!f) return;
-    std::fprintf(f, "; Smashing settings, written by the game menu (F10).\n");
+    std::fprintf(f, "; Smashing settings, written by the launcher and the game menu (F10).\n");
     std::fprintf(f, "discord = %d\n", g_discord.load());
     std::fprintf(f, "; performance overlay: 0 off, 1 compact, 2 full\n");
     std::fprintf(f, "overlay = %d\n", g_overlay.load());
@@ -119,6 +122,8 @@ void save() {
     std::fprintf(f, "volume_voices = %d\n", g_volume[SMASHING_VOLUME_VOICES].load());
     std::fprintf(f, "; when you Alt+Tab: 0 keep playing, 1 mute, 2 pause\n");
     std::fprintf(f, "background = %d\n", g_background.load());
+    std::fprintf(f, "; the game waits while its menu (F10) is open: 0 off, 1 on\n");
+    std::fprintf(f, "pause_in_menu = %d\n", g_pause_in_menu.load());
     std::fclose(f);
 }
 
@@ -213,4 +218,15 @@ const char *smashing_discord_app_id(void) {
         return v;
     }();
     return id.c_str();
+}
+
+int smashing_pause_in_menu(void) {
+    ensure_loaded();
+    return g_pause_in_menu.load();
+}
+
+void smashing_set_pause_in_menu(int on) {
+    ensure_loaded();
+    g_pause_in_menu = on ? 1 : 0;
+    save();
 }

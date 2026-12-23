@@ -7,7 +7,16 @@ All notable changes to Smashing are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Menu size**, under Display in the in-game menu (F10): Normal, Large or Extra
+- The launcher's Settings pages have a card that explains the option you're on.
+  For graphics options and 60 FPS it shows a before and after, drawn by the
+  launcher from your own disc: move the line across Nigel to compare.
+- **Reset to defaults** at the foot of every Settings and Mods page.
+- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
+  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
+- The crossroads' four views, read from your disc, beside its mod in the
+  launcher.
+- What's new, on the Play page.
+- **Menu size**, under Display: Normal, Large or Extra
   large, for a 4K screen or the couch. It sizes the launcher too.
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
@@ -30,12 +39,12 @@ All notable changes to Smashing are recorded here. The format follows
   letters R to Z are drawn but can't be picked, Wild Things has a scene that
   looks like a way to lose, and the ball was a trap for the Sphinx. Where
   something is our guess, the tab says so.
-- Separate volumes for music, effects and voices, under F10 > Audio. They sit on
+- Separate volumes for music, effects and voices, under Audio. They sit on
   top of the main volume and the game's own Sound and Music options, and at 100
   the mix is exactly the original's. Some short shouts are stored with the
   effects and follow that one. Movies follow only the main volume, because
   their music and voices are one recording.
-- *When you Alt+Tab*, also under F10 > Audio: keep playing (as before), mute, or
+- *When you Alt+Tab*, under System: keep playing (as before), mute, or
   pause until you come back.
 
 ### Changed

@@ -16,9 +16,8 @@
 //      Mods          home between countries (the Forest crossroads mod)
 //      Display       window, menu size, 60 FPS, VSync, performance overlay
 //      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
-//      Audio         volume, then music, effects and voices, mute or pause on Alt+Tab
-//                    (smashing_sound.cpp)
-//      System        pause in menu, Discord status
+//      Audio         volume, then music, effects and voices (smashing_sound.cpp)
+//      System        pause in menu, Alt+Tab, Discord status
 //      Advanced      controller port, render and present threads
 //      Debug tools   60 FPS panel, timing switches and the frame recorder
 //                    (smashing_gfxdebug.cpp)
@@ -26,7 +25,11 @@
 //    change (RECOMP_UI_PSX_MENU_HAS_TITLE_HUD). Without the layout support the
 //    rows still show, in recomp-ui's own order.
 //
-// Both must happen before the game window opens; static initializers do it.
+// 3. Put the rows a player may want before the game starts on the launcher's
+//    Settings pages too (kLauncherRows, recomp_ui_psx_launcher_rows.h): the
+//    same items, so the same names, words and saved values.
+//
+// All must happen before the game window opens; static initializers do it.
 // Compiles to nothing when recomp-ui is missing, and on SDL2, where the
 // provider cannot read keys and the framebuffer menu must stay in charge.
 #if defined(__has_include)
@@ -39,6 +42,9 @@
 #include "psx_menu_host.h"
 #include "recomp_runtime_ui.h"
 #include "recomp_ui_psx_menu.h"
+#if __has_include("recomp_ui_psx_launcher_rows.h")
+#include "recomp_ui_psx_launcher_rows.h"
+#endif
 #include "smashing_crossroads.h"
 #include "smashing_gfxdebug.h"
 #include "smashing_gpu.h"
@@ -49,6 +55,7 @@
 #include "smashing_sound.h"
 
 #include <atomic>
+#include <cstring>
 
 // The mod runtime's saved choice for a feature (psxrecomp mod_plugins.h).
 extern "C" int psx_mod_feature_selected(const char *package_id, const char *feature_id);
@@ -130,7 +137,7 @@ const RecompRuntimeUiItem kRows[] = {
      "have their music and voices in one recording, so they follow only the "
      "main volume.",
      RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
-    {"title.background", "Audio", "When you Alt+Tab",
+    {"title.background", "System", "When you Alt+Tab",
      "What the game does while another window is in front: keep playing, go "
      "quiet, or pause until you come back.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kBackgroundChoices, 3, nullptr},
@@ -174,8 +181,8 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW("title.volume_music", "Audio", nullptr),
     SMASHING_ROW("title.volume_effects", "Audio", nullptr),
     SMASHING_ROW("title.volume_voices", "Audio", nullptr),
-    SMASHING_ROW("title.background", "Audio", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", nullptr),
+    SMASHING_ROW("title.background", "System", nullptr),
     SMASHING_ROW("title.discord_status", "System", nullptr),
     SMASHING_ROW("input.controller_port", "Advanced", nullptr),
     SMASHING_ROW("graphics.render_thread", "Advanced", nullptr),
@@ -298,10 +305,52 @@ const RecompUiPsxTitleRows kTitleRows = {
 };
 #endif
 
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS)
+// The launcher's copies of rows above, by page and heading, with what a fresh
+// install starts with. Pause in menu is recomp-ui's own row in the game menu;
+// Smashing keeps its value (smashing_pause_in_menu) for both.
+const RecompRuntimeUiItem kPauseRow = {
+    RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", "Pause in menu",
+    "The game waits while its menu (F10) is open.",
+    RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr};
+const RecompUiPsxLauncherRow kLauncherRows[] = {
+    {kRows[ROW_GPU], "Hardware", SMASHING_GPU_AUTO},
+    {kRows[ROW_MUSIC], "Volumes", 100},
+    {kRows[ROW_EFFECTS], "Volumes", 100},
+    {kRows[ROW_VOICES], "Volumes", 100},
+    {kPauseRow, "While you play", 1},
+    {kRows[ROW_BACKGROUND], "While you play", SMASHING_BACKGROUND_KEEP_PLAYING},
+    {kRows[ROW_DISCORD], "While you play", 0},
+};
+// The game menu's item with the same key: its callbacks go by the item's place.
+const RecompRuntimeUiItem *menu_item(const RecompRuntimeUiItem *item) {
+    for (size_t i = 0; i < ROW_FIXED_COUNT; ++i)
+        if (!std::strcmp(g_rows[i].key, item->key)) return &g_rows[i];
+    return item;
+}
+void pause_changed(int on) { smashing_set_pause_in_menu(on); }
+int launcher_get(void *, const RecompRuntimeUiItem *item, int *out) {
+    if (!std::strcmp(item->key, kPauseRow.key)) { *out = smashing_pause_in_menu(); return 1; }
+    return row_get(nullptr, menu_item(item), out);
+}
+int launcher_set(void *, const RecompRuntimeUiItem *item, int value) {
+    if (!std::strcmp(item->key, kPauseRow.key)) { smashing_set_pause_in_menu(value); return 1; }
+    return row_set(nullptr, menu_item(item), value);
+}
+int launcher_enabled(void *, const RecompRuntimeUiItem *item) { return row_enabled(nullptr, menu_item(item)); }
+const RecompUiPsxLauncherRows kLauncherTable = {
+    kLauncherRows, sizeof kLauncherRows / sizeof kLauncherRows[0], nullptr,
+    launcher_get, launcher_set, launcher_enabled,
+};
+#endif
+
 // recomp-ui's provider, with an attach that also keeps the runtime's host (for
 // mod_set) and reads the saved 60 FPS choice for this session.
 int attach(void *ctx, void *window, void *gl, const PsxMenuHost *host) {
     g_host = host;
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS) && defined(RECOMP_UI_PSX_MENU_HAS_PAUSE_CHOICE)
+    recomp_ui_psx_menu_pause_in_menu(smashing_pause_in_menu(), pause_changed);
+#endif
     smashing_sound_apply();  // the background choice, even with no mods running
     g_fps60.store(psx_mod_feature_selected(SMASHING_SMOOTH60_PACKAGE, SMASHING_SMOOTH60_FEATURE),
                   std::memory_order_relaxed);
@@ -317,6 +366,9 @@ struct SmashingMenu {
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
         build_rows();
         recomp_ui_psx_menu_set_title_rows(&kTitleRows);
+#if defined(RECOMP_UI_HAS_PSX_LAUNCHER_ROWS)
+        recomp_ui_psx_launcher_set_rows(&kLauncherTable);
+#endif
 #endif
     }
 };
