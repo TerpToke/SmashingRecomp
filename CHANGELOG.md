@@ -21,6 +21,13 @@ All notable changes to Smashing are recorded here. The format follows
   diagonally in the left and right views.
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
+- Hidden Finds: five more, from reading the game's code. Grin and Capybara It
+  gets a hundred ants ready and never draws one. The bongo drums turn out to be
+  written in two parts, and you can hear them with the second part held back and
+  with it brought in, the way Savannah Snarl's code would do it. The password
+  letters R to Z are drawn but can't be picked, Wild Things has a scene that
+  looks like a way to lose, and the ball was a trap for the Sphinx. Where
+  something is our guess, the tab says so.
 
 ### Changed
 - The analog stick is calmer. It used to press the D-pad at the slightest

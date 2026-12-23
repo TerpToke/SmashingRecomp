@@ -40,6 +40,10 @@ REQUESTED = {
     'EL_VIN': '0 2 51-62 71-75 80', 'ARCTIC_DEBBIE': '0-12',
 }
 
+# Models the game does load, listed as finds for textures it never picks. The log
+# sees models and poses, not textures, so it can't tell those apart.
+IN_USE = {'PASSWORD.WDL'}
+
 
 def fnv(data):
     h = 0xCBF29CE484222325
@@ -220,7 +224,9 @@ def main():
         if not m:
             continue
         kind, f = m.group(1), [x.strip() for x in m.group(2).split(',')]
-        if kind in ('model', 'more'):
+        if kind in ('model', 'more') and by_offset[int(f[2], 0)] in IN_USE:
+            print(f'{f[0]}: left out, the game loads its model')
+        elif kind in ('model', 'more'):
             model_rows.append((signature[by_offset[int(f[2], 0)][:-4]], find('MODEL', f[0])))
         elif kind == 'move':
             name = by_offset[int(f[2], 0)][:-4]
@@ -236,7 +242,7 @@ def main():
             at = int(f[2], 0)
             picture_rows.append((fnv(baf[at:at + 64]), find('PICTURE', f[0])))
         elif kind == 'tune':
-            at = int(f[2], 0)
+            at = int(f[2].split()[0], 0)   # which parts play, and how fast, come after
             tune_rows.append((fnv(baf[at:at + 256]), find('TUNE', f[0])))
         elif kind == 'kit':
             vb, _, only = f[3].partition(' only ')
