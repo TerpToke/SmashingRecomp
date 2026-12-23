@@ -1,7 +1,8 @@
 # The analog stick
 
-Read from the game's code (main program and level overlays, SLUS-01128). Not
-yet confirmed in the running game.
+Read from the game's code (main program and level overlays, SLUS-01128). The
+new stick was played and approved in the running game on 23 December 2026; the
+per-level list below comes from the code only.
 
 ## What was wrong
 
