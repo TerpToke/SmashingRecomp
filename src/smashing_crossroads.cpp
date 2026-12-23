@@ -1,12 +1,13 @@
 // smashing_crossroads.cpp -- Play through the old forest crossroads, level 36
-// (MENU): the mod "Forest crossroads" in Extras. Four parts:
+// (MENU): the mod "Forest crossroads" in Extras. Five parts:
 //
 //   1. The fix that lets the room load. Works whenever the mod is on.
 //   2. Home: which room the game returns to between countries.
 //   3. X on a path goes to the country Eliza is facing.
 //   4. The signs: country names on the blank banners.
+//   5. Left and right follow the screen.
 //
-// Parts 2 to 4 only work once the player picks something other than "Comvee
+// Parts 2 to 5 only work once the player picks something other than "Comvee
 // only", the default. With that, the game and this room are as they are on the
 // disc. The choice can change at any time, and the next trip follows it. The
 // game's save doesn't hold where you are, so both homes share it.
@@ -65,21 +66,38 @@
 //
 // What is ours, a guess that fits the banner:
 //
-//   - that the banner names the path Eliza stands in front of, and is blank
-//     when she isn't in front of one. The zones point that way.
+//   - that the banner names the path Eliza stands in front of. The zones point
+//     that way. Between two zones it names the nearest path in the view, so a
+//     name is always up in the three close-up views, and X always has a place to
+//     go. On the country maps the game takes the name down there instead.
 //   - the size and place. Every name gets the same capital height, about 20 of
 //     the picture's 240 lines, and is centered on the banner. That is a little
 //     smaller than the names painted on the finished country maps, so nothing
 //     hangs over the banner's ragged edge.
-//   - standing the board up, square to its camera. As stored it lies flat, so
-//     the camera sees it edge-on.
+//   - turning the board square to its camera. As stored it stands upright and
+//     reads the right way round, but it is tiny: 21 by 2 of the picture's 512
+//     by 240 pixels.
 //   - touch-ups to three pictures, in memory only. Belize's letters are empty
 //     outlines on the disc and are filled in black like the other six.
 //     Colombia's solid black background becomes see-through, and the thick red
 //     blot around its second "o" is cut down to an outline. Tasmania's loses a
 //     thin line around its edge.
 //
+// In a model x runs to the left as you look at it, y in depth and z up. The game
+// turns that into its own axes as it draws, and turns the finished picture half
+// way round (0x80017FE8), so its view matrix looks upside down.
+//
 // A save state keeps the signs as they were when it was made.
+//
+// WALKING. Eliza's code turns the pad or the stick into a point to walk to, by
+// the level's axes: right is always +x and up always -z. In the middle view that
+// is right and up on the screen, but the left and right views are turned 36
+// degrees, so there she walks diagonally. That is how the game was made. Here the
+// point is turned the same way as the camera, as Eliza's code measures how far
+// off it is:
+//
+//   0x8001FEE0  distance between two points (a0, a1); called at 0x801F7130
+//   0x800C9510  the view: the first row is the screen's x, times 1.6
 //
 // The signs and X are done at the game's picture flip, after this frame's
 // drawing and before a queued camera change takes effect:
@@ -118,6 +136,11 @@ constexpr uint32_t kFnFrameLevelChange = 0x8001D2D0u;
 constexpr uint32_t kFnSetLens = 0x8001AFC0u;
 constexpr uint32_t kLensNormal = 440;
 
+constexpr uint32_t kFnDistance = 0x8001FEE0u;
+constexpr uint32_t kElizaWalksReturn = 0x801F7138u;  // back from there to Eliza's code
+constexpr uint32_t kView = 0x800C9510u;
+constexpr int64_t kViewXLength = 0x1999;  // of its first row
+
 constexpr uint32_t kFnSetUpThing = 0x8001E3DCu;
 constexpr uint32_t kFnDrawThing = 0x8001E2E4u;    // draws a thing's model; the game's default
 constexpr uint32_t kFnDoNothing = 0x80031854u;    // jr $ra
@@ -152,10 +175,8 @@ constexpr uint32_t kPictureBelize = 0;
 constexpr uint32_t kPictureColombia = 1;
 constexpr uint32_t kPictureTasmania = 5;
 
-// Which way each sign turns to face its camera (4096 is a full turn), and how
-// far it leans back to stay square to it: the cameras look down at the paths.
+// Which way each sign turns to face its camera (4096 is a full turn).
 constexpr int16_t kSignHeading[kSigns] = {408, -7, -416};
-constexpr int kSignLean[kSigns] = {66, 57, 57};  // depth for each 256 of height
 
 // Where the letters are in each picture, in pixels, and how tall its capital
 // is. Pictures are stored bottom row first, and so are bottom and top here.
@@ -181,6 +202,10 @@ constexpr int kPixelHigh = 318;
 // Tasmania, Vancouver Island.
 constexpr uint8_t kPictureForZone[8] = {0, 5, 0, 6, 1, 2, 3, 4};
 
+// The paths each close-up view shows. Canada and Egypt are each in two.
+struct Paths { uint32_t first, last; };
+constexpr Paths kPathsInView[kSigns] = {{1, 3}, {3, 5}, {5, 7}};
+
 bool in_ram(uint32_t p, uint32_t size) {
     return p >= 0x80010000u && p < 0x80200000u && size <= 0x80200000u - p && !(p & 3u);
 }
@@ -198,14 +223,38 @@ bool named(uint32_t p, const char *text) {
 // The game ends the list at a size whose low byte is 0.
 bool more_records(uint32_t r) { return in_ram(r, 0x90) && psx_mod_read_byte(r); }
 
-bool zone_holds(uint32_t zone, const int32_t at[3]) {
+// How far a place is from a zone, squared; 0 inside it.
+int64_t distance_to_zone(uint32_t zone, const int32_t at[3]) {
+    int64_t sum = 0;
     for (uint32_t i = 0; i < 3; ++i) {
-        const int32_t from_center = at[i] - read_s32(zone + 0x08 + 4 * i);
-        if (from_center < read_s32(zone + 0x14 + 8 * i) ||
-            from_center > read_s32(zone + 0x18 + 8 * i))
-            return false;
+        const int64_t from_center = (int64_t)at[i] - read_s32(zone + 0x08 + 4 * i);
+        const int64_t low = read_s32(zone + 0x14 + 8 * i), high = read_s32(zone + 0x18 + 8 * i);
+        const int64_t off = from_center < low    ? low - from_center
+                            : from_center > high ? from_center - high
+                                                 : 0;
+        sum += off * off;
     }
-    return true;
+    return sum;
+}
+
+// The path Eliza is at in a close-up view: the zone she is in, or else the
+// nearest one of a path the view shows. Where two zones overlap the last one
+// counts, as in Eliza's code.
+uint32_t path_at(uint32_t records, int camera, const int32_t at[3]) {
+    const Paths &view = kPathsInView[camera - kFirstSignCamera];
+    uint32_t path = 0;
+    int64_t nearest = 0;
+    for (uint32_t r = records; more_records(r); r += psx_mod_read_word(r)) {
+        if (psx_mod_read_half(r + 4) != kTypeZone || psx_mod_read_word(r + 0x2C) != kZoneNamed ||
+            !named(r + 0x34, "name"))
+            continue;
+        const uint32_t number = psx_mod_read_word(r + 0x4C);
+        if (number < 1 || number > 7) continue;
+        const int64_t distance = distance_to_zone(r, at);
+        if (distance && (number < view.first || number > view.last)) continue;
+        if (!path || distance < nearest || !distance) path = number, nearest = distance;
+    }
+    return path;
 }
 
 uint8_t get_pixel(uint32_t pixels, int x, int y) {
@@ -265,9 +314,9 @@ void clear_edge(uint32_t pixels) {
     for (int y = 0; y < kHeight; ++y) set_pixel(pixels, 0, y, 0), set_pixel(pixels, kWidth - 1, y, 0);
 }
 
-// Puts one picture's letters on the board and stands it up. All three signs
+// Puts one picture's letters on the board, at the banner's size. All three signs
 // share the one model, which works because only one shows at a time.
-bool set_board(uint32_t sign, uint32_t picture, int lean) {
+bool set_board(uint32_t sign, uint32_t picture) {
     const uint32_t slot = psx_mod_read_word(sign + 0x2C);
     if (slot >= 100) return false;
     const uint32_t model = psx_mod_read_word(kModels + 4 * slot);
@@ -302,12 +351,12 @@ bool set_board(uint32_t sign, uint32_t picture, int lean) {
     // picture's pixels 0 to 246 across and 0 to 46 up.
     const Lettering &l = kLettering[picture];
     for (int c = 0; c < 4; ++c) {
-        const int x = ((c & 1 ? 2 * 246 : 0) - l.left - l.right) * kPixelWide / (2 * l.capital);
-        const int y = ((c & 2 ? 2 * 46 : 0) - l.bottom - l.top) * kPixelHigh / (2 * l.capital);
+        const int x = (l.left + l.right - (c & 1 ? 2 * 246 : 0)) * kPixelWide / (2 * l.capital);
+        const int z = ((c & 2 ? 2 * 46 : 0) - l.bottom - l.top) * kPixelHigh / (2 * l.capital);
         const uint32_t at = corners + 8 * (uint32_t)c;
         psx_mod_write_half(at, (uint16_t)x);
-        psx_mod_write_half(at + 2, (uint16_t)y);
-        psx_mod_write_half(at + 4, (uint16_t)(-y * lean / 256));
+        psx_mod_write_half(at + 2, 0);
+        psx_mod_write_half(at + 4, (uint16_t)z);
     }
     return true;
 }
@@ -474,17 +523,10 @@ void on_flip(CPUState *, uint32_t) {
     if (eliza && camera >= kFirstSignCamera && !psx_mod_read_word(kCameraQueued)) {
         const int32_t at[3] = {read_s32(eliza + 0x1C), read_s32(eliza + 0x20),
                                read_s32(eliza + 0x24)};
-        for (uint32_t r = records; more_records(r); r += psx_mod_read_word(r)) {
-            // Where two overlap the last one counts, as in Eliza's code.
-            if (psx_mod_read_half(r + 4) == kTypeZone &&
-                psx_mod_read_word(r + 0x2C) == kZoneNamed && named(r + 0x34, "name") &&
-                zone_holds(r, at))
-                number = psx_mod_read_word(r + 0x4C);
-        }
-        if (number > 7) number = 0;
+        number = path_at(records, camera, at);
     }
 
-    // X goes where the banner says, and nowhere when it is blank. Once she is
+    // X goes where the banner says, and nowhere in the overview. Once she is
     // leaving, +0x62 is the trip under way.
     if (eliza) {
         const uint32_t doing = psx_mod_read_half(eliza + 0x5E);
@@ -500,13 +542,37 @@ void on_flip(CPUState *, uint32_t) {
         // one frame, so 60 FPS doesn't blend two sizes of board.
         const bool renamed = !(flags & kHidden) && psx_mod_read_half(signs[i] + 0x46) != picture;
         const bool show = number && camera == kFirstSignCamera + i && !renamed &&
-                          set_board(signs[i], picture, kSignLean[i]);
+                          set_board(signs[i], picture);
         psx_mod_write_word(signs[i] + 0x88, show ? flags & ~kHidden : flags | kHidden);
         if (!show) continue;
         psx_mod_write_half(signs[i] + 0x44, 0);
         psx_mod_write_half(signs[i] + 0x46, (uint16_t)picture);
         psx_mod_write_half(signs[i] + 0x5C, (uint16_t)kSignHeading[i]);
     }
+}
+
+void on_distance(CPUState *cpu, uint32_t) {
+    if (cpu->gpr[31] != kElizaWalksReturn ||
+        g_home.load(std::memory_order_relaxed) == SMASHING_HOME_COMVEE_ONLY)
+        return;
+    const uint32_t state = psx_mod_read_word(kLevelStatePtr);
+    if (!in_ram(state, 0x20) || psx_mod_read_byte(state + 1) != kLevelCrossroads) return;
+    const uint32_t here = cpu->gpr[4], there = cpu->gpr[5];
+    if (!in_ram(here, 12) || !in_ram(there, 12)) return;
+
+    // Where right on the screen points in the level. The view's x runs the other way.
+    const int64_t right_x = -(int64_t)(int16_t)psx_mod_read_half(kView);
+    const int64_t right_z = -(int64_t)(int16_t)psx_mod_read_half(kView + 4);
+    const int64_t length = right_x * right_x + right_z * right_z;
+    constexpr int64_t kWanted = kViewXLength * kViewXLength;
+    if (length < kWanted * 9 / 10 || length > kWanted * 11 / 10) return;  // not a view yet
+
+    const int64_t x = (int64_t)read_s32(there) - read_s32(here);
+    const int64_t z = (int64_t)read_s32(there + 8) - read_s32(here + 8);
+    psx_mod_write_word(there, (uint32_t)(read_s32(here) +
+                                         (int32_t)((x * right_x - z * right_z) / kViewXLength)));
+    psx_mod_write_word(there + 8, (uint32_t)(read_s32(here + 8) +
+                                             (int32_t)((x * right_z + z * right_x) / kViewXLength)));
 }
 
 int home_from(const char *value) {
@@ -543,6 +609,7 @@ PSX_MOD_CONSTRUCTOR(smashing_crossroads_register) {
     psx_mod_register_function_entry_plugin(kPluginId, kFnSetUpThing, on_set_up_thing);
     psx_mod_register_function_entry_plugin(kPluginId, kFnFrameLevelChange, on_frame_level_change);
     psx_mod_register_function_entry_plugin(kPluginId, kFnFlip, on_flip);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnDistance, on_distance);
 }
 
 }  // namespace

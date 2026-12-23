@@ -108,8 +108,8 @@ fault. `lev` is the only name in all 46 levels that the list doesn't know.
 
 **The fix.** A hook on the set-up routine (`src/smashing_crossroads.cpp`) recognises `lev`, fills
 in the same fields and gives the sign routines that do nothing. The signs stand
-where the level puts them, but you can't see them: their board lies flat, so
-each camera sees it edge-on, and it is only about 22 pixels wide.
+where the level puts them, but you can hardly see them: their board is only
+about 21 by 2 of the picture's 512 by 240 pixels.
 
 **What is still there.**
 
@@ -150,8 +150,16 @@ changes the destination `go_to_level` left behind:
 - Camera 1 uses the wide lens (192). The mod puts 440 back on the way out.
 - The checkpoint box says "the forest" for "Commvee" when the crossroads is first.
 
-The routing, X and the text were run against the disc's own level data and
-program outside the game. None of it has been seen in the running game yet.
+- Left and right follow the screen. Eliza's code (`0x801F702C` to `0x801F712C`)
+  takes the pad and the stick along the level's axes, right as +x and up as -z.
+  The middle view looks along them, but the left and right views are turned 36
+  degrees, so there she walks diagonally in the original. The mod turns the point
+  she walks to by the camera, where her code measures how far off it is
+  (`0x8001FEE0`, called at `0x801F7130`).
+
+The routing, X, the text and the walking were run against the disc's own level
+data and program outside the game. The trips were then seen working in the game
+on 2026-12-22.
 
 ### Crossroads signs, our reconstruction
 
@@ -172,22 +180,27 @@ Read from the disc and the code:
 
 Guessed:
 
-- That the banner names the path you stand in front of, and is blank elsewhere.
+- That the banner names the path you stand in front of, and between two zones the
+  nearest path in the view. On the country maps the game takes the name down
+  between zones.
 - The size and place. Every name has the same capital height, about 20 of 240
   lines, and is centered on the banner. The finished country maps don't use
   `lev2`'s own board (its start routine hides it for good); their names are
   painted into the picture, with "Tasmania" about 236 pixels wide. Ours is
   about 187, so every letter stays on the red of the ragged banner.
-- Standing the board up, square to its camera.
+- Turning the board square to its camera.
 
 Three pictures are touched up, in memory only. Belize's letters are empty
 outlines on the disc and are filled in black like the other six. Colombia's
 solid black background becomes see-through, and the red blot around its second
 "o" is cut down to an outline. Tasmania's loses a thin line around its edge.
 
-The logic was run against the level's own data for every camera and zone, and
-the result drawn over the backdrops. It has not been seen in the running game
-yet.
+In a model x runs to the left as you look at it, y in depth and z up, and the
+game turns the finished picture half way round as it draws (`0x80017FE8`). The
+first version missed that, and in the game its names were upside down and
+squashed. The corners now come from the game's own drawing code, run outside the
+game on the level's data; the same run gives the upside-down names for the first
+version. The new names have not been seen in the running game yet.
 
 ## Passwords and PPPP
 

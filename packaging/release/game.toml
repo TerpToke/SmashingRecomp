@@ -48,11 +48,11 @@ strict = true
 # See src/smashing_smooth60.cpp and docs/research/60fps.md.
 # Level select (mod, Extras): the per-frame level-change check.
 # See src/smashing_levelselect.cpp.
-# Forest crossroads (mod, Extras): setting up its signs, trips and banners.
+# Forest crossroads (mod, Extras): its signs, trips, banners and walking.
 # See src/smashing_crossroads.cpp.
 # Play log (mod, Diagnostics, off by default): what the game loads and shows.
 # See src/smashing_playlog.cpp.
-mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FC74", "0x8001FDAC", "0x800121E8", "0x80025B94", "0x80047930", "0x80047C30", "0x80049EE0", "0x8005443C"]
+mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FEE0", "0x8001FC74", "0x8001FDAC", "0x800121E8", "0x80025B94", "0x80047930", "0x80047C30", "0x80049EE0", "0x8005443C"]
 mod_instruction_sites = [
   # drawing: ordering-table links
   "0x800184EC", "0x80018580", "0x8001873C", "0x80018798", "0x8001880C", "0x800188A0",

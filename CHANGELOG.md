@@ -16,6 +16,8 @@ All notable changes to Smashing are recorded here. The format follows
   any time. The room and its art are the original's. The way there and back, and
   the country names on its banners, are our reconstruction. We also cleaned up
   three of the names, such as Belize's, which is only outlines on the disc.
+  Left and right follow the screen in there. In the original room she walks
+  diagonally in the left and right views.
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
 
