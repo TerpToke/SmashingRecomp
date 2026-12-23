@@ -73,13 +73,16 @@ mod_instruction_sites = [
 window_title = "Smashing! The Wild Thornberrys: Animal Adventures Recompiled"
 memcard_dir = "saves"
 overlay_cache = true
+# Built-in parts that run as packages (mods/preloaded, hidden = true) are not mods
+# to the player: the Mods tab never lists them.
+hide_hidden_mod_features = true
 
 [video]
 renderer = "opengl"
 aspect_ratio = "4:3"
 
 [controller]
-# DualShock. The Analog stick mod sends the real stick only where the game walks with it.
+# DualShock. src/smashing_stick.cpp sends the real stick only where the game walks with it.
 default_mode = "analog"
 
 # Online mount gate: digests + track count + optional TOC fingerprint

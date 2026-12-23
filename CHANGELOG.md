@@ -27,8 +27,8 @@ All notable changes to Smashing are recorded here. The format follows
   touch, and anything a little off straight became a diagonal. Now Eliza walks
   in any direction you point, with the game's own analog walking, in the levels
   that have it. In the rest, and in menus, the stick needs a real push
-  and straight and diagonal get equal room. Turn it off in the **Mods** tab
-  (Analog stick), or set the pad to Digital for the D-pad version everywhere.
+  and straight and diagonal get equal room. Set the pad to Digital for the
+  D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
 
 ### Fixed

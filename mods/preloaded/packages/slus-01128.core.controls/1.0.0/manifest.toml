@@ -1,0 +1,23 @@
+# Not a mod: the game's own controls. Smashing's hooks into the game only run
+# from a package, so this one is always on, hidden, and never offered to the
+# player ([runtime] hide_hidden_mod_features in game.toml).
+format_version = 5
+id = "slus-01128.core.controls"
+version = "1.0.0"
+name = "Controls"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "analog_stick"
+name = "Analog stick"
+description = "Built in: the analog stick."
+default_enabled = true
+hidden = true
+
+[[plugin]]
+feature = "analog_stick"
+id = "slus-01128.core.controls"
