@@ -13,10 +13,11 @@
 //    page (its kPsxRows in recomp-ui's launcher_psx_settings.inc):
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
+//      Mods          home between countries (the Forest crossroads mod)
 //      Display       window, 60 FPS, VSync, performance overlay
 //      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
 //      Audio         volume
-//      System        home between countries, pause in menu, Discord status
+//      System        pause in menu, Discord status
 //      Advanced      controller port, render and present threads
 //      Debug tools   60 FPS panel, timing switches and the frame recorder
 //                    (smashing_gfxdebug.cpp)
@@ -84,7 +85,7 @@ const RecompRuntimeUiItem kRows[] = {
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
-    {"title.home", "System", "Home between countries",
+    {"title.home", "Mods", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "
      "crossroads: Triangle goes back and forth between it and the Comvee, and "
      "the one you put first is where you start and come back to. Same save "
@@ -131,6 +132,7 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_QUIT, "Game", nullptr),
     SMASHING_ROW("title.level.*", nullptr, nullptr),
+    SMASHING_ROW("title.home", "Mods", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display", "Window size"),
     SMASHING_ROW("title.fps60", "Display", nullptr),
@@ -147,7 +149,6 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW("graphics.renderer", "Graphics", nullptr),
     SMASHING_ROW("title.gpu", "Graphics", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio", nullptr),
-    SMASHING_ROW("title.home", "System", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", nullptr),
     SMASHING_ROW("title.discord_status", "System", nullptr),
     SMASHING_ROW("input.controller_port", "Advanced", nullptr),
@@ -168,7 +169,7 @@ void set_fps60(int on) {
 }
 
 // The home is an option of the crossroads mod, so this row and the launcher's
-// (Settings > System) are the same setting. mod_set saves it.
+// (Mods > Forest crossroads) are the same setting. mod_set saves it.
 void set_home(int home) {
     if (home < 0 || home >= SMASHING_HOME_COUNT || !g_host || !g_host->mod_set) return;
     smashing_crossroads_set_home(home);

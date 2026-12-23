@@ -11,7 +11,7 @@ game_id = "SLUS-01128"
 [[feature]]
 id = "crossroads"
 name = "Forest crossroads"
-description = "The developers left an early way to pick a country on the disc: a forest clearing with seven paths. You choose whether to play through it. Your saves work the same either way. The room and its art are the original's. How you get there and back, and the country names on its banners, are our reconstruction."
+description = "The developers left an early way to pick a country on the disc: a forest clearing with seven paths. Pick below whether to play through it. Your saves work the same either way. The room and its art are the original's. How you get there and back, and the country names on its banners, are our reconstruction."
 group = "Extras"
 default_enabled = true
 
@@ -19,7 +19,7 @@ default_enabled = true
 feature = "crossroads"
 id = "home"
 label = "Home between countries"
-description = "Comvee only is the original game. The other two open up the old forest crossroads: Triangle goes back and forth between the two rooms, and the one you put first is where you start and come back to. Same save either way. Also in F10 > System while you play."
+description = "Comvee only is the original game. The other two open up the old forest crossroads: Triangle goes back and forth between the two rooms, and the one you put first is where you start and come back to. Same save either way. Also in F10 > Mods while you play."
 group = "Extras"
 type = "choice"
 default = "comvee_only"

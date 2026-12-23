@@ -9,7 +9,7 @@ All notable changes to Smashing are recorded here. The format follows
 ### Added
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
-  the launcher under Settings > System and in the game under F10 > System, has
+  the launcher under Mods > Forest crossroads and in the game under F10 > Mods, has
   three choices: *Comvee only* is the original game, and
   *Comvee first* and *Crossroads first* open both rooms, with Triangle to go
   back and forth. The one you put first is where you start and where you come
@@ -48,8 +48,8 @@ All notable changes to Smashing are recorded here. The format follows
 - Hotkeys and the finer controller options moved to the **Controls** tab, and
   the default card folder to **Memory Cards**.
 - The launcher's **Mods** tab looks and works like Settings: a tab for each
-  group, and every mod with its switch and what it does. Installing, versions
-  and *Disable all* are under *Manage*.
+  group, and every mod with its switch, what it does and its options.
+  Installing, versions and *Disable all* are under *Manage*.
 
 ### Fixed
 - Exclusive fullscreen: switching to another window no longer slows the game and
