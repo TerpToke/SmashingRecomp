@@ -142,7 +142,7 @@ new version's folder before you play.
 - A memory card editor on the Memory Cards tab, for the saves on both cards
 - A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc,
   but in no level we could find, to turn around, zoom in on and watch walk. With
-  18 smaller finds under them, 40 moves, three pictures, and tunes and sounds we
+  19 smaller finds under them, 40 moves, seven pictures, and tunes and sounds we
   couldn't find the game using, and notes on the rest. Read from your own disc, like the postcards
 - A play log for anyone who wants to help check those finds: turn it on under
   **Mods → Diagnostics → Play log**, play, and
@@ -166,6 +166,10 @@ new version's folder before you play.
   part or golf hole, plus two golf test levels the developers left on the
   disc. It goes through the game's own level-change code, so your save isn't
   touched. Turn it off in the **Mods** tab
+- The forest crossroads: an early way to pick a country that the developers left
+  on the disc with no door to it, playable again. Off until you choose it with
+  *Home between countries* (**Settings → General**, or **F10 → General**); the
+  way there and the names on its signs are our reconstruction
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types

@@ -31,6 +31,7 @@
 // Each thing keeps the levels it was seen in twice: levels the game led to by
 // itself, and levels opened from Level select. A level is the same either way,
 // so both count, except in the four levels nothing in the game leads to.
+#include "smashing_crossroads.h"
 #include "smashing_levelselect.h"
 
 #include "cpu_state.h"
@@ -100,11 +101,11 @@ constexpr uint32_t kSoundTone = 0x800FD69Cu;
 constexpr uint32_t kSoundBody = 0x800FD6A6u;
 constexpr uint32_t kBankTones = 0x820u;           // the tone table's place in a bank's header
 
-constexpr int kLevels = SMASHING_LEVEL_IDS;
+constexpr int kLevels = SMASHING_LEVEL_COUNT;
 constexpr int kFirstMenu = 35;                    // from here on: maps, menus and the intro
 constexpr uint64_t bit(int level) { return 1ull << level; }
 // Nothing in the game leads to these: two golf tests, the Sphinx room with no
-// door, and level 36, which can't load. What is seen only there is still a hidden find.
+// door, and the crossroads. What is seen only there is still a hidden find.
 constexpr uint64_t kNoWayIn = bit(14) | bit(15) | bit(23) | bit(36);
 
 // The voice files' first sectors, on the one disc Smashing accepts.
@@ -232,7 +233,9 @@ bool update_visit() {
     const unsigned jumps = smashing_levelselect_jumps(&target);
     const bool jumped = jumps != g_visit.jumps && level == target;
     if (level == g_visit.level && !jumped) return true;
-    g_visit.select = jumped || g_visit.restored;
+    // Our crossroads mod leads there too, which says nothing about the game.
+    g_visit.select = jumped || g_visit.restored ||
+                     (level == SMASHING_LEVEL_CROSSROADS && smashing_crossroads_home());
     g_visit.restored = false;
     if (jumped) g_visit.jumps = jumps;
     g_visit.level = level;
@@ -548,6 +551,7 @@ std::vector<Finding> judge(const Record &r) {
     };
     way_in("The first golf hole", {14, 15});
     way_in("The room with no way in", {23});
+    way_in("The crossroads", {36});
     Finding things{"Names without a place (note)", 0, 0}, sparks{"Sparks nobody lit (note)", 0, 0};
     for (const char *name : kUnplaced) add(things, r, std::string("thing ") + name);
     for (const auto &s : r.seen)

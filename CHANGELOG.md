@@ -6,6 +6,27 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Play through the forest crossroads, an early way to pick a country that the
+  developers left on the disc with no door to it. *Home between countries*, in
+  the launcher under Settings > General and in the game under F10 > General, has
+  three choices: *Comvee only* is the original game, and
+  *Comvee first* and *Crossroads first* open both rooms, with Triangle to go
+  back and forth. The one you put first is where you start and where you come
+  back to. It uses the same save either way, and you can change your mind at
+  any time. The room and its art are the original's. The way there and back, and
+  the country names on its banners, are our reconstruction. We also cleaned up
+  three of the names, such as Belize's, which is only outlines on the disc.
+  Left and right follow the screen in there. In the original room she walks
+  diagonally in the left and right views.
+- Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
+  says Vancouver Island), and a note about the room.
+
+### Fixed
+- Level select: the old forest crossroads, listed as *Menu* before 0.6.0, crashed
+  the game while it loaded. It is back, as *Forest crossroads*. The original has
+  the same fault, but nothing in it leads there.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
