@@ -366,12 +366,13 @@ std::atomic<int> g_enabled{0};
 std::atomic<int> g_home{SMASHING_HOME_COMVEE_ONLY};
 unsigned g_jumps = 0;  // Level select jumps known about; emulation thread only
 
-// The Eliza in play: the level has one for each camera.
-uint32_t find_eliza(uint32_t records, int camera) {
+// The Eliza in play. The level has one for each camera, but only as a place to
+// start: the one of the camera the room opens on walks through all the views.
+uint32_t find_eliza(uint32_t records) {
     uint32_t eliza = 0;
     for (uint32_t r = records; more_records(r); r += psx_mod_read_word(r))
         if (psx_mod_read_half(r + 4) == kTypeThing && psx_mod_read_half(r + 0x42) &&
-            psx_mod_read_half(r + 0x40) == camera && named(r + 0x0C, "elizamenu"))
+            named(r + 0x0C, "elizamenu"))
             eliza = r;
     return eliza;
 }
@@ -451,8 +452,7 @@ void on_frame_level_change(CPUState *cpu, uint32_t) {
     bool eliza_leaves = false;
     if (from == kLevelCrossroads) {
         const uint32_t records = psx_mod_read_word(kLevelRecords);
-        const uint32_t eliza =
-            in_ram(records, 8) ? find_eliza(records, psx_mod_read_byte(state + 3)) : 0;
+        const uint32_t eliza = in_ram(records, 8) ? find_eliza(records) : 0;
         eliza_leaves = eliza && psx_mod_read_half(eliza + 0x5E) == kLeaving;
     }
     const Trip trip = reroute(home, from, asked, eliza_leaves);
@@ -515,7 +515,7 @@ void on_flip(CPUState *, uint32_t) {
         ++sign_count;
     }
     if (sign_count != kSigns) return;
-    const uint32_t eliza = find_eliza(records, camera);
+    const uint32_t eliza = find_eliza(records);
 
     // With a camera change queued, the next picture is another camera's. Leave
     // it blank: the signs of the other two would show at its edge.

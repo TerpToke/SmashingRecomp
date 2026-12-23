@@ -116,7 +116,9 @@ about 21 by 2 of the picture's 512 by 240 pixels.
 - Seven doors named `aus`, `bel`, `can`, `col`, `egy`, `ice` and `ken`, of the
   same kind as every other door, so the game's own door code should lead to the
   seven country maps.
-- Four cameras, each with its own Eliza, and the zones that switch between them.
+- Four cameras and the zones that switch between them. Each camera has its own
+  Eliza, but only as a place to start: the one the room opens on walks through
+  all the views.
 - Eliza's code for the maps and the Comvee (`0x801F69E0` and `0x801F7888` in
   MENU.BIN) still checks for level 36 by number, to use the Comvee's wide lens
   (192) on camera 1.
@@ -158,8 +160,8 @@ changes the destination `go_to_level` left behind:
   (`0x8001FEE0`, called at `0x801F7130`).
 
 The routing, X, the text and the walking were run against the disc's own level
-data and program outside the game. The trips were then seen working in the game
-on 2026-12-22.
+data and program outside the game. The trips and the walking were then seen
+working in the game on 2026-12-22.
 
 ### Crossroads signs, our reconstruction
 
@@ -200,7 +202,7 @@ game turns the finished picture half way round as it draws (`0x80017FE8`). The
 first version missed that, and in the game its names were upside down and
 squashed. The corners now come from the game's own drawing code, run outside the
 game on the level's data; the same run gives the upside-down names for the first
-version. The new names have not been seen in the running game yet.
+version. Seen the right way up in the game on 2026-12-22.
 
 ## Passwords and PPPP
 
