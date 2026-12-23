@@ -1,0 +1,180 @@
+diff --git a/runtime/include/host_overlay.h b/runtime/include/host_overlay.h
+index 87a3153c..b8fb8cf3 100644
+--- a/runtime/include/host_overlay.h
++++ b/runtime/include/host_overlay.h
+@@ -25,25 +25,6 @@ int  psx_host_pause_depth(void);
+ const char *psx_host_pause_reason(void);
+ void psx_host_pause_set_refuse_probe(PsxHostPauseRefuseFn fn);
+ 
+-/* ---- Background behaviour ----------------------------------------------------
+- * What the game does while its window does not have keyboard focus (Alt+Tab, a
+- * click on another window, an exclusive fullscreen window that minimized
+- * itself). The default keeps playing, exactly as before. Set the mode from any
+- * thread; it takes effect at the next frame, or at once in a host pause.
+- *
+- * The runtime calls update with the window's focus once per frame and from the
+- * host pause loop, so Pause holds and releases an ordinary nested host pause
+- * and an open menu's own pause is left alone. Nothing happens until the window
+- * has had focus once: a game that starts behind another window still starts.
+- * Netplay refuses the pause (see above) and is muted instead. */
+-enum { PSX_BACKGROUND_KEEP_PLAYING = 0, PSX_BACKGROUND_MUTE = 1, PSX_BACKGROUND_PAUSE = 2 };
+-#define PSX_HOST_HAS_BACKGROUND_MODE 1
+-void psx_host_set_background_mode(int mode);
+-int  psx_host_background_mode(void);
+-void psx_host_background_update(int focused);   /* runtime side, main thread */
+-int  psx_host_background_muted(void);           /* runtime side, main thread */
+-void psx_host_background_reset(void);           /* runtime side: session start */
+-
+ /* ---- P2: overlay draw callback ---------------------------------------------
+  * Called once per presented frame by the OpenGL backend after the game image
+  * and the host OSD layers are composed, before present_shot capture and the
+diff --git a/runtime/src/host_overlay.c b/runtime/src/host_overlay.c
+index a451df00..ceb00dea 100644
+--- a/runtime/src/host_overlay.c
++++ b/runtime/src/host_overlay.c
+@@ -35,34 +35,6 @@ const char *psx_host_pause_reason(void) {
+ 
+ void psx_host_pause_set_refuse_probe(PsxHostPauseRefuseFn fn) { s_pause_refuse = fn; }
+ 
+-/* ---- Background behaviour -------------------------------------------------- */
+-static _Atomic int s_background_mode = PSX_BACKGROUND_KEEP_PLAYING;
+-static int s_background_had_focus = 0;   /* main thread, as is the rest */
+-static int s_background_now = 0;
+-static int s_background_paused = 0;
+-
+-void psx_host_set_background_mode(int mode) {
+-    atomic_store(&s_background_mode, mode == PSX_BACKGROUND_MUTE || mode == PSX_BACKGROUND_PAUSE
+-                                         ? mode : PSX_BACKGROUND_KEEP_PLAYING);
+-}
+-int psx_host_background_mode(void) { return atomic_load(&s_background_mode); }
+-
+-void psx_host_background_update(int focused) {
+-    if (focused) s_background_had_focus = 1;
+-    s_background_now = !focused && s_background_had_focus;
+-    const int want = s_background_now && psx_host_background_mode() == PSX_BACKGROUND_PAUSE;
+-    if (want && !s_background_paused) s_background_paused = psx_host_pause_push("background");
+-    else if (!want && s_background_paused) { psx_host_pause_pop(); s_background_paused = 0; }
+-}
+-/* Pause also mutes: netplay refuses the pause, and the sound should go anyway. */
+-int psx_host_background_muted(void) {
+-    return s_background_now && psx_host_background_mode() != PSX_BACKGROUND_KEEP_PLAYING;
+-}
+-void psx_host_background_reset(void) {
+-    if (s_background_paused) psx_host_pause_pop();
+-    s_background_paused = s_background_now = s_background_had_focus = 0;
+-}
+-
+ /* ---- P2: overlay draw callback -------------------------------------------- */
+ /* Registered on the main thread, read on the render / present thread. The
+  * function and its context are published together as one immutable record
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index d6686dd2..d5a877a5 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -4636,10 +4636,8 @@ static void sdl_audio_gain_ramp(int16_t* buf, int frames, float g0, float g1) {
+     }
+ }
+ 
+-/* What the host does to the finished mix: the master volume, and silence while
+- * the player wants none from a window in the background (host_overlay.h). */
+ static float host_output_gain(void) {
+-    return psx_host_background_muted() ? 0.0f : (float)host_volume_get() / 100.0f;
++    return (float)host_volume_get() / 100.0f;
+ }
+ 
+ /* Fade-in state: samples of rising ramp still to apply after an unmute.
+@@ -4751,9 +4749,8 @@ static void sdl_audio_pump(bool discard_output = false) {
+         sdl_audio_gain_ramp(sdl_audio_buf, ramp, g0, g1);
+         sdl_audio_fadein_left -= ramp;
+     }
+-    /* Host master volume (launcher / numpad +/-) and background mute. Applied
+-     * after fade so mute edges stay continuous. A change ramps across this one
+-     * buffer, so leaving the window does not click. */
++    /* Host master volume (launcher / numpad +/-). Applied after fade so mute
++     * edges stay continuous. A change ramps across this one buffer. */
+     {
+         static float s_gain = -1.0f;
+         const float gain = host_output_gain();
+@@ -19757,7 +19754,6 @@ static void recomp_overlay_detach(void) {
+ }
+ 
+ static void host_pause_service(void) {
+-    if (!g_headless) psx_host_background_update(host_hotkey_input_focused());
+     if (!g_ovl_on) return;
+     mh_refresh_snapshot();
+     ovl_session_service();
+@@ -23753,7 +23749,6 @@ session_reboot:
+      * through the gated wrapper so turbo mute/sink still apply. */
+     psx_set_midframe_audio_pump(sdl_audio_pump_midframe);
+     spu_set_output_gate(spu_output_suppressed);
+-    psx_host_background_reset();   /* a new window has not had focus yet */
+     /* Establish the cycle-zero audio epoch before the first device deadline.
+      * Otherwise the first D-1 quiet-prefix service becomes the epoch and shifts
+      * every nominal 768-cycle sample boundary. */
+diff --git a/runtime/tests/test_host_overlay.c b/runtime/tests/test_host_overlay.c
+index f0238477..85bfa061 100644
+--- a/runtime/tests/test_host_overlay.c
++++ b/runtime/tests/test_host_overlay.c
+@@ -293,54 +293,6 @@ static void test_cmdline_quote(void) {
+     free(line);
+ }
+ 
+-static void test_background(void) {
+-    psx_host_pause_set_refuse_probe(refuse);
+-    /* Default: nothing changes, focused or not. */
+-    psx_host_background_update(1);
+-    psx_host_background_update(0);
+-    CHECK(psx_host_background_mode() == PSX_BACKGROUND_KEEP_PLAYING);
+-    CHECK(!psx_host_background_muted() && psx_host_pause_depth() == 0);
+-    /* Mute: only while away. */
+-    psx_host_set_background_mode(PSX_BACKGROUND_MUTE);
+-    CHECK(psx_host_background_muted() && psx_host_pause_depth() == 0);
+-    psx_host_background_update(1);
+-    CHECK(!psx_host_background_muted());
+-    /* Pause: one push however many frames pass, one pop on return. */
+-    psx_host_set_background_mode(PSX_BACKGROUND_PAUSE);
+-    psx_host_background_update(0);
+-    psx_host_background_update(0);
+-    CHECK(psx_host_pause_depth() == 1 && psx_host_background_muted());
+-    psx_host_background_update(1);
+-    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
+-    /* An open menu keeps its own pause. */
+-    CHECK(psx_host_pause_push("overlay"));
+-    psx_host_background_update(0);
+-    CHECK(psx_host_pause_depth() == 2);
+-    psx_host_background_update(1);
+-    CHECK(psx_host_pause_depth() == 1);
+-    psx_host_pause_pop();
+-    /* Turned off while away: lets go at the next update. */
+-    psx_host_background_update(0);
+-    psx_host_set_background_mode(PSX_BACKGROUND_KEEP_PLAYING);
+-    psx_host_background_update(0);
+-    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
+-    /* Netplay refuses the pause: silent instead, and nothing to pop. */
+-    psx_host_set_background_mode(PSX_BACKGROUND_PAUSE);
+-    refuse_on = 1;
+-    psx_host_background_update(0);
+-    CHECK(psx_host_pause_depth() == 0 && psx_host_background_muted());
+-    refuse_on = 0;
+-    psx_host_background_update(1);
+-    /* A new session starts even if its window never had focus. */
+-    psx_host_background_update(0);
+-    psx_host_background_reset();
+-    CHECK(psx_host_pause_depth() == 0);
+-    psx_host_background_update(0);
+-    CHECK(psx_host_pause_depth() == 0 && !psx_host_background_muted());
+-    psx_host_set_background_mode(99);
+-    CHECK(psx_host_background_mode() == PSX_BACKGROUND_KEEP_PLAYING);
+-}
+-
+ int main(void) {
+     test_hud_lifetime();
+     test_hud_reentrant();
+@@ -351,7 +303,6 @@ int main(void) {
+     test_sink();
+     test_draw();
+     test_pause();
+-    test_background();
+     printf("host_overlay_test: %s\n", g_fail ? "FAIL" : "ok");
+     return g_fail ? 1 : 0;
+ }

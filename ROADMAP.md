@@ -179,7 +179,7 @@ makes everything around the game sound, steer and read better.
 |---|---|---|
 | Play through the forest crossroads, level 36 | Done | Off until chosen under Mods → Forest crossroads. The room is the original's; the way there and back and the banner names are our reconstruction. The game closed once on the way into Colombia and it hasn't happened again. See [docs/research/levels.md](docs/research/levels.md) |
 | Calmer analog stick, with the game's own analog walking | Done | Built in. See [docs/research/analog-stick.md](docs/research/analog-stick.md) |
-| Separate music, effects and voices volumes; mute or pause on Alt+Tab | Done | At their defaults the mix is the original's. See [docs/research/sound.md](docs/research/sound.md) |
+| Separate music, effects and voices volumes | Done | At their defaults the mix is the original's. See [docs/research/sound.md](docs/research/sound.md) |
 | One settings map for the launcher and F10, with search, explanations, before and after pictures and Reset to defaults | Done | F10 wears the launcher's look; Menu size makes both larger |
 | Hidden Finds: five more from the game's code, the crossroads' pictures and signs, and models at 60 FPS | Done | Read from the player's own disc |
 | What's new, on the Play page | Done | `theme_game.ini` `[news]` |
