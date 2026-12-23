@@ -1,6 +1,7 @@
-// smashing_stick.cpp -- the analog stick (mod "Analog stick", Extras, on by
-// default). Lets the game's own analog walking work, and makes the stick a
-// calm D-pad everywhere the game wants a D-pad.
+// smashing_stick.cpp -- the analog stick. Built in, not a mod: the hooks need a
+// package to run from, so slus-01128.core.controls is always on and hidden. Lets
+// the game's own analog walking work, and makes the stick a calm D-pad
+// everywhere the game wants a D-pad.
 //
 // Without it the pad starts digital and the runtime turns each stick axis into
 // a full D-pad press at 10% of its travel, so at full tilt anything more than
@@ -33,7 +34,7 @@
 
 namespace {
 
-constexpr const char *kPluginId = "slus-01128.extras.analogstick";
+constexpr const char *kPluginId = "slus-01128.core.controls";
 constexpr uint32_t kReadPads = 0x80016294u, kReadPadsWord = 0x27BDFFE0u;
 constexpr uint32_t kGetAxis = 0x80016934u, kGetAxisWord = 0x00041080u;
 constexpr uint32_t kPadFlags = 0x800C7C80u;

@@ -174,8 +174,8 @@ new version's folder before you play.
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
 - Analog stick: Eliza walks any way you point, in the levels where the game has
-  analog walking, and the stick is a steady D-pad everywhere else. Needs the pad
-  set to DualShock in the launcher; turn it off in the **Mods** tab
+  analog walking, and the stick is a steady D-pad everywhere else. Set
+  the pad to Digital in the launcher if you want the D-pad version everywhere
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
   **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated
