@@ -166,6 +166,10 @@ new version's folder before you play.
   part or golf hole, plus two golf test levels the developers left on the
   disc. It goes through the game's own level-change code, so your save isn't
   touched. Turn it off in the **Mods** tab
+- The forest crossroads: an early way to pick a country that the developers left
+  on the disc with no door to it, playable again. Off until you choose it with
+  *Home between countries* (**Settings → General**, or **F10 → General**); the
+  way there and the names on its signs are our reconstruction
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
