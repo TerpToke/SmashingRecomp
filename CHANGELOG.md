@@ -22,6 +22,15 @@ All notable changes to Smashing are recorded here. The format follows
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
 
+### Changed
+- The analog stick is calmer. It used to press the D-pad at the slightest
+  touch, and anything a little off straight became a diagonal. Now Eliza walks
+  in any direction you point, with the game's own analog walking, in the levels
+  that have it. In the rest, and in menus, the stick needs a real push
+  and straight and diagonal get equal room. Turn it off in the **Mods** tab
+  (Analog stick), or set the pad to Digital for the D-pad version everywhere.
+- New installs start with a DualShock instead of a digital pad.
+
 ### Fixed
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz
   monitor showed 48 pictures a second and a 75 Hz one 37, and a big model on a

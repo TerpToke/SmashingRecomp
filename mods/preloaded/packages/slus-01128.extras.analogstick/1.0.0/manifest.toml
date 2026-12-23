@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.extras.analogstick"
+version = "1.0.0"
+name = "Analog stick"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "analog_stick"
+name = "Analog stick"
+description = "Eliza walks in any direction the stick points, using the game's own analog walking, in the levels that have it. Everywhere else the stick is a steadier D-pad: it takes a real push, and straight and diagonal get equal room. Set the pad to Digital in Controls for the D-pad version everywhere. Off brings back the old stick."
+group = "Extras"
+default_enabled = true
+
+[[plugin]]
+feature = "analog_stick"
+id = "slus-01128.extras.analogstick"
