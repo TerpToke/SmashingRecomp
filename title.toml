@@ -24,7 +24,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_crossroads.cpp  Forest crossroads (mod, Extras): play through level 36, and the fix that lets it load
 #   smashing_playlog.cpp   Play log (mod, Diagnostics, off): what the game uses, checked against the
 #                          Hidden Finds. Rerun tools/playlog_table.py when [finds] changes
-#   smashing_stick.cpp     Analog stick (mod, Extras): analog walking, a steadier D-pad elsewhere
+#   smashing_stick.cpp     Analog stick (built in): analog walking, a steadier D-pad elsewhere
 hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.
