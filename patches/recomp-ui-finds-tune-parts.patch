@@ -1,0 +1,218 @@
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 298e5bf..79b2c97 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -2243,7 +2243,7 @@ void shell_finds_poll(LauncherModel* m) {
+             if (psx_xa_read(d, e.file, e.channel, &s)) c = shell_find_clip(s);
+         } else if (PsxVab* bank = psx_vab_open(d, e.file, e.vh, e.vb)) {
+             if (e.kind == LAUNCHER_FIND_TUNE) {
+-                if (psx_vab_tune(bank, d, e.file, e.seq, &s)) c = shell_find_clip(s);
++                if (psx_vab_tune(bank, d, e.file, e.seq, (unsigned)e.only, e.tempo, &s)) c = shell_find_clip(s);
+             } else {
+                 for (int k = 0; k < psx_vab_sounds(bank); ++k)
+                     if ((!e.only || (k < 64 && (e.only >> k & 1))) && psx_vab_sound(bank, k, &s)) c.pads.push_back(shell_find_clip(s));
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 4b81e53..4baf8e3 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -742,8 +742,9 @@ static int find_sound(const char* b, const char* e, LauncherFindSound* s) {
+     return 1;
+ }
+ 
+-// "name, file, tune, header, sounds[, about]", or without the tune for a kit,
+-// whose sounds can end in " only 1 2 3".
++// "name, file, tune, header, sounds[, about]", or without the tune for a kit.
++// A kit's sounds and a tune's start can end in " only 1 2 3", and after that a
++// tune's in " at 120".
+ static int find_bank(const char* b, const char* e, int kind, LauncherFindSound* s) {
+     memset(s, 0, sizeof *s);
+     s->kind = kind;
+@@ -754,16 +755,25 @@ static int find_bank(const char* b, const char* e, int kind, LauncherFindSound*
+     copy_field(s->name, sizeof s->name, fb[0], fe[0]);
+     copy_field(s->file, sizeof s->file, fb[1], fe[1]);
+     if (p) copy_field(s->about, sizeof s->about, p, e);
+-    static const char some[] = " only ";
+-    const char* only = kind == LAUNCHER_FIND_KIT ? find_word(fb[3], fe[3], some) : NULL;
++    static const char some[] = " only ", pace[] = " at ";
++    const int part = kind == LAUNCHER_FIND_KIT ? 3 : 2;
++    trim(&fb[part], &fe[part]);
++    const char* at = kind == LAUNCHER_FIND_TUNE ? find_word(fb[part], fe[part], pace) : NULL;
++    if (at) {
++        unsigned long tempo = 0;
++        if (!parse_uint(at + sizeof pace - 1, fe[part], 999, &tempo) || !tempo) return 0;
++        s->tempo = (int)tempo;
++        fe[part] = at;
++    }
++    const char* only = find_word(fb[part], fe[part], some);
+     if (only) {
+-        const char *q = only + sizeof some - 1, *end = fe[3];
+-        fe[3] = only;
++        const char *q = only + sizeof some - 1, *end = fe[part];
++        fe[part] = only;
+         while (q < end) {
+             const char* stop = q;
+             while (stop < end && *stop != ' ') ++stop;
+             unsigned long which = 0;
+-            if (stop > q && (!parse_uint(q, stop, 64, &which) || which == 0)) return 0;
++            if (stop > q && (!parse_uint(q, stop, kind == LAUNCHER_FIND_KIT ? 64 : 16, &which) || which == 0)) return 0;
+             if (which) s->only |= 1ull << (which - 1);
+             q = stop + 1;
+         }
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 70370f2..9f7c86b 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -243,7 +243,9 @@ const LauncherMap* launcher_theme_game_map(void);
+ //   tune   = Title Tune, GAME.BAF, 0x100, 0x2000, 0x1000, What it is.
+ //            ; a .SEQ and the bank it is played on: name, file, where the
+ //            ; tune, the bank's header and its sounds start (consoles/psx/
+-//            ; psx_vab.h). Listed with the sounds.
++//            ; psx_vab.h). Listed with the sounds. "0x100 only 16 at 137"
++//            ; plays just the tune's channel 16 (they count from 1), at 137
++//            ; beats a minute: for a part the game would have brought in
+ //   kit    = Bongo Sounds, GAME.BAF, 0x2000, 0x1000, What it is.
+ //            ; a bank on its own: header, sounds. One entry, a pad each.
+ //            ; "0x1000 only 4 5 13" leaves out the rest of the bank, counted
+@@ -282,7 +284,8 @@ typedef struct {
+     char name[32], file[64], about[200];
+     int kind, channel;        // `channel` for a `sound` line
+     unsigned seq, vh, vb;     // where a `tune` or a `kit` is
+-    uint64_t only;            // a kit's sounds, a bit each; 0 = all
++    uint64_t only;            // a kit's sounds or a tune's channels, a bit each; 0 = all
++    int tempo;                // a tune's beats a minute; 0 = its own
+ } LauncherFindSound;
+ #define LAUNCHER_FIND_PICTURES 16
+ typedef struct {
+diff --git a/src/consoles/psx/psx_vab.c b/src/consoles/psx/psx_vab.c
+index c5c2b5f..9714169 100644
+--- a/src/consoles/psx/psx_vab.c
++++ b/src/consoles/psx/psx_vab.c
+@@ -398,13 +398,14 @@ int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out) {
+ }
+ 
+ // A .SEQ: a short header, then one MIDI track.
+-int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* out) {
++int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, unsigned channels, int pace, PsxXaSound* out) {
+     if (!out) return 0;
+     memset(out, 0, sizeof *out);
+     if (!v || !seq || size < 16 || memcmp(seq, "pQES", 4) != 0) return 0;
+     const int beat = seq[8] << 8 | seq[9];   // ticks a quarter note
+     int tempo = seq[10] << 16 | seq[11] << 8 | seq[12];   // its microseconds
+     if (!beat || !tempo) return 0;
++    const double speed = pace > 0 ? pace * (double)tempo / 6e7 : 1.0;
+     Player* p = (Player*)malloc(sizeof *p);
+     if (!p) return 0;
+     player_init(p, v);
+@@ -417,7 +418,7 @@ int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* o
+             wait = wait << 7 | (seq[at] & 127);
+             if (!(seq[at++] & 128)) break;
+         }
+-        due += (double)wait * tempo / beat * RATE / 1e6;
++        due += (double)wait * tempo / beat * RATE / 1e6 / speed;
+         if (!p->age) due = 0.0;   // no waiting for the first note
+         if (due > MOST) break;
+         if ((int)due > p->frames) ok = render(p, (int)due - p->frames);
+@@ -438,6 +439,7 @@ int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* o
+         at += bytes;
+         Channel* c = &p->channel[n];
+         if (kind == 9 && b) {
++            if (channels && !(channels >> n & 1)) continue;
+             for (int i = 0; i < v->tones; ++i) {
+                 const Tone* t = &v->tone[i];
+                 if (t->program == c->program && a >= t->low && a <= t->high) note_on(p, t, n, a, b);
+@@ -468,12 +470,12 @@ int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* o
+     return ok;
+ }
+ 
+-int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, PsxXaSound* out) {
++int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, unsigned channels, int tempo, PsxXaSound* out) {
+     enum { SEQ_MOST = 1 << 18 };   // its own end mark comes well before
+     if (out) memset(out, 0, sizeof *out);
+     uint8_t* data = d ? (uint8_t*)malloc(SEQ_MOST) : NULL;
+     if (!data) return 0;
+-    const int ok = psx_vab_play(v, data, psx_disc_read_file(d, name, seq, data, SEQ_MOST), out);
++    const int ok = psx_vab_play(v, data, psx_disc_read_file(d, name, seq, data, SEQ_MOST), channels, tempo, out);
+     free(data);
+     return ok;
+ }
+diff --git a/src/consoles/psx/psx_vab.h b/src/consoles/psx/psx_vab.h
+index 0bf664c..e65edcf 100644
+--- a/src/consoles/psx/psx_vab.h
++++ b/src/consoles/psx/psx_vab.h
+@@ -36,9 +36,11 @@ int psx_vab_sounds(const PsxVab* v);
+ int psx_vab_sound(const PsxVab* v, int i, PsxXaSound* out);
+ 
+ // The tune that starts `seq` bytes into the file `name`, once through
+-// from its first note, at an even listening level.
+-int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, PsxXaSound* out);
+-int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, PsxXaSound* out);
++// from its first note, at an even listening level. `channels` picks the parts
++// to play, a bit each (0 = all), and `tempo` the beats a minute (0 = its own):
++// games mute parts and change the speed while a tune plays.
++int psx_vab_tune(const PsxVab* v, PsxDisc* d, const char* name, uint32_t seq, unsigned channels, int tempo, PsxXaSound* out);
++int psx_vab_play(const PsxVab* v, const uint8_t* seq, size_t size, unsigned channels, int tempo, PsxXaSound* out);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index 000f4ca..e70d14e 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -191,6 +191,10 @@ static int test_finds_section(void) {
+                  strcmp(f.moves_about, "Unseen.") == 0, "[finds] a move");
+     ok &= expect(!f.model[1].move && f.model[1].first == 0 && f.model[1].last == 0 && f.model[1].texture_first == 0 && f.model[1].texture_last == 6, "[finds] a sign's textures");
+     ok &= expect(f.sounds == 1 && f.sound[0].vb == 0x40 && f.sound[0].only == (5ull | 1ull << 63), "[finds] part of a kit");
++    launcher_finds_parse("[finds]\ntune = Calm, A.BIN, 0x10 only 16, 32, 48\ntune = Fast, A.BIN, 16 only 1 15 at 137, 32, 48, Off.\n"
++                         "tune = Speed, A.BIN, 16 at 90, 32, 48\ntune = Odd, A.BIN, 16 only 17, 32, 48\ntune = Odd, A.BIN, 16 at 0, 32, 48\n", &f);
++    ok &= expect(f.sounds == 3 && f.sound[0].seq == 16 && f.sound[0].only == 0x8000 && !f.sound[0].tempo && f.sound[1].seq == 16 &&
++                 f.sound[1].only == 0x4001 && f.sound[1].tempo == 137 && !f.sound[2].only && f.sound[2].tempo == 90, "[finds] part of a tune, and its speed");
+     launcher_finds_parse("[finds]\nframe = img/frame.png, 160, 64, 20\nframe = img/odd.png, 40, 64, 20\n", &f);
+     ok &= expect(strcmp(f.frame, "img/frame.png") == 0 && f.frame_corner == 160 && f.frame_side == 64 && f.frame_shown == 20, "[finds] a frame");
+     launcher_finds_parse(NULL, &f);
+diff --git a/tests/psx_vab_test.c b/tests/psx_vab_test.c
+index 7d1336d..d86f4c1 100644
+--- a/tests/psx_vab_test.c
++++ b/tests/psx_vab_test.c
+@@ -95,7 +95,7 @@ int main(void) {
+      * octave up for a beat, a beat of rest, then low C. */
+     static const uint8_t seq[] = {'p', 'Q', 'E', 'S', 0, 0, 0, 1, 0, 100, 0x07, 0xA1, 0x20, 4, 2,
+         0, 0xC0, 3, 100, 0x90, 72, 127, 100, 72, 0, 100, 60, 127, 100, 60, 0, 0, 0xFF, 0x2F, 0};
+-    expect(psx_vab_play(v, seq, sizeof seq, &s), "a tune");
++    expect(psx_vab_play(v, seq, sizeof seq, 0, 0, &s), "a tune");
+     const int beat = 22050;
+     expect(loudest(&s, 1, 0, 100) > 1000, "starts on its first note");
+     expect(abs(crossings(&s, 1, 100, beat) - (beat - 100) * 2 * 2 / 28) < 8, "an octave up is twice as fast");
+@@ -104,8 +104,23 @@ int main(void) {
+     expect(loudest(&s, 0, 0, s.frames) <= 26000 && loudest(&s, 1, 0, s.frames) <= 26000, "doesn't clip");
+     psx_xa_free(&s);
+ 
++    /* One part of two, and another speed. Channel 1 plays C, then channel 2 a
++     * beat later, both on the same program. */
++    static const uint8_t two[] = {'p', 'Q', 'E', 'S', 0, 0, 0, 1, 0, 100, 0x07, 0xA1, 0x20, 4, 2,
++        0, 0xC0, 3, 0, 0xC1, 3, 0, 0x90, 60, 127, 100, 60, 0, 0, 0x91, 60, 127, 100, 60, 0, 100, 0x90, 60, 127, 100, 60, 0,
++        0, 0xFF, 0x2F, 0};
++    expect(psx_vab_play(v, two, sizeof two, 0, 0, &s) && loudest(&s, 1, beat + 100, beat * 2 - 100) > 1000 &&
++           loudest(&s, 1, beat * 2 + 100, beat * 3 - 100) == 0, "both parts");
++    psx_xa_free(&s);
++    expect(psx_vab_play(v, two, sizeof two, 1, 0, &s) && loudest(&s, 1, 0, 100) > 1000 && loudest(&s, 1, beat + 100, beat * 3 - 100) == 0 &&
++           loudest(&s, 1, beat * 3, beat * 3 + 1000) > 1000, "the second one held back");
++    psx_xa_free(&s);
++    expect(psx_vab_play(v, two, sizeof two, 1, 240, &s) && loudest(&s, 1, beat / 2 + 100, beat * 3 / 2 - 100) == 0 &&
++           loudest(&s, 1, beat * 3 / 2, beat * 3 / 2 + 1000) > 1000, "twice as fast");
++    psx_xa_free(&s);
++
+     /* Cut short or scrambled, it has to say no or play what's there. */
+-    for (size_t n = 0; n < sizeof seq; ++n) if (psx_vab_play(v, seq, n, &s)) psx_xa_free(&s);
++    for (size_t n = 0; n < sizeof seq; ++n) if (psx_vab_play(v, seq, n, 0, 0, &s)) psx_xa_free(&s);
+     psx_vab_free(v);
+     for (size_t n = 0; n < HEAD; n += 97) expect(!psx_vab_parse(vh, n, vb, sizeof vb), "half a header");
+     psx_vab_free(psx_vab_parse(vh, HEAD, vb, 100));
+@@ -123,7 +138,7 @@ int main(void) {
+         noisy[15 + (seed >> 9) % (sizeof seq - 15)] = (uint8_t)(seed >> 20);
+         if (!(v = psx_vab_parse(vh, HEAD, vb, sizeof vb))) continue;
+         for (int i = 0; i < psx_vab_sounds(v); ++i) if (psx_vab_sound(v, i, &s)) psx_xa_free(&s);
+-        if (psx_vab_play(v, noisy, sizeof noisy, &s)) psx_xa_free(&s);
++        if (psx_vab_play(v, noisy, sizeof noisy, 0, 0, &s)) psx_xa_free(&s);
+         psx_vab_free(v);
+     }
+     if (!failed) puts("psx_vab: ok");
