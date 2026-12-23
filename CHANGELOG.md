@@ -23,6 +23,10 @@ All notable changes to Smashing are recorded here. The format follows
   says Vancouver Island), and a note about the room.
 
 ### Fixed
+- Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz
+  monitor showed 48 pictures a second and a 75 Hz one 37, and a big model on a
+  slower computer could fall below that. *PlayStation look* still holds each
+  pose, as the console did.
 - Level select: the old forest crossroads, listed as *Menu* before 0.6.0, crashed
   the game while it loaded. It is back, as *Forest crossroads*. The original has
   the same fault, but nothing in it leads there.
