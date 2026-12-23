@@ -9,17 +9,6 @@ All notable changes to Smashing are recorded here. The format follows
 ## [0.7.0] - 2026-12-23
 
 ### Added
-- The launcher's Settings pages have a card that explains the option you're on.
-  For graphics options and 60 FPS it shows a before and after, drawn by the
-  launcher from your own disc: move the line across Nigel to compare.
-- **Reset to defaults** at the foot of every Settings and Mods page.
-- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
-  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
-- The crossroads' four views, read from your disc, beside its mod in the
-  launcher.
-- What's new, on the Play page.
-- **Menu size**, under Display: Normal, Large or Extra
-  large, for a 4K screen or the couch. It sizes the launcher too.
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
   the launcher under Mods > Forest crossroads and in the game under F10 > Mods, has
@@ -32,6 +21,17 @@ All notable changes to Smashing are recorded here. The format follows
   three of the names, such as Belize's, which is only outlines on the disc.
   Left and right follow the screen in there. In the original room she walks
   diagonally in the left and right views.
+- The launcher's Settings pages have a card that explains the option you're on.
+  For graphics options and 60 FPS it shows a before and after, drawn by the
+  launcher from your own disc: move the line across Nigel to compare.
+- **Reset to defaults** at the foot of every Settings and Mods page.
+- GPU, Discord status, Pause in menu, the volumes and *When you Alt+Tab* are in
+  the launcher's Settings too, not only in F10. Pause in menu is remembered now.
+- The crossroads' four views, read from your disc, beside its mod in the
+  launcher.
+- What's new, on the Play page.
+- **Menu size**, under Display: Normal, Large or Extra
+  large, for a 4K screen or the couch. It sizes the launcher too.
 - Hidden Finds: the crossroads' four pictures, its seven country signs (Canada's
   says Vancouver Island), and a note about the room.
 - Hidden Finds: five more, from reading the game's code. Grin and Capybara It
