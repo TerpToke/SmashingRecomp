@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 - The launcher's Settings pages have a card that explains the option you're on.
   For graphics options and 60 FPS it shows a before and after, drawn by the
@@ -56,8 +58,8 @@ All notable changes to Smashing are recorded here. The format follows
   touch, and anything a little off straight became a diagonal. Now Eliza walks
   in any direction you point, with the game's own analog walking, in the levels
   that have it. In the rest, and in menus, the stick needs a real push
-  and straight and diagonal get equal room. Set the pad to Digital for the
-  D-pad version everywhere.
+  and straight and diagonal get equal room. Set the pad to D-Pad under
+  **Controls** for the D-pad version everywhere.
 - New installs start with a DualShock instead of a digital pad.
 - The launcher's **Settings** and the in-game menu (F10) now have the same
   sections, in the same order, with the same names: Display, Graphics, Audio,
@@ -76,7 +78,8 @@ All notable changes to Smashing are recorded here. The format follows
 ### Fixed
 - Exclusive fullscreen: switching to another window no longer slows the game and
   makes the sound stutter. Windows minimizes the game then, and it went on
-  waiting for a screen that wasn't showing it.
+  waiting for a screen that wasn't showing it. Not yet tried again on the laptop
+  that showed it.
 - A diagnostics file beside the game no longer appears and disappears ten times
   a second while you play.
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz
@@ -86,6 +89,10 @@ All notable changes to Smashing are recorded here. The format follows
 - Level select: the old forest crossroads, listed as *Menu* before 0.6.0, crashed
   the game while it loaded. It is back, as *Forest crossroads*. The original has
   the same fault, but nothing in it leads there.
+
+### Known issues
+- The game closed once on the way from the crossroads into Colombia, and we
+  haven't been able to make it happen again.
 
 ## [0.6.0] - 2026-12-23
 

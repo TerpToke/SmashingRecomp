@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.6.0-f2872b" alt="Release: v0.6.0">
+  <img src="https://img.shields.io/badge/release-v0.7.0-f2872b" alt="Release: v0.7.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -63,7 +63,7 @@ you've visited.
 
 | | |
 |---|---|
-| **Latest release** | [v0.6.0](../../releases/tag/v0.6.0), 23 December 2026 |
+| **Latest release** | [v0.7.0](../../releases/tag/v0.7.0), 23 December 2026 |
 | **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
 | **Launcher** | The expedition launcher: progress map, postcards, Hidden Finds, memory cards, controls, settings, opt-in updates |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
@@ -168,16 +168,16 @@ new version's folder before you play.
   touched. Turn it off in the **Mods** tab
 - The forest crossroads: an early way to pick a country that the developers left
   on the disc with no door to it, playable again. Off until you choose it with
-  *Home between countries* (**Settings → General**, or **F10 → General**); the
+  *Home between countries* (**Mods → Forest crossroads**, or **F10 → Mods**); the
   way there and the names on its signs are our reconstruction
 - In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
   (arrows or WASD), mouse or controller
 - Controller configuration in the launcher, with per-player controller types
 - Analog stick: Eliza walks any way you point, in the levels where the game has
   analog walking, and the stick is a steady D-pad everywhere else. Set
-  the pad to Digital in the launcher if you want the D-pad version everywhere
+  the pad to D-Pad in the launcher if you want the D-pad version everywhere
 - Separate volumes for music, effects and voices, and a choice to mute or pause the game when you
-  Alt+Tab away: **F10 → Audio**. At their defaults nothing changes from the original
+  Alt+Tab away, under **Audio** and **System** in **Settings** or **F10**. At their defaults nothing changes from the original
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
   **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated
@@ -186,7 +186,7 @@ new version's folder before you play.
 - Performance overlay (Compact or Full, with a frame-time graph and the
   current level)
 - Optional Discord status showing that you are playing Smashing (off until you
-  turn it on in the in-game menu: **F10 → General → Discord status**)
+  turn it on: **Settings → System → Discord status**, or **F10 → System**)
 - Disc verification with a clear explanation when a disc is refused
 - Optional updates from the launcher, checked against each release's checksum
 
@@ -289,9 +289,12 @@ does. **0.5.0** takes 60 FPS out of experimental: it has a proper place in the
 display settings, *Best* turns it on, characters keep their shape when they
 turn, and the menus are in a more natural order. **0.6.0** opens the Hidden
 Finds: Nigel, Marianne, everyday Debbie and the rest of what we found left on
-the disc, with a play log so you can help check them. After that:
+the disc, with a play log so you can help check them. **0.7.0** lets you walk
+the forest crossroads the developers left behind, calms the analog stick, gives
+music, effects and voices their own volumes, and puts the launcher's settings
+and the in-game menu in one order and one look. After that:
 
-- **Launcher:** recognising DecompBuddy installs, a "What's new" panel
+- **Launcher:** recognising DecompBuddy installs
 - **Picture:** a choice between the whole frame the game draws (a little more
   of the world map) and the game's own display window; HD texture packs
 - **Performance:** per-level baselines, Linux and Steam Deck
