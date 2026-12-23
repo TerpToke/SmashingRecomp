@@ -14,7 +14,7 @@
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
 //      Mods          home between countries (the Forest crossroads mod)
-//      Display       window, 60 FPS, VSync, performance overlay
+//      Display       window, menu size, 60 FPS, VSync, performance overlay
 //      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
 //      Audio         volume
 //      System        pause in menu, Discord status
@@ -135,6 +135,7 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW("title.home", "Mods", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display", "Window size"),
+    SMASHING_ROW("display.menu_size", "Display", nullptr),   // the launcher's too (recomp-ui)
     SMASHING_ROW("title.fps60", "Display", nullptr),
     SMASHING_ROW("graphics.vsync", "Display", nullptr),
     SMASHING_ROW("title.perf_overlay", "Display", nullptr),

@@ -7,6 +7,8 @@ All notable changes to Smashing are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Menu size**, under Display in the in-game menu (F10): Normal, Large or Extra
+  large, for a 4K screen or the couch. It sizes the launcher too.
 - Play through the forest crossroads, an early way to pick a country that the
   developers left on the disc with no door to it. *Home between countries*, in
   the launcher under Mods > Forest crossroads and in the game under F10 > Mods, has
@@ -30,6 +32,8 @@ All notable changes to Smashing are recorded here. The format follows
   something is our guess, the tab says so.
 
 ### Changed
+- The in-game menu (F10) looks like the launcher now, with the logo, the big
+  title, the handwriting and the same switches. Everything is where it was.
 - The analog stick is calmer. It used to press the D-pad at the slightest
   touch, and anything a little off straight became a diagonal. Now Eliza walks
   in any direction you point, with the game's own analog walking, in the levels

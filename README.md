@@ -122,8 +122,8 @@ and update from DecompBuddy instead.
 
 Your memory cards are `saves/card1.mcd` and `saves/card2.mcd`, in the folder
 beside `SmashingRecomp.exe`, together with your settings (`settings.toml`,
-`smashing.ini`, `keybinds.ini`, `input.ini`). Updating from the launcher keeps
-all of them. If you update by hand, copy that folder and those files into the
+`smashing.ini`, `keybinds.ini`, `input.ini`, `menu.ini`). Updating from the
+launcher keeps all of them. If you update by hand, copy that folder and those files into the
 new version's folder before you play.
 
 ## Features
