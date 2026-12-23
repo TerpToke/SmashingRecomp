@@ -16,7 +16,8 @@
 //      Mods          home between countries (the Forest crossroads mod)
 //      Display       window, menu size, 60 FPS, VSync, performance overlay
 //      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
-//      Audio         volume
+//      Audio         volume, then music, effects and voices, mute or pause on Alt+Tab
+//                    (smashing_sound.cpp)
 //      System        pause in menu, Discord status
 //      Advanced      controller port, render and present threads
 //      Debug tools   60 FPS panel, timing switches and the frame recorder
@@ -45,6 +46,7 @@
 #include "smashing_overlay.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
+#include "smashing_sound.h"
 
 #include <atomic>
 
@@ -58,10 +60,12 @@ std::atomic<int> g_fps60{0};          // the player's 60 FPS choice, as saved
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
 enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_HOME, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+       ROW_MUSIC, ROW_EFFECTS, ROW_VOICES, ROW_BACKGROUND,
        ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
 const char *const kHomeChoices[SMASHING_HOME_COUNT] = {"Comvee only", "Comvee first", "Crossroads first"};
+const char *const kBackgroundChoices[] = {"Keep playing", "Mute", "Pause"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
@@ -113,6 +117,23 @@ const RecompRuntimeUiItem kRows[] = {
      "the exe. The 60 FPS panel shows when it is done. In game, F4 records "
      "at once, without the menu.",
      RECOMP_RUNTIME_UI_ACTION, 0, 0, 0, nullptr, 0, nullptr},
+    {"title.volume_music", "Audio", "Music volume",
+     "The game's music, on top of the main volume. 100 is the original mix. The "
+     "Music level in the game's own options still counts too.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.volume_effects", "Audio", "Effects volume",
+     "Footsteps, animals, menu sounds and short shouts, on top of the main "
+     "volume. 100 is the original mix.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.volume_voices", "Audio", "Voices volume",
+     "Spoken lines, on top of the main volume. 100 is the original mix. Movies "
+     "have their music and voices in one recording, so they follow only the "
+     "main volume.",
+     RECOMP_RUNTIME_UI_INT, 0, 100, 5, nullptr, 0, nullptr},
+    {"title.background", "Audio", "When you Alt+Tab",
+     "What the game does while another window is in front: keep playing, go "
+     "quiet, or pause until you come back.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kBackgroundChoices, 3, nullptr},
 };
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_LAYOUT)
@@ -150,6 +171,10 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW("graphics.renderer", "Graphics", nullptr),
     SMASHING_ROW("title.gpu", "Graphics", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_VOLUME, "Audio", nullptr),
+    SMASHING_ROW("title.volume_music", "Audio", nullptr),
+    SMASHING_ROW("title.volume_effects", "Audio", nullptr),
+    SMASHING_ROW("title.volume_voices", "Audio", nullptr),
+    SMASHING_ROW("title.background", "Audio", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_PAUSE_IN_MENU, "System", nullptr),
     SMASHING_ROW("title.discord_status", "System", nullptr),
     SMASHING_ROW("input.controller_port", "Advanced", nullptr),
@@ -211,6 +236,10 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &g_rows[ROW_60FPS]) { *out = g_fps60.load(std::memory_order_relaxed); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { *out = smashing_smooth60_timing(); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { *out = smashing_smooth60_point(); return 1; }
+    if (item == &g_rows[ROW_MUSIC]) { *out = smashing_volume(SMASHING_VOLUME_MUSIC); return 1; }
+    if (item == &g_rows[ROW_EFFECTS]) { *out = smashing_volume(SMASHING_VOLUME_EFFECTS); return 1; }
+    if (item == &g_rows[ROW_VOICES]) { *out = smashing_volume(SMASHING_VOLUME_VOICES); return 1; }
+    if (item == &g_rows[ROW_BACKGROUND]) { *out = smashing_background(); return 1; }
     return 0;
 }
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
@@ -222,6 +251,10 @@ int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &g_rows[ROW_60FPS]) { set_fps60(value ? 1 : 0); return 1; }
     if (item == &g_rows[ROW_S60_TIMING]) { smashing_smooth60_set_timing(value); return 1; }
     if (item == &g_rows[ROW_S60_POINT]) { smashing_smooth60_set_point(value); return 1; }
+    if (item == &g_rows[ROW_MUSIC]) { smashing_set_volume(SMASHING_VOLUME_MUSIC, value); return 1; }
+    if (item == &g_rows[ROW_EFFECTS]) { smashing_set_volume(SMASHING_VOLUME_EFFECTS, value); return 1; }
+    if (item == &g_rows[ROW_VOICES]) { smashing_set_volume(SMASHING_VOLUME_VOICES, value); return 1; }
+    if (item == &g_rows[ROW_BACKGROUND]) { smashing_set_background(value); return 1; }
     return 0;
 }
 int row_run(void *, const RecompRuntimeUiItem *item) {
@@ -269,6 +302,7 @@ const RecompUiPsxTitleRows kTitleRows = {
 // mod_set) and reads the saved 60 FPS choice for this session.
 int attach(void *ctx, void *window, void *gl, const PsxMenuHost *host) {
     g_host = host;
+    smashing_sound_apply();  // the background choice, even with no mods running
     g_fps60.store(psx_mod_feature_selected(SMASHING_SMOOTH60_PACKAGE, SMASHING_SMOOTH60_FEATURE),
                   std::memory_order_relaxed);
     return recomp_ui_psx_menu_provider()->attach(ctx, window, gl, host);

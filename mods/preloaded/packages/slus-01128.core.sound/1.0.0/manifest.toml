@@ -1,0 +1,23 @@
+# Not a mod: the separate music, effects and voices volumes. Smashing's hooks
+# into the game only run from a package, so this one is always on, hidden, and
+# never offered to the player ([runtime] hide_hidden_mod_features in game.toml).
+format_version = 5
+id = "slus-01128.core.sound"
+version = "1.0.0"
+name = "Sound"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "volumes"
+name = "Volumes"
+description = "Built in: separate music, effects and voices volumes."
+default_enabled = true
+hidden = true
+
+[[plugin]]
+feature = "volumes"
+id = "slus-01128.core.sound"

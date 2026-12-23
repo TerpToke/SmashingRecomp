@@ -41,3 +41,16 @@ void smashing_set_gpu_choice(int choice);   // saves smashing.ini
 // Lets Auto tell Smashing's own value from one the player set in Windows.
 int  smashing_gpu_pref_written(void);
 void smashing_set_gpu_pref_written(int pref);  // saves smashing.ini
+
+// Separate volumes (F10 > Audio), 0-100. They scale the game's own mix; 100,
+// the default, leaves it exactly as it was. Heard at once.
+enum { SMASHING_VOLUME_MUSIC = 0, SMASHING_VOLUME_EFFECTS = 1, SMASHING_VOLUME_VOICES = 2,
+       SMASHING_VOLUME_COUNT = 3 };
+int  smashing_volume(int which);
+void smashing_set_volume(int which, int percent);  // saves smashing.ini
+
+// While the game's window isn't the active one (F10 > Audio): default keep playing.
+enum { SMASHING_BACKGROUND_KEEP_PLAYING = 0, SMASHING_BACKGROUND_MUTE = 1,
+       SMASHING_BACKGROUND_PAUSE = 2 };
+int  smashing_background(void);
+void smashing_set_background(int mode);     // saves smashing.ini

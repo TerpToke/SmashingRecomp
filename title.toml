@@ -25,6 +25,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_playlog.cpp   Play log (mod, Diagnostics, off): what the game uses, checked against the
 #                          Hidden Finds. Rerun tools/playlog_table.py when [finds] changes
 #   smashing_stick.cpp     Analog stick (built in): analog walking, a steadier D-pad elsewhere
+#   smashing_sound.cpp     Music, effects and voices volumes (built in), and mute or pause in the background
 hook_globs = ["src/*.cpp"]
 # Copied next to the exe at build time: assets/theme_game.ini holds the
 # launcher and in-game menu colours.
