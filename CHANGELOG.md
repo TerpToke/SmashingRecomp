@@ -99,8 +99,7 @@ All notable changes to Smashing are recorded here. The format follows
 ### Fixed
 - Exclusive fullscreen: switching to another window no longer slows the game and
   makes the sound stutter. Windows minimizes the game then, and it went on
-  waiting for a screen that wasn't showing it. Not yet tried again on the laptop
-  that showed it.
+  waiting for a screen that wasn't showing it.
 - A diagnostics file beside the game no longer appears and disappears ten times
   a second while you play.
 - Hidden Finds: models now move at 60 FPS or better on any screen that can. A 144 Hz

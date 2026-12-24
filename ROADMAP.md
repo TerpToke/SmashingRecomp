@@ -74,7 +74,6 @@ Every change is in the [changelog](CHANGELOG.md).
 |---|---|---|
 | Two voice lines in Another Vine Mess | Open | We can't say yet whether the game plays them. A play log from that level settles it: Mods → Diagnostics → Play log, then let a falling drop wash off Eliza's vine sap ten times or so |
 | The crossroads' path into Colombia | Open | The game closed there once and it hasn't happened again. Cause unknown. If it happens to you, please [open an issue](../../issues) |
-| Exclusive fullscreen on a laptop | Open | Switching away should no longer slow the game (0.7.0). Not yet tried again on the laptop that showed it |
 | The rest of the Hidden Finds | Open | Each one is something we couldn't find in use, not something proven unused. Play logs from full playthroughs are how we find out |
 
 ---
