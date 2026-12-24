@@ -1,0 +1,123 @@
+diff --git a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends/imgui/runtime_ui_imgui.cpp
+index ec3f59c..e13fa52 100644
+--- a/src/common/backends/imgui/runtime_ui_imgui.cpp
++++ b/src/common/backends/imgui/runtime_ui_imgui.cpp
+@@ -303,6 +303,8 @@ void draw_sections(RecompRuntimeUi *ui, const LauncherTheme &theme,
+     const bool moved = shown_section != (float)ui->section_index;
+     shown_section = (float)ui->section_index;
+     apply_scroll_glide(glide_key);
++    static int note_entry = -1;   // the entry the pointer is on, for its note
++    int pointed = -1;
+     for (size_t index = 0; index < ui->section_count; ++index) {
+         ImGui::PushID(static_cast<int>(index));
+         const bool selected = index == ui->section_index;
+@@ -340,8 +342,14 @@ void draw_sections(RecompRuntimeUi *ui, const LauncherTheme &theme,
+             recomp_runtime_ui_enter_section(ui, index);
+             if (!(clicked && enter_on_click)) ui->in_section = was_in_section;
+         }
++        if (hovered) pointed = (int)index;
+         ImGui::PopID();
+     }
++    // Each entry has its note as the pointer reaches it, higher up, higher.
++    // Unskinned, the page opening there plays it.
++    if (g_skin && pointed >= 0 && pointed != note_entry && ui->section_count > 1 && !g_menu_opened)
++        ui_sound::emit(ui_sound::Cue::Nav, 1.0f - (float)pointed / (float)(ui->section_count - 1));
++    note_entry = pointed;
+     if (have_pill) {
+         const float y = ui_motion::glide(ImGui::GetID("##section-pill"), pill_y, g_menu_opened) -
+                         ImGui::GetScrollY() + ImGui::GetWindowPos().y;
+diff --git a/tests/runtime_ui_imgui_test.cpp b/tests/runtime_ui_imgui_test.cpp
+index d5dac20..8a56485 100644
+--- a/tests/runtime_ui_imgui_test.cpp
++++ b/tests/runtime_ui_imgui_test.cpp
+@@ -9,6 +9,7 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstring>
++#include <vector>
+ 
+ namespace {
+ 
+@@ -393,9 +394,82 @@ void footer_case(ImVec2 display, uint32_t flags) {
+     recomp_runtime_ui_destroy(ui);
+ }
+ 
++// Skinned, pointing at a page's name plays its note and leaves the open page
++// alone; a click opens it.
++std::vector<float> g_notes;
++void section_pointer_case() {
++    static const RecompRuntimeUiItem items[] = {
++        { "a", "One", "A", nullptr, RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr },
++        { "b", "Two", "B", nullptr, RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr },
++        { "c", "Three", "C", nullptr, RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr },
++    };
++    int value = 0;
++    RecompRuntimeUiConfig config{};
++    config.items = items;
++    config.item_count = 3;
++    config.theme = "psx";
++    config.callbacks.context = &value;
++    config.callbacks.get_value = get_value;
++    config.callbacks.set_value = set_value;
++    RecompRuntimeUi *ui = recomp_runtime_ui_create(&config);
++    assert(ui != nullptr);
++    recomp_runtime_ui_open(ui);
++    ImGui::CreateContext();
++    ImGuiIO &io = ImGui::GetIO();
++    io.IniFilename = nullptr;
++    io.DisplaySize = ImVec2(640, 480);
++    io.DeltaTime = 1.0f / 60.0f;
++    unsigned char *pixels = nullptr;
++    int w = 0, h = 0;
++    io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
++    const RecompRuntimeUiSkin skin{};
++    recomp_runtime_ui_set_skin(&skin);
++    g_menu_opened = false;
++    g_notes.clear();
++    ui_sound::sink() = [](ui_sound::Cue cue, float pitch) {
++        if (cue == ui_sound::Cue::Nav) g_notes.push_back(pitch);
++    };
++    ImVec2 top;
++    float step = 0.0f;
++    const auto draw = [&] {
++        ImGui::NewFrame();
++        ImGui::SetNextWindowPos(ImVec2(0, 0));
++        ImGui::SetNextWindowSize(ImVec2(300, 400));
++        ImGui::Begin("sections", nullptr, ImGuiWindowFlags_NoDecoration);
++        top = ImGui::GetCursorScreenPos();
++        draw_sections(ui, launcher_theme_for_game("psx"), true, 40.0f);
++        step = (ImGui::GetCursorScreenPos().y - top.y) / (float)ui->section_count;
++        ImGui::End();
++        ImGui::Render();
++    };
++    const auto point = [&](int entry) {
++        io.AddMousePosEvent(top.x + 20.0f, top.y + step * ((float)entry + 0.5f));
++        for (int i = 0; i < 3; ++i) draw();
++    };
++    draw();
++    const int count = (int)ui->section_count;
++    assert(count >= 3 && g_notes.empty());
++    const size_t open = ui->section_index;
++    for (int i = 0; i < count; ++i) {
++        point(i);
++        assert(g_notes.size() == (size_t)i + 1);
++        assert(i == 0 || g_notes[i] < g_notes[i - 1]);
++        assert(ui->section_index == open);
++    }
++    point(2);
++    io.AddMouseButtonEvent(0, true); draw();
++    io.AddMouseButtonEvent(0, false); draw(); draw();
++    assert(ui->section_index == 2 && ui->in_section);
++    ui_sound::sink() = nullptr;
++    recomp_runtime_ui_set_skin(nullptr);
++    ImGui::DestroyContext();
++    recomp_runtime_ui_destroy(ui);
++}
++
+ } // namespace
+ 
+ int main() {
++    section_pointer_case();
+     selection_scroll_case(false);
+     selection_scroll_case(true);
+     footer_case(ImVec2(640, 480), 0);
