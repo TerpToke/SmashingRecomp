@@ -6,6 +6,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
 ### Changed
 - Click a setting and it stays chosen: the card beside it, with its explanation
   and its before and after, no longer changes when the pointer crosses other
@@ -13,7 +15,7 @@ All notable changes to Smashing are recorded here. The format follows
 - Click a country on the Play page's map, or its name below, and its card stays
   up. Click it again, or anywhere empty, to close it.
 - The in-game menu (F10) opens a page when you click its name, not when the
-  pointer passes over it.
+  pointer passes over it. The names still play their notes as you pass.
 
 ### Removed
 - *When you Alt+Tab*, under System. It didn't mute or pause the game when it was

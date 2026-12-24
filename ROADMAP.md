@@ -185,6 +185,17 @@ makes everything around the game sound, steer and read better.
 | What's new, on the Play page | Done | `theme_game.ini` `[news]` |
 | Exclusive fullscreen keeps its speed when you switch away | Done | Not yet tried again on the laptop that showed the slowdown |
 
+### v0.7.1 — Menus that hold still
+
+**0.7.1** (released 23 December 2026) is a small one for the menus.
+
+| Item | Status | Notes |
+|---|---|---|
+| A clicked setting, mod or map country keeps its card up | Done | Pointing still previews until you click |
+| F10 opens a page on a click, not as the pointer passes over its name | Done | |
+| The pointer stays in F10 when you switch to exclusive fullscreen | Done | |
+| *When you Alt+Tab* removed | Done | It didn't work |
+
 ### Next
 
 | Item | Status | Notes |
