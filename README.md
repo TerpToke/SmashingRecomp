@@ -35,6 +35,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/crossroads.png" alt="The lost crossroads: Eliza in front of the path to Colombia, its name on the red banner" width="49%">
+  <img src="docs/screenshots/crossroads2.png" alt="The lost crossroads from above, with paths leading into the forest" width="49%">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/launcher.png" alt="The Smashing launcher: the expedition map with every postcard pinned" width="100%">
 </p>
 
@@ -50,11 +55,26 @@ executable instead of being emulated at runtime. It keeps the original speed and
 behaviour, renders at resolutions far beyond the PlayStation's, and wraps the
 game in a launcher and an in-game menu made just for it.
 
-The whole game is playable, start to finish. All fourteen chapters across
-seven countries run from your own disc, and the launcher
-keeps a map of the expedition as you go: it reads your memory card, counts the
-chapters you've finished, and pins the game's own postcards to the countries
-you've visited.
+The whole game is playable, start to finish: fourteen chapters across seven
+countries, from your own disc. The launcher keeps a map of the expedition as you
+go. It reads your memory card, counts the chapters you've finished, and pins the
+game's own postcards to the countries you've visited.
+
+And there's a little more of the game than there was in 2000.
+
+### The lost crossroads
+
+There's a clearing in the forest on your disc. Seven paths lead out of it, with
+animals on the signs beside them, and nothing we found in the finished game ever
+takes you there. It can't: try to load that room and the game crashes.
+
+Smashing opens it. Walk Eliza up to a path, press **X**, and play the country at
+the end of it, on the save you already have. Choose it under
+**Mods → Forest crossroads** by setting *Home between countries* to *Crossroads
+first*. It's off until you do, so the original game is still what you get by
+default. The room, its art and its seven doors are the original's. The way there
+and back, and the names on the banner, are our reconstruction. The whole story is
+in [docs/research/levels.md](docs/research/levels.md#the-old-crossroads-level-36-menu).
 
 > **No game content is included.** Smashing ships no code, graphics, audio or
 > BIOS from the original release. You supply a dump of your own disc.
@@ -64,8 +84,8 @@ you've visited.
 | | |
 |---|---|
 | **Latest release** | [v0.7.1](../../releases/tag/v0.7.1), 23 December 2026 |
-| **Game** | Complete and playable from start to finish, with an optional 60 FPS mode and a level select |
-| **Launcher** | The expedition launcher: progress map, postcards, Hidden Finds, memory cards, controls, settings, opt-in updates |
+| **Game** | Complete and playable from start to finish, with 60 FPS, a level select and the lost crossroads if you want them |
+| **Launcher** | Progress map and postcards, Hidden Finds, memory cards, controls, mods and settings, opt-in updates. The in-game menu shares its look and its order |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
 
 ## Requirements
@@ -129,25 +149,21 @@ new version's folder before you play.
 ## Features
 
 **The launcher**
-- The jungle behind the page, with PLAY front and centre and the saves on
-  your memory cards beside it
 - A map of your expedition, read from the game's own save: each country shows
   how many of its chapters you've finished, and every finished chapter's
-  "Postcard from the Wild" is pinned where it belongs. The postcards are read
-  from your own disc when the launcher starts and never leave your PC (cue/bin,
-  iso or `.chd`)
-- A borderless window: one slim strip holds the name, the tabs (Play,
-  Controls, Memory Cards, Mods, Settings, Hidden Finds), the disc status and the window
-  buttons, and every page sits in the same centred column at any size
-- A memory card editor on the Memory Cards tab, for the saves on both cards
-- A Hidden Finds tab: Nigel, Marianne and everyday Debbie, finished on the disc,
-  but in no level we could find, to turn around, zoom in on and watch walk. With
-  20 smaller finds under them, 40 moves, seven pictures, and tunes and sounds we
-  couldn't find the game using, and notes on the rest. Read from your own disc, like the postcards
-- A play log for anyone who wants to help check those finds: turn it on under
-  **Mods → Diagnostics → Play log**, play, and
-  [send us the file](https://github.com/TerpToke/SmashingRecomp/issues/new?template=play_log.yml)
-  if one turns up or you've finished a few levels. Off by default, and nothing is sent by itself
+  "Postcard from the Wild" is pinned where it belongs
+- A Hidden Finds tab, for what the developers left on the disc and we couldn't
+  find the game using. Nigel, Marianne and everyday Debbie are there to turn
+  around, zoom in on and watch walk, with 20 smaller finds under them, 40 moves,
+  seven pictures, and tunes, voices and sounds to play
+- Settings that explain themselves: click one and a card says what it does. For
+  graphics and 60 FPS it shows a before and after. There's a search
+  box, and *Reset to defaults* on every page
+- Both memory cards side by side, with an editor for the saves on them
+- What's new in this version, on the Play page
+
+The postcards, finds and before and after pictures are read from your own disc,
+and never leave your PC.
 
 **Picture**
 - Internal resolution from native up to 32×, starting at 4× on a new install
@@ -158,31 +174,35 @@ new version's folder before you play.
 - CRT screen models, scanlines, texture filtering, antialiasing and dithering
 
 **Play**
-- Original 30 FPS game speed and timing
-- 60 FPS (off until you press **Best** or turn it on in **Settings → Display**, or in game with
-  **F10 → Display → 60 FPS**): in-between pictures so the 3D moves at 60 while the game keeps its own
-  30 FPS timing
+- Original game speed and timing, at the original 30 FPS
+- 60 FPS, if you want it: in-between pictures make the 3D move at 60 while the
+  game keeps its own timing. *Best* turns it on, or find it under
+  **Settings → Display** or **F10 → Display**
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
   part or golf hole, plus two golf test levels the developers left on the
   disc. It goes through the game's own level-change code, so your save isn't
   touched. Turn it off in the **Mods** tab
-- The forest crossroads: an early way to pick a country that the developers left
-  on the disc with no door to it, playable again. Off until you choose it with
-  *Home between countries* (**Mods → Forest crossroads**, or **F10 → Mods**); the
-  way there and the names on its signs are our reconstruction
-- In-game menu on **F10**, **Ctrl+L** or **Select+L3**, usable with keyboard
-  (arrows or WASD), mouse or controller
-- Controller configuration in the launcher, with per-player controller types
-- Analog stick: Eliza walks any way you point, in the levels where the game has
-  analog walking, and the stick is a steady D-pad everywhere else. Set
-  the pad to D-Pad in the launcher if you want the D-pad version everywhere
-- Separate volumes for music, effects and voices, under **Audio** in
-  **Settings** or **F10**. At their defaults nothing changes from the original
+- [The lost crossroads](#the-lost-crossroads) as your home between countries
+- An analog stick that behaves: Eliza walks any way you point, in the levels
+  where the game has analog walking, and the stick is a steady D-pad everywhere
+  else. It's built in. Set the pad to D-Pad under **Controls** if you want the
+  D-pad version everywhere
+- Separate volumes for music, effects and voices, under **Audio**. At their
+  defaults the mix is the original's
+- An in-game menu on **F10**, **Ctrl+L** or **Select+L3**, for keyboard (arrows
+  or WASD), mouse or controller. It has the launcher's look, with the settings in
+  the same order, and *Menu size* makes both larger for a 4K screen or the couch
+- Controller setup in the launcher, with per-player controller types
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
-  dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
-  **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated
+  dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins).
+  **Graphics → GPU** lets you choose
 
 **Extras**
+- A play log for anyone who wants to help check the Hidden Finds: turn it on under
+  **Mods → Diagnostics → Play log**, play, and
+  [send us the file](https://github.com/TerpToke/SmashingRecomp/issues/new?template=play_log.yml)
+  if one turns up or you've finished a few levels. Off by default, and nothing is
+  sent by itself
 - Performance overlay (Compact or Full, with a frame-time graph and the
   current level)
 - Optional Discord status showing that you are playing Smashing (off until you
@@ -253,7 +273,7 @@ the real frames first; if it doesn't line up, you see the original frame.
 How it works is in [docs/research/60fps.md](docs/research/60fps.md).
 
 **Is there a widescreen mode?**
-Not yet, and probably not soon. It was built and tried: the game's
+No. It was built and tried, and it's shelved: the game's
 backgrounds are painted exactly 512 pixels wide and the 3D scenery stops at
 the same edges, so a wider view only shows empty borders. The full story is in
 [docs/research/widescreen.md](docs/research/widescreen.md).
@@ -267,6 +287,12 @@ plugged into the graphics card rather than the motherboard.
 **There is a short stutter on the title screen.**
 It also happens on original hardware and in emulators. It is part of the game.
 
+**How do I get to the crossroads?**
+Set *Home between countries* to *Crossroads first* or *Comvee first*, in the
+launcher under **Mods → Forest crossroads** or in the game under **F10 → Mods**.
+**Triangle** goes back and forth between the clearing and the Comvee. You can
+change your mind at any time, and your save is the same either way.
+
 **Does it run on Linux or the Steam Deck?**
 Not officially yet. Both are on the [roadmap](ROADMAP.md#v10--complete-port).
 
@@ -276,34 +302,19 @@ The overlay's Full mode shows the level name, which helps a lot.
 
 ## Roadmap
 
-**0.3.0** gave Smashing the expedition launcher and a map of your progress,
-with the game's own postcards pinned to it. **0.3.1** tidied the window and
-added opt-in updates, so it's the last version you need to download by hand.
-**0.3.2** made discs friendlier: postcards from `.chd`, a disc check that
-runs once instead of every start, plain messages when a file goes missing,
-and fuller Controls and Memory Cards tabs. **0.4.0** brought 60 FPS, a
-level select for anyone stuck on a hard level, and a GPU choice. **0.4.1**
-steadied them: the ice, logs and turtles hold still, Grin and Capybara It runs
-at 60 in the rain, and the level select opens every level the way the game
-does. **0.5.0** takes 60 FPS out of experimental: it has a proper place in the
-display settings, *Best* turns it on, characters keep their shape when they
-turn, and the menus are in a more natural order. **0.6.0** opens the Hidden
-Finds: Nigel, Marianne, everyday Debbie and the rest of what we found left on
-the disc, with a play log so you can help check them. **0.7.0** lets you walk
-the forest crossroads the developers left behind, calms the analog stick, gives
-music, effects and voices their own volumes, and puts the launcher's settings
-and the in-game menu in one order and one look. After that:
+The game is finished. What's left is checking, comfort and reach.
 
-- **Launcher:** recognising DecompBuddy installs
-- **Picture:** a choice between the whole frame the game draws (a little more
-  of the world map) and the game's own display window; HD texture packs
-- **Performance:** per-level baselines, Linux and Steam Deck
-- **Play:** save states in the menu, fast-forward, skippable intros
-- **The Recomp Title Kit:** the overlay, Discord status, menu pages, themes and a
-  brand-asset generator, packaged for any psxrecomp game
+- **Being checked now:** two voice lines in Another Vine Mess we can't place yet
+  (the play log will tell), and one crash on the way from the crossroads
+  into Colombia that happened once and hasn't come back. If either finds you,
+  [tell us](../../issues)
+- **Planned:** save states and fast-forward in the menu, skippable intros, HD
+  texture packs, Linux and Steam Deck
+- **For other ports:** the overlay, menus, themes and launcher, packaged as the
+  Recomp Title Kit
 
-The full plan, with what is done, what is built and what is still research,
-is in [ROADMAP.md](ROADMAP.md).
+The full list is in [ROADMAP.md](ROADMAP.md), and what each version brought is in
+the [changelog](CHANGELOG.md).
 
 ## Building from source
 
