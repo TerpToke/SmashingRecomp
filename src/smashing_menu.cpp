@@ -100,8 +100,8 @@ const RecompRuntimeUiItem kRows[] = {
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
     {"title.playas", "Mods", "Play as",
      "Nigel takes Eliza's place when she's on foot, moving the way she does. "
-     "His model comes from your disc, where we found no level that uses it. Everything else "
-     "about the game stays Eliza's. Switches at once.",
+     "His model comes from your disc, where we found no level that uses it, and what he says "
+     "comes from the cutscenes. Everything else about the game stays Eliza's. Switches at once.",
      RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_PLAYAS_COUNT - 1, 1, kPlayAsChoices, SMASHING_PLAYAS_COUNT, nullptr},
     {"title.home", "Mods", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "
