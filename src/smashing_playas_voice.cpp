@@ -1,9 +1,10 @@
 // smashing_playas_voice.cpp -- Play as: Nigel says a line of his own where Eliza
 // would say hers.
 //
-// Nigel only talks in the movies. Each of Eliza's 53 lines in the game got the
-// line of his that suits it best, picked by ear. They are read from the movies on
-// the player's own disc; none of his voice is in this program.
+// Nigel only talks in the movies. For each of Eliza's 53 lines in the game there
+// is a line of his: what he would say himself at that moment, not an answer to
+// hers. They are read from the movies on the player's own disc; none of his voice
+// is in this program.
 //
 // The game still plays Eliza's line and never knows: how long it lasts, when the
 // next one may come and what waits for it stay hers. Only what is heard changes
@@ -57,56 +58,64 @@ constexpr uint32_t kVoiceFiles = 0x80061C14u;
 
 struct Line { const char *movie; double from, to, gain; };
 enum Says {
-    HER_OWN,
-    SMASHING, SMASHING_2, COINCIDENCE, HEAVENS, TROUSERS, GOOD_SHOW, GOOD_ONE, PRECISELY, DOUBTFUL,
-    QUITE, REHEARSING, HARD_TO_SEE, RARELY, FIERCE, DOGS, EXTINCT, SIGHTINGS, SHY, SMELL, TELL_US,
-    DEBBIE, OLD_BOY, WAIT, LINES
+    HER_OWN, SMASHING, SMASHING_2, HEAVENS, TROUSERS, GOOD_SHOW, GOOD_ONE, NOT_AWARE, BYE_BYE,
+    CHAT_LATER, I_SAY, HARD_TO_SEE, STRIPED, RARELY, FIRST_TO_FILM, SHY, FIERCE, OLD_BOY,
+    WILDERNESS, VEHICLES, CLOSER_LOOK, SPHINX, CHAMBERS, MYSTERY, MYTH, DEBBIE, SMELL, CAPYBARA,
+    SIGHTINGS, EXTINCT, NOWHERE_ELSE, SCIENCE,
+    LINES
 };
 constexpr Line kLines[LINES] = {
     {},
     {"WIL", 51.18, 52.15, 0.99},    // SMASHING: Smashing!
     {"GUL", 33.61, 34.38, 0.67},    // SMASHING_2: Smashing!
-    {"BON", 36.86, 39.8, 1.16},     // COINCIDENCE: Oh, this is a smashing coincidence!
     {"TIG", 41.86, 43.02, 1.00},    // HEAVENS: Good heavens!
     {"WIL", 45.0, 47.63, 0.99},     // TROUSERS: Well, Lord Nelson's trousers!
     {"STA", 43.42, 44.86, 0.73},    // GOOD_SHOW: Ah, good show!
     {"SAV", 29.1, 30.3, 1.04},      // GOOD_ONE: Ha! Good one!
-    {"STA", 61.4, 62.7, 1.06},      // PRECISELY: Precisely!
-    {"WIL", 35.9, 36.95, 1.59},     // DOUBTFUL: Doubtful.
-    {"WAL", 17.7, 19.3, 1.12},      // QUITE: What? Oh, quite!
-    {"WAL", 17.7, 20.9, 1.10},      // REHEARSING: What? Oh, quite! I was rehearsing.
+    {"GUL", 32.05, 33.63, 0.97},    // NOT_AWARE: Wasn't aware of that.
+    {"GUL", 38.62, 39.49, 0.64},    // BYE_BYE: Bye-bye!
+    {"GUL", 34.56, 36.42, 1.53},    // CHAT_LATER: Perhaps you'll have time to chat later.
+    {"BON", 25.2, 25.76, 0.95},     // I_SAY: I say!
     {"SAV", 38.5, 40.44, 1.27},     // HARD_TO_SEE: Very hard to see in all that.
+    {"SAV", 34.1, 38.56, 1.06},     // STRIPED: They're striped so they can conceal themselves in the shadow of the bamboo forest.
     {"SAV", 44.85, 47.18, 0.95},    // RARELY: They've rarely been studied in the wild.
-    {"STA", 55.06, 56.84, 1.11},    // FIERCE: And they're not at all fierce.
-    {"STA", 56.84, 59.75, 1.14},    // DOGS: They're more like large marsupial dogs.
-    {"STA", 62.7, 65.72, 1.50},     // EXTINCT: Afraid they've been extinct for 50 years, though.
-    {"STA", 65.72, 69.1, 1.15},     // SIGHTINGS: There have been numerous sightings since then, but none authenticated.
+    {"SAV", 47.19, 49.6, 0.96},     // FIRST_TO_FILM: We'll be among the first to film them.
     {"BON", 48.44, 50.72, 1.91},    // SHY: They're quite shy, don't you know.
-    {"TAM", 42.32, 44.2, 1.25},     // SMELL: Mmm, what's that smell?
-    {"LIO", 32.3, 33.98, 1.74},     // TELL_US: If only he could tell us...
-    {"GUL", 14.35, 16.85, 1.26},    // DEBBIE: Debbie? I say, Debbie!
+    {"STA", 55.06, 56.84, 1.11},    // FIERCE: And they're not at all fierce.
     {"TIG", 28.32, 32.42, 1.52},    // OLD_BOY: Are you sure we're headed the right way, old boy?
-    {"TAM", 20.95, 21.5, 1.29},     // WAIT: Wait!
+    {"WIL", 14.5, 16.72, 1.20},     // WILDERNESS: This is a true wilderness area.
+    {"WIL", 16.8, 20.28, 1.35},     // VEHICLES: Internal combustion vehicles are banned for miles around.
+    {"NIL", 13.46, 16.2, 1.74},     // CLOSER_LOOK: I'd go for a closer look if time allowed.
+    {"NIL", 6.84, 9.86, 1.02},      // SPHINX: Lovely view of the Sphinx from here, what?
+    {"NIL", 16.22, 20.3, 1.26},     // CHAMBERS: Rumour has it there are secret chambers full of treasure beneath it.
+    {"NIL", 23.9, 25.92, 1.40},     // MYSTERY: Adds a bit of mystery, what?
+    {"NIL", 21.75, 23.3, 1.64},     // MYTH: Probably just a myth.
+    {"GUL", 14.35, 16.85, 1.26},    // DEBBIE: Debbie? I say, Debbie!
+    {"TAM", 42.32, 44.2, 1.25},     // SMELL: Mmm, what's that smell?
+    {"TAM", 42.29, 45.8, 1.25},     // CAPYBARA: Mmm, what's that smell? Rather like capybara.
+    {"STA", 65.72, 69.1, 1.15},     // SIGHTINGS: There have been numerous sightings since then, but none authenticated.
+    {"STA", 62.7, 65.72, 1.50},     // EXTINCT: Afraid they've been extinct for 50 years, though.
+    {"STA", 19.5, 21.62, 0.82},     // NOWHERE_ELSE: animals found nowhere else in the world!
+    {"TIG", 53.92, 57.0, 1.26},     // SCIENCE: Oh, this will be a smashing breakthrough for science!
 };
-
-// The movie shouts over the last "s" of "If only he could tell us...", so that
-// one is borrowed from the end of "trousers": only its hiss, over the last
-// moments of the line.
-constexpr Line kBorrowed = {"WIL", 47.525, 47.61, 1.0};
-constexpr double kBorrowedOverlap = 0.018, kBorrowedFade = 0.040, kBorrowedFloor = 2250.0;
 
 // Eliza's lines by file and channel, and what he says instead.
 constexpr uint8_t kXa1[] = {
-    HEAVENS, HARD_TO_SEE, FIERCE, HEAVENS, TROUSERS, PRECISELY, SMASHING, HARD_TO_SEE, HEAVENS, TROUSERS,
-    HEAVENS, SHY, REHEARSING, PRECISELY, DOUBTFUL, GOOD_SHOW, SMELL};
+    HEAVENS, RARELY, FIERCE, FIRST_TO_FILM, VEHICLES, STRIPED, SMASHING_2, HARD_TO_SEE, CHAT_LATER,
+    TROUSERS, HEAVENS, BYE_BYE, NOT_AWARE, SMELL, OLD_BOY, SMASHING, GOOD_SHOW
+};
 constexpr uint8_t kXa2[] = {
-    WAIT, HER_OWN, HER_OWN, HER_OWN, HER_OWN, SMASHING, GOOD_SHOW, OLD_BOY, QUITE, HER_OWN,
-    TROUSERS, REHEARSING, QUITE, HEAVENS, GOOD_ONE, GOOD_SHOW, FIERCE, FIERCE, PRECISELY, TELL_US,
-    HEAVENS, SMASHING_2, RARELY, GOOD_SHOW};
+    CAPYBARA, HER_OWN, HER_OWN, HER_OWN, HER_OWN, SMASHING, GOOD_SHOW, WILDERNESS, SHY, HER_OWN,
+    TROUSERS, NOT_AWARE, SMELL, HEAVENS, GOOD_ONE, GOOD_SHOW, FIERCE, SHY, SPHINX, CLOSER_LOOK,
+    I_SAY, GOOD_ONE, SMASHING_2, GOOD_SHOW
+};
 constexpr uint8_t kXa3[] = {
-    HER_OWN, HER_OWN, HER_OWN, TROUSERS, HEAVENS, HARD_TO_SEE, COINCIDENCE, OLD_BOY, HARD_TO_SEE, DEBBIE,
-    DEBBIE, PRECISELY, GOOD_ONE, GOOD_SHOW, SMASHING, SMASHING};
-constexpr uint8_t kLongXa[] = {HER_OWN, SIGHTINGS, SMASHING_2, DOGS, EXTINCT};
+    HER_OWN, HER_OWN, HER_OWN, TROUSERS, HEAVENS, HARD_TO_SEE, CHAMBERS, OLD_BOY, MYSTERY, DEBBIE,
+    MYTH, GOOD_SHOW, GOOD_ONE, SMASHING, SMASHING_2, SMASHING
+};
+constexpr uint8_t kLongXa[] = {
+    HER_OWN, SIGHTINGS, SCIENCE, NOWHERE_ELSE, EXTINCT
+};
 
 Says instead_of(uint32_t file, uint32_t channel) {
     const auto at = [&](const auto &lines) {
@@ -131,14 +140,14 @@ using Sound = std::vector<float>;
 
 int read_sector(void *, uint32_t lba, uint8_t sector[2352]) { return psx_mod_read_disc_raw_sector(lba, sector); }
 
-// One side, at the movie's own rate, from..to and as much around it as asked for.
-Sound read_movie(const Line &line, double before, double after) {
+// One side, at the movie's own rate.
+Sound read_movie(const Line &line) {
     const std::string file = std::string("FMV/") + line.movie + ".STR";
     uint32_t lba = 0, size = 0;
     PsxXaSound s;
     if (!psx_mod_disc_file_extent(file.c_str(), &lba, &size) ||
-        !psx_xa_read_part_with(read_sector, nullptr, lba, (size + 2047) / 2048, kMovieChannel, line.from - before,
-                               line.to + after - (line.from - before), &s))
+        !psx_xa_read_part_with(read_sector, nullptr, lba, (size + 2047) / 2048, kMovieChannel, line.from,
+                               line.to - line.from, &s))
         return {};
     Sound out;
     if (s.rate == static_cast<int>(kMovieRate)) {
@@ -148,52 +157,6 @@ Sound read_movie(const Line &line, double before, double after) {
     }
     psx_xa_free(&s);
     return out;
-}
-
-// Only what is above kBorrowedFloor: a 101-tap high-pass.
-Sound hiss(const Sound &in) {
-    constexpr int kHalf = 50;
-    constexpr double kPi = 3.14159265358979323846;
-    const double cut = kBorrowedFloor / kMovieRate;
-    std::array<double, 2 * kHalf + 1> tap{};
-    double sum = 0;
-    for (int i = -kHalf; i <= kHalf; ++i) {
-        const double low = i ? std::sin(2 * kPi * cut * i) / (kPi * i) : 2 * cut;
-        sum += tap[i + kHalf] = low * (0.5 + 0.5 * std::cos(kPi * i / (kHalf + 1)));
-    }
-    Sound out(in.size());
-    for (int n = 0; n < static_cast<int>(in.size()); ++n) {
-        double low = 0;
-        for (int i = -kHalf; i <= kHalf; ++i)
-            if (n + i >= 0 && n + i < static_cast<int>(in.size())) low += tap[i + kHalf] / sum * in[n + i];
-        out[n] = static_cast<float>(in[n] - low);
-    }
-    return out;
-}
-
-void fade_out(Sound &s, double seconds) {
-    const size_t n = std::min(s.size(), static_cast<size_t>(seconds * kMovieRate));
-    for (size_t i = 0; i < n; ++i) s[s.size() - 1 - i] *= static_cast<float>(i) / static_cast<float>(n);
-}
-
-// "tell u" and the borrowed "s". Both are read with room to spare, which is
-// then cut off along with the ends that the reader faded.
-Sound tell_us() {
-    constexpr double kSpare = 0.060;
-    const size_t spare = static_cast<size_t>(kSpare * kMovieRate);
-    Sound line = read_movie(kLines[TELL_US], 0, kSpare), s = hiss(read_movie(kBorrowed, kSpare, kSpare));
-    const size_t overlap = static_cast<size_t>(kBorrowedOverlap * kMovieRate);
-    if (line.size() < spare + overlap || s.size() < 2 * spare + overlap) return {};
-    line.resize(line.size() - spare);
-    s.erase(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(spare));
-    s.resize(s.size() - spare);
-    fade_out(line, kBorrowedOverlap);
-    for (size_t i = 0; i < overlap; ++i) s[i] *= static_cast<float>(i) / static_cast<float>(overlap);
-    fade_out(s, kBorrowedFade);
-    const size_t from = line.size() - overlap;
-    line.resize(from + s.size());
-    for (size_t i = 0; i < s.size(); ++i) line[from + i] += s[i];
-    return line;
 }
 
 // 44.1 kHz, both sides, as loud as asked but never past full scale.
@@ -226,7 +189,7 @@ const std::vector<int16_t> &voice(Says says) {
     Voice &v = g_voice[says];
     if (!v.tried) {
         v.tried = true;
-        v.sound = finish(says == TELL_US ? tell_us() : read_movie(kLines[says], 0, 0), kLines[says].gain);
+        v.sound = finish(read_movie(kLines[says]), kLines[says].gain);
         psx_mod_counter_add(v.sound.empty() ? "playas.voice_failed" : "playas.voice_loaded", 1);
     }
     return v.sound;
