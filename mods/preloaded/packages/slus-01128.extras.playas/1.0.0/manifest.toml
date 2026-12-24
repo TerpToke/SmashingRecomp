@@ -11,7 +11,7 @@ game_id = "SLUS-01128"
 [[feature]]
 id = "playas"
 name = "Play as"
-description = "The developers left a finished Nigel on the disc, with no level to walk through. Pick him below and he takes Eliza's place. It's still Eliza's game underneath: how you move, what you can reach and every word she says stay the same. His model is the original's. Working out her moves for him is our part."
+description = "The developers left a finished Nigel on the disc, with no level to walk through. Pick him below and he takes Eliza's place. It's still Eliza's game underneath: how you move and what you can reach stay the same. His model is the original's, and so is his voice: what he says comes from the cutscenes on your disc. Working out her moves for him, and which line goes where, is our part."
 group = "Extras"
 default_enabled = true
 

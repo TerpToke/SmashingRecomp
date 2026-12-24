@@ -9,10 +9,16 @@ All notable changes to Smashing are recorded here. The format follows
 ### Added
 - Play as Nigel. The developers left a finished Nigel on the disc that we
   couldn't find in any level. *Play as*, in the launcher under Mods and in the
-  game under F10 > Mods, puts him in Eliza's place. How you move, what you can
-  reach and every word she says stay the same. His model is read from your own
-  disc, and working out her moves for him is our part. Golf, the lion ride and
-  the cutscenes keep Eliza. She's still who you start as until you change it.
+  game under F10 > Mods, puts him in Eliza's place. How you move and what you
+  can reach stay the same. His model is read from your own disc, and working out
+  her moves for him is our part. Golf, the lion ride and the cutscenes keep
+  Eliza. She's still who you start as until you change it.
+- He talks, too. Nigel has no lines in the levels, only in the cutscenes, so each
+  of Eliza's 53 lines got what he'd say himself just then: "Perhaps you'll have
+  time to chat later" to a poacher, "Good heavens!" when a croc bites, and of
+  course "Smashing!". They're read from the cutscenes on your own disc and
+  follow the Voices volume. Eliza keeps her conversations and her short shouts.
+- "Smashing!" when you press Play in the launcher, Nigel's own, off your disc.
 
 ## [0.7.1] - 2026-12-23
 

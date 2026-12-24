@@ -26,6 +26,8 @@
 // shown at 60 FPS like everybody else. Her shadow, broom and splash stay, and so
 // do the helper points the game reads, such as where her hands are.
 //
+// His voice is in smashing_playas_voice.cpp.
+//
 //   0x8001961C  draw a model (a0), once its pose is set
 //   0x800129FC  set colors (a0 = place, a1 = how many, a2 = from)
 //
@@ -45,6 +47,7 @@
 // A picture: 24 bytes, then its pixels. Width +0x10, height +0x12, color set
 // +0x14, bits +0x15, and +0x17 bit 1 says that it is in video memory.
 #include "smashing_playas.h"
+#include "smashing_playas_voice.h"
 
 #include "cpu_state.h"
 #include "mod_plugins.h"
@@ -794,7 +797,9 @@ void on_activate() {
     g_enabled.store(1, std::memory_order_relaxed);
     // Read the disc now rather than in the middle of the game. Choosing Nigel
     // later, in the game's menu, reads it then.
-    if (who == SMASHING_PLAYAS_NIGEL && load_cast()) make_stages();
+    if (who != SMASHING_PLAYAS_NIGEL) return;
+    if (load_cast()) make_stages();
+    smashing_playas_voice_prepare();
 }
 
 void on_session_reset() {
@@ -802,6 +807,7 @@ void on_session_reset() {
     g_who.store(SMASHING_PLAYAS_ELIZA, std::memory_order_relaxed);
     g_stages = 0;
     g_cast = Cast{};
+    smashing_playas_voice_reset();
 }
 
 int on_option_changed(const char *option, const char *value) {

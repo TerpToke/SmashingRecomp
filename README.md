@@ -179,7 +179,8 @@ and never leave your PC.
   game keeps its own timing. *Best* turns it on, or find it under
   **Settings → Display** or **F10 → Display**
 - Play as Nigel: the Nigel left on your disc can take Eliza's place, under
-  **Mods** or **F10 → Mods**. Golf, the lion ride and the cutscenes keep Eliza
+  **Mods** or **F10 → Mods**. He talks, too, in his own words from the
+  cutscenes. Golf, the lion ride and the cutscenes keep Eliza
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
   part or golf hole, plus two golf test levels the developers left on the
   disc. It goes through the game's own level-change code, so your save isn't

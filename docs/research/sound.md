@@ -12,8 +12,13 @@ volumes haven't been listened to in the running game yet.
 | `0x800FCEA0` + 56 × voice | Half-word: who asked for it. `0x21` is an effect, anything else a tune's number |
 | `0x80049440` | Starts an effect (`SsUtKeyOnV`). Two callers: the effects update `0x80022EC4` and a memory-card sound `0x80057388` |
 | `0x8004A8F0` | Starts a note of a tune |
-| `0x80025B94` | Starts a voice line from the disc |
-| `0x800CE6E8` | Byte: 1 when no voice line is playing |
+| `0x80025FC0` | Asks for a voice line: file, channel, seconds. Does nothing while another one plays |
+| `0x80025B94` | Starts a voice line from the disc: file (1 to 4: XA1, XA2, XA3, LONGXA), channel |
+| `0x80025EF8` | Ends a voice line. Called at its end mark, to cut it off (`0x80025CD0`) and when pausing (`0x800283C8`) |
+| `0x8002607C` | Every frame: mutes the disc once the asked-for seconds are over |
+| `0x800CE6D8` | Word: first sector of the line's file, then its channel |
+| `0x800CE6E8` | Byte: 1 when no voice line is playing, 2 starting, 3 playing, 4 ended, 5 stopping |
+| `0x80061C14` + 4 × file | Word: first sector of each voice file |
 | `0x80054CD4` | Plays a movie |
 
 Tunes only use their own instrument banks and effects only use theirs, so the
@@ -30,6 +35,18 @@ The options screen has Sound, Music and Stereo/Mono, saved on the memory card
 ([save-format.md](save-format.md)). Sound covers effects, voice lines and
 movies. Each step is 14 on the PS1's volume scale. Smashing's volumes scale what
 comes out after that, so the two multiply and neither moves the other.
+
+## Nigel's voice (`src/smashing_playas_voice.cpp`)
+
+None of the 128 voice clips is Nigel: he only talks in the movies. With *Play as*
+set to Nigel, 53 of Eliza's lines are heard as lines of his from there. The game
+still plays hers, so its timing doesn't change. The runtime swaps what is heard
+(`psx_mod_spu_replace_cd`).
+
+A movie's sound is on channel 1, stereo at 37.8 kHz, in every eighth sector
+starting with the eighth, without a gap. So a time in seconds gives the sector.
+This was checked in the ten movies his lines come from. The swap has not been
+listened to in the running game yet.
 
 ## What we do (`src/smashing_sound.cpp`)
 
