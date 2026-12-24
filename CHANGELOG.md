@@ -16,8 +16,8 @@ All notable changes to Smashing are recorded here. The format follows
 - He talks, too. Nigel has no lines in the levels, only in the cutscenes, so each
   of Eliza's 53 lines got what he'd say himself just then: "Perhaps you'll have
   time to chat later" to a poacher, "Good heavens!" when a croc bites, and of
-  course "Smashing!". They're read from the cutscenes on your own disc and follow the Voices volume. Eliza keeps her
-  conversations and her short shouts.
+  course "Smashing!". They're read from the cutscenes on your own disc and
+  follow the Voices volume. Eliza keeps her conversations and her short shouts.
 - "Smashing!" when you press Play in the launcher, Nigel's own, off your disc.
 
 ## [0.7.1] - 2026-12-23
