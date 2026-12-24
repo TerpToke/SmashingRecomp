@@ -49,12 +49,6 @@ enum { SMASHING_VOLUME_MUSIC = 0, SMASHING_VOLUME_EFFECTS = 1, SMASHING_VOLUME_V
 int  smashing_volume(int which);
 void smashing_set_volume(int which, int percent);  // saves smashing.ini
 
-// While the game's window isn't the active one (System): default keep playing.
-enum { SMASHING_BACKGROUND_KEEP_PLAYING = 0, SMASHING_BACKGROUND_MUTE = 1,
-       SMASHING_BACKGROUND_PAUSE = 2 };
-int  smashing_background(void);
-void smashing_set_background(int mode);     // saves smashing.ini
-
 // The game waits while its menu (F10) is open. Default on.
 int  smashing_pause_in_menu(void);
 void smashing_set_pause_in_menu(int on);    // saves smashing.ini

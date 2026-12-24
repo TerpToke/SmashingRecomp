@@ -6,6 +6,25 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Click a setting and it stays chosen: the card beside it, with its explanation
+  and its before and after, no longer changes when the pointer crosses other
+  settings on the way there. The pictures beside the mods work the same way.
+- Click a country on the Play page's map, or its name below, and its card stays
+  up. Click it again, or anywhere empty, to close it.
+- The in-game menu (F10) opens a page when you click its name, not when the
+  pointer passes over it.
+
+### Removed
+- *When you Alt+Tab*, under System. It didn't mute or pause the game when it was
+  tried, and it wasn't worth keeping. The game keeps playing, as it does by
+  default in 0.7.0.
+
+### Fixed
+- The pointer no longer disappears from the in-game menu (F10) when you switch
+  between borderless and exclusive fullscreen there, and it no longer stays
+  hidden after you go from fullscreen to a window.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

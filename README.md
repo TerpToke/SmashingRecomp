@@ -176,8 +176,8 @@ new version's folder before you play.
 - Analog stick: Eliza walks any way you point, in the levels where the game has
   analog walking, and the stick is a steady D-pad everywhere else. Set
   the pad to D-Pad in the launcher if you want the D-pad version everywhere
-- Separate volumes for music, effects and voices, and a choice to mute or pause the game when you
-  Alt+Tab away, under **Audio** and **System** in **Settings** or **F10**. At their defaults nothing changes from the original
+- Separate volumes for music, effects and voices, under **Audio** in
+  **Settings** or **F10**. At their defaults nothing changes from the original
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins), and
   **F10 → Graphics → GPU** lets you choose Auto, Dedicated or Integrated

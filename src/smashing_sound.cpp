@@ -22,7 +22,6 @@
 #include "smashing_settings.h"
 
 #include "cpu_state.h"
-#include "host_overlay.h"
 #include "mod_plugins.h"
 
 #include <cstdint>
@@ -79,8 +78,4 @@ void smashing_sound_apply(void) {
     psx_mod_spu_group_volume(GROUP_MUSIC, smashing_volume(SMASHING_VOLUME_MUSIC));
     psx_mod_spu_group_volume(GROUP_EFFECTS, smashing_volume(SMASHING_VOLUME_EFFECTS));
     psx_mod_spu_group_volume(GROUP_VOICES, smashing_volume(SMASHING_VOLUME_VOICES));
-    static_assert(int(SMASHING_BACKGROUND_KEEP_PLAYING) == int(PSX_BACKGROUND_KEEP_PLAYING) &&
-                  int(SMASHING_BACKGROUND_MUTE) == int(PSX_BACKGROUND_MUTE) &&
-                  int(SMASHING_BACKGROUND_PAUSE) == int(PSX_BACKGROUND_PAUSE), "same choices");
-    psx_host_set_background_mode(smashing_background());
 }

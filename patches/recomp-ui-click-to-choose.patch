@@ -1,0 +1,268 @@
+diff --git a/docs/SETTINGS_STANDARD.md b/docs/SETTINGS_STANDARD.md
+index c6bd3a0..75fcf39 100644
+--- a/docs/SETTINGS_STANDARD.md
++++ b/docs/SETTINGS_STANDARD.md
+@@ -119,7 +119,9 @@ A title's own settings (values it saves itself) join these pages through
+ default. Hand both menus the same items and callbacks.
+ 
+ With the shell on, a card beside the rows explains the row under the pointer or
+-the keyboard (`psx_side_card`), and the name's tooltip steps aside for it.
++the keyboard (`psx_side_card`), and the name's tooltip steps aside for it. A
++click anywhere on a row chooses it, and the card stays on that row until another
++is clicked or the tab changes.
+ Graphics rows show a before and after (`launcher_psx_preview.inc`): the first
+ `[finds]` model over the first `[finds]` picture, read from the player's disc
+ and finished as each choice would. It is drawn by the launcher, so only add a
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index af30c38..ca24d11 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -2064,12 +2064,16 @@ struct PsxFoundRow { std::string label, tip, group; int section; };
+ static std::vector<PsxFoundRow>* g_psx_rows_found = nullptr;
+ static int g_psx_found_section = 0;
+ static std::string g_psx_group;          // the heading the next rows are under
+-/* The card beside the rows (psx_side_card) follows the pointer or the keyboard
+- * from row to row and keeps the last one. `id` is the setting's own id, or
+- * "mod:<package>" for a mod and its options; the row's owner sets it. */
++/* The card beside the rows (psx_side_card) follows the pointer from row to row
++ * until a row is chosen by a click, and then stays on that one, so the pointer
++ * can cross other rows to reach the card. The keyboard moves it either way.
++ * `id` is the setting's own id, or "mod:<package>" for a mod and its options;
++ * the row's owner sets it. */
+ struct PsxCardRow { std::string id, label, tip, group, fresh; };
+ static PsxCardRow g_psx_card_now, g_psx_card_first;
+ static bool g_psx_card_shown = false;    // it says what a tooltip would
++static bool g_psx_card_beside = false;   // there is a card, so a row can be chosen for it
++static bool g_psx_card_chosen = false;   // g_psx_card_now was clicked, not only pointed at
+ static std::string g_psx_peek;           // the choice pointed at in an open list
+ static std::string g_psx_row_id, g_psx_row_owner, g_psx_row_fresh;
+ // The row a search result leads to: scrolled to and lit for a moment.
+@@ -2426,30 +2430,50 @@ void row_label_right(const char* text, const LauncherTheme& th, float ctrl_w) {
+                                   my < span->second.y1 + gap * 0.5f &&
+                                   mx >= 0.0f && mx < ImGui::GetWindowWidth();
+                 lit = ui_motion::fade(rid, over);
++                bool chosen = false;
+                 if (!g_psx_rows_found) {
+                     const PsxCardRow row{row_id, ui_text(text), tip, g_psx_group, fresh};
+                     if (g_psx_card_first.label.empty()) g_psx_card_first = row;
+                     const bool same = g_psx_card_now.label == row.label && g_psx_card_now.id == row.id;
+-                    if (over || same || psx_row_focused(wp.y + span->second.y0 - ImGui::GetScrollY(),
+-                                                        wp.y + span->second.y1 - ImGui::GetScrollY()))
+-                        g_psx_card_now = row;
++                    const bool clicked = over && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
++                    const bool focused = !ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
++                        psx_row_focused(wp.y + span->second.y0 - ImGui::GetScrollY(),
++                                        wp.y + span->second.y1 - ImGui::GetScrollY());
++                    if (clicked && g_psx_card_beside) g_psx_card_chosen = true;
++                    if (same || clicked || focused || (over && !g_psx_card_chosen)) g_psx_card_now = row;
++                    chosen = g_psx_card_beside && g_psx_card_chosen &&
++                             g_psx_card_now.label == row.label && g_psx_card_now.id == row.id;
++                    if (g_psx_card_beside && over && !chosen && mx < x + label_w)
++                        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                 }
++                const float held = ui_motion::fade(rid + 1, chosen);
+                 // The help belongs to the name; the control keeps its own.
+                 if (over && lit > 0.9f && mx < x + label_w && !tip.empty()) row_tooltip(tip.c_str());
+-                if (lit > 0.0f) {
++                if (lit > 0.0f || held > 0.0f) {
+                     const ImVec2 at = ImGui::GetCursorScreenPos();
+                     const float top = at.y - gap * 0.5f + 1.0f;
+                     const float bottom = at.y + (span->second.y1 - span->second.y0) + gap * 0.5f - 1.0f;
+                     const float inset = px(th.spacing_sm);
+-                    ImGui::GetWindowDrawList()->AddRectFilled(
+-                        ImVec2(at.x - inset, top),
++                    ImDrawList* dl = ImGui::GetWindowDrawList();
++                    // The rows' window starts where the names do: let the lit row reach past it.
++                    const ImVec4 clip = dl->_ClipRectStack.back();
++                    dl->PushClipRect(ImVec2(clip.x - inset, clip.y), ImVec2(clip.z, clip.w), false);
++                    dl->AddRectFilled(ImVec2(at.x - inset, top),
+                         ImVec2(at.x + ImGui::GetContentRegionAvail().x + inset, bottom),
+-                        imcol(th.control_hovered, 0.45f * lit), px(th.radius_sm));
++                        imcol(th.control_hovered, 0.45f * std::max(lit, held)), px(th.radius_sm));
++                    if (held > 0.0f)
++                        dl->AddRectFilled(ImVec2(at.x - inset, top), ImVec2(at.x - inset + px(3.0f), bottom),
++                                          imcol(th.accent, held), px(1.5f));
++                    dl->PopClipRect();
+                 }
+             }
+             if (!g_psx_rows_found && !g_psx_goto_row.empty() && g_psx_goto_row == ui_text(text)) {
+                 const double left = g_psx_goto_until - ImGui::GetTime();
+-                if (left > 1.95) ImGui::SetScrollHereY(0.35f);
++                if (left > 1.95) {
++                    ImGui::SetScrollHereY(0.35f);
++                    g_psx_card_now = {row_id, ui_text(text), tip, g_psx_group, fresh};
++                    g_psx_card_chosen = g_psx_card_beside;
++                }
+                 if (left <= 0.0) g_psx_goto_row.clear();
+                 else {
+                     const ImVec2 at = ImGui::GetCursorScreenPos();
+diff --git a/src/common/backends/imgui/launcher_psx_settings.inc b/src/common/backends/imgui/launcher_psx_settings.inc
+index 7df0a07..6db51ec 100644
+--- a/src/common/backends/imgui/launcher_psx_settings.inc
++++ b/src/common/backends/imgui/launcher_psx_settings.inc
+@@ -973,9 +973,12 @@ static void draw_psx_tabs(PsxTabs& page,const LauncherTheme& th,const std::vecto
+         if (page.shown_section>=0) ImGui::SetScrollY(0.0f);
+         page.shown_section=section;
+         g_psx_card_now={};
++        g_psx_card_chosen=false;
+     }
+     g_psx_card_first={};
+     g_psx_card_shown=side_w>0.0f && look.side_explains;
++    g_psx_card_beside=side_w>0.0f;
++    if (!g_psx_card_beside) g_psx_card_chosen=false;
+     // The new tab's rows fade up into place.
+     const float section_in=ui_motion::ease_out(ui_motion::intro(ImGui::GetID("##psx-section-intro"),(ImGuiID)section));
+     if (section_in<1.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY()+(1.0f-section_in)*px(8.0f));
+@@ -999,7 +1002,7 @@ static void draw_psx_tabs(PsxTabs& page,const LauncherTheme& th,const std::vecto
+     ImGui::PopID();
+     ImGui::PopStyleVar();
+     ImGui::EndChild();
+-    g_psx_card_shown=false;
++    g_psx_card_shown=g_psx_card_beside=false;
+     if (side_w>0.0f) {
+         ImGui::SetCursorPos(ImVec2(top.x+rows_w+px(32.0f),top.y+px(6.0f)));
+         ImGui::SetNextWindowSizeConstraints(ImVec2(0,0),ImVec2(FLT_MAX,std::max(px(80.0f),ImGui::GetContentRegionAvail().y)));
+@@ -1189,6 +1192,7 @@ static void psx_side_card(LauncherModel* m) {
+     if (!row.tip.empty()) ImGui::TextWrapped("%s",row.tip.c_str());
+     if (!row.fresh.empty() && psx_row_spec(row.id.c_str()) && row.id!=kPsxPgxp && row.id!="memcard.dir")
+         ImGui::TextColored(col(th.text_muted),"%s %s",ui_text("Starts as:"),psx_value_text(m,row.id,row.fresh).c_str());
++    if (!g_psx_card_chosen) ImGui::TextColored(col(th.text_muted),"%s",ui_text("Click a setting to keep it here."));
+ }
+ static void draw_psx_settings_page(LauncherModel* m,const LauncherTheme& th) {
+     static PsxTabs page{"psx_settings"};
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index a14c8bc..ffc4fa5 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -1123,12 +1123,16 @@ void shell_ink_text(ImDrawList* dl, ImFont* f, float size, ImVec2 p, const char*
+ // map and the chips draw at different times, so each frame reads what the
+ // last frame noted and notes the next.
+ int g_shell_hot_prev = -1, g_shell_hover_next = -1, g_shell_focus_next = -1;
++// The stop chosen by a press. Its card stays up while the pointer goes
++// elsewhere, until another stop, the same one or empty ground is pressed.
++int g_shell_chosen = -1;
++void shell_choose_stop(int i) { g_shell_chosen = g_shell_chosen == i ? -1 : i; }
+ // Notes what an item says this frame. The pointer wins over focus, and focus
+ // counts only while a pad or the keyboard is steering: a mouse click leaves
+ // its item focused, and that must not keep it lit while the pointer is on
+ // another stop.
+ void shell_note_hot(int i) {
+-    if (ImGui::IsItemHovered()) g_shell_hover_next = i;
++    if (ImGui::IsItemHovered()) { g_shell_hover_next = i; ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); }
+     else if (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible) g_shell_focus_next = i;
+ }
+ // When each stop was first drawn as done in this run, for its landing.
+@@ -1251,9 +1255,9 @@ void shell_draw_map(LauncherModel* m, const LauncherTheme& th, ImVec2 a, ImVec2
+         if (big(i)) pos[i] = at[i];   // from here on a stamp is where it was pushed to
+         ImGui::SetCursorScreenPos(ImVec2(pos[i].x - r.x, pos[i].y - r.y));
+         ImGui::PushID(1000 + i);
+-        ImGui::InvisibleButton("##shell_stop", ImVec2(r.x * 2.0f, r.y * 2.0f), ImGuiButtonFlags_EnableNav);
++        if (ImGui::InvisibleButton("##shell_stop", ImVec2(r.x * 2.0f, r.y * 2.0f), ImGuiButtonFlags_EnableNav)) shell_choose_stop(i);
+         shell_note_hot(i);
+-        if (ImGui::IsItemHovered()) hot = i;   // the pointer shows at once, not a frame late
++        if (ImGui::IsItemHovered() && g_shell_chosen < 0) hot = i;   // the pointer shows at once, not a frame late
+         ImGui::PopID();
+     }
+     if (hot >= 0 && hot < n) ui_ambient::launcher_field().attract(pos[hot]);
+@@ -1511,7 +1515,7 @@ void shell_draw_stop_chips(LauncherModel* m, const LauncherTheme& th, ImVec2 o,
+         const ImVec2 a(o.x + (cw + gap) * i, o.y), b(a.x + cw, a.y + h);
+         ImGui::SetCursorScreenPos(a);
+         ImGui::PushID(2000 + i);
+-        ImGui::InvisibleButton("##shell_chip", ImVec2(cw, h), ImGuiButtonFlags_EnableNav);
++        if (ImGui::InvisibleButton("##shell_chip", ImVec2(cw, h), ImGuiButtonFlags_EnableNav)) shell_choose_stop(i);
+         shell_note_hot(i);
+         ImGui::PopID();
+         const bool lit = g_shell_hot_prev == i;
+@@ -1789,7 +1793,13 @@ void shell_draw_play(LauncherModel* m, const LauncherTheme& th) {
+     shell_load_art();
+     shell_cards_poll(m);
+     shell_disc_art_poll(m);
+-    g_shell_hot_prev = g_shell_hover_next >= 0 ? g_shell_hover_next : g_shell_focus_next;
++    static int last_frame = -1;
++    const int frame = ImGui::GetFrameCount();
++    // Off the page, or a press on empty ground, lets the chosen stop go.
++    if (frame != last_frame + 1 || (g_shell_hover_next < 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left))) g_shell_chosen = -1;
++    last_frame = frame;
++    if (g_shell_chosen >= 0) g_shell_hot_prev = g_shell_focus_next >= 0 ? g_shell_focus_next : g_shell_chosen;
++    else g_shell_hot_prev = g_shell_hover_next >= 0 ? g_shell_hover_next : g_shell_focus_next;
+     g_shell_hover_next = g_shell_focus_next = -1;
+     const LauncherShell* s = launcher_theme_game_shell();
+     const LauncherMap* map = launcher_theme_game_map();
+diff --git a/src/common/backends/imgui/runtime_ui_imgui.cpp b/src/common/backends/imgui/runtime_ui_imgui.cpp
+index 47e983b..ec3f59c 100644
+--- a/src/common/backends/imgui/runtime_ui_imgui.cpp
++++ b/src/common/backends/imgui/runtime_ui_imgui.cpp
+@@ -332,7 +332,9 @@ void draw_sections(RecompRuntimeUi *ui, const LauncherTheme &theme,
+                           mix_u32(theme.text_muted, theme.text, lit),
+                           ui->sections[index]);
+         }
+-        if ((clicked || hovered) &&
++        // Skinned, a page opens on a click, as the launcher's tabs do: opening
++        // it on hover swaps the page on the pointer's way across to the rows.
++        if ((clicked || (hovered && !g_skin)) &&
+             (index != ui->section_index || (clicked && enter_on_click))) {
+             const int was_in_section = ui->in_section;
+             recomp_runtime_ui_enter_section(ui, index);
+diff --git a/tests/psx_settings_draw_test.cpp b/tests/psx_settings_draw_test.cpp
+index 1b9ee69..c00ce74 100644
+--- a/tests/psx_settings_draw_test.cpp
++++ b/tests/psx_settings_draw_test.cpp
+@@ -363,6 +363,50 @@ static void mods_page(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+     assert(mods_on[0] && !mods_on[1] && !mods_on[2]); // looking around changes nothing
+     model.mods=saved;game.mods=saved;
+ }
++// The card beside the rows: it follows the pointer until a row is clicked, then
++// keeps that one while the pointer crosses others on its way to the card.
++static void chosen_row(const LauncherTheme& theme){
++    auto& io=ImGui::GetIO();
++    static const char* rows[]={"First","Second","Third"};
++    ImVec2 at[3]{};float side_w=300;int section_wanted=0;bool on=false;
++    static PsxTabs page{"psx_chosen"};
++    const auto draw=[&]{
++        ImGui::NewFrame();
++        ImGui::SetNextWindowPos(ImVec2(0,0));ImGui::SetNextWindowSize(ImVec2(probe_width,probe_height));
++        ImGui::Begin("chosen-probe",nullptr,ImGuiWindowFlags_NoSavedSettings);
++        PsxTabsPage look;look.title="";look.kicker="";look.side_explains=true;
++        look.side_w=[&](int){return side_w;};look.side=[](int){ImGui::TextUnformatted("card");};
++        if(ImGui::GetFrameCount()==page.last_frame+1)page.section=section_wanted;
++        draw_psx_tabs(page,theme,{"One","Two"},look,[&](int){
++            for(int i=0;i<3;++i){
++                at[i]=ImGui::GetCursorScreenPos();at[i].x+=4;at[i].y+=6;
++                ImGui::PushID(i);
++                row_label_right(rows[i],theme,ImGui::GetFrameHeight());ImGui::Checkbox("##on",&on);
++                ImGui::PopID();
++            }
++        });
++        ImGui::End();ImGui::Render();
++    };
++    const auto settle=[&]{for(int i=0;i<40;++i)draw();};   // the tab slides in
++    const auto point=[&](int i){io.AddMousePosEvent(at[i].x,at[i].y);draw();draw();};
++    const auto click=[&](int i){point(i);io.AddMouseButtonEvent(0,true);draw();io.AddMouseButtonEvent(0,false);draw();draw();};
++    const auto shows=[&](const char* label){return g_psx_card_now.label==label;};
++    settle();
++    point(0);assert(shows("First"));
++    point(1);assert(shows("Second") && !g_psx_card_chosen);
++    click(1);assert(shows("Second") && g_psx_card_chosen);
++    point(2);point(0);assert(shows("Second"));
++    io.AddMousePosEvent(probe_width-150,at[2].y);draw();draw();assert(shows("Second"));   // over the card
++    click(2);assert(shows("Third"));
++    point(0);assert(shows("Third"));
++    // Another tab starts over, and so does a window with no room for the card.
++    section_wanted=1;settle();assert(!g_psx_card_chosen);
++    point(0);assert(shows("First"));
++    click(1);assert(g_psx_card_chosen);
++    side_w=0;draw();assert(!g_psx_card_chosen);
++    click(2);assert(!g_psx_card_chosen);
++    io.AddMousePosEvent(-1,-1);draw();
++}
+ int main() {
+     RecompLauncherCModProvider provider{};
+     provider.feature_count=features;provider.feature_get=feature;provider.feature_option_get=option;
+@@ -453,6 +497,7 @@ int main() {
+     hidden_settings(model,theme);
+     preset_mods(model,game);
+     mods_page(model,theme,game);
++    chosen_row(theme);
+     if (const char* folder=std::getenv("RUI_LAYOUT_CAPTURE_DIR")) render_sections(model,theme,folder);
+     ImGui::DestroyContext();
+     puts("PASS: production Settings drawer Display default/reentry,rows in their own sections,search,hidden settings,every provider control+6 real widgets,preserved values,built-in grouping,plugin boundary;CPU-only");

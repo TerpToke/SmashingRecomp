@@ -1,0 +1,170 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ddd5978..1ef3eb4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -413,6 +413,13 @@ if(BUILD_TESTING)
+     add_test(NAME recomp-state-browser
+              COMMAND $<TARGET_FILE:recomp-state-browser-test>)
+ 
++    # When the in-game menu shows and hides the pointer (psx_menu_cursor.h).
++    add_executable(recomp-ui-psx-menu-cursor-test tests/psx_menu_cursor_test.cpp)
++    target_include_directories(recomp-ui-psx-menu-cursor-test PRIVATE src/consoles/psx)
++    set_target_properties(recomp-ui-psx-menu-cursor-test PROPERTIES CXX_STANDARD 17)
++    add_test(NAME recomp-ui-psx-menu-cursor
++             COMMAND $<TARGET_FILE:recomp-ui-psx-menu-cursor-test>)
++
+     # psxrecomp in-game menu provider (src/consoles/psx/psx_menu_provider.cpp)
+     # against a fake host. Needs the psxrecomp runtime include dir for
+     # psx_menu_host.h (the contract is psxrecomp's): -DRECOMP_UI_PSXRECOMP_ROOT=
+diff --git a/src/consoles/psx/psx_menu_cursor.h b/src/consoles/psx/psx_menu_cursor.h
+new file mode 100644
+index 0000000..c28031d
+--- /dev/null
++++ b/src/consoles/psx/psx_menu_cursor.h
+@@ -0,0 +1,28 @@
++/* psx_menu_cursor.h -- when the in-game menu shows and hides the system pointer.
++ *
++ * The game hides the pointer while it is fullscreen. The menu shows it for as
++ * long as it is open and puts it back on the way out. Changing the window mode
++ * from inside the menu makes the game hide or show the pointer again, so what
++ * the menu did earlier says nothing about the pointer now: look every time. */
++#pragma once
++
++namespace rui_psx {
++
++enum class CursorStep { None, Show, Hide };
++
++struct MenuCursor {
++    bool shown_by_menu = false;
++
++    CursorStep step(bool open, bool visible, bool fullscreen) {
++        if (open) {
++            if (visible) return CursorStep::None;
++            shown_by_menu = true;
++            return CursorStep::Show;
++        }
++        const bool hide = shown_by_menu && fullscreen && visible;
++        shown_by_menu = false;
++        return hide ? CursorStep::Hide : CursorStep::None;
++    }
++};
++
++}  // namespace rui_psx
+diff --git a/src/consoles/psx/psx_menu_provider.cpp b/src/consoles/psx/psx_menu_provider.cpp
+index 4c59ef0..bbd8ade 100644
+--- a/src/consoles/psx/psx_menu_provider.cpp
++++ b/src/consoles/psx/psx_menu_provider.cpp
+@@ -497,6 +497,12 @@ void input(int in) {
+ }  // namespace rui_psx
+ 
+ extern "C" const PsxMenuProvider *recomp_ui_psx_menu_provider(void) { return &rui_psx::g_provider; }
++bool rui_psx::host_fullscreen() {
++    if (!rui_psx::g_host || !rui_psx::g_host->video_get) return false;
++    PsxHostVideoSettings now{};
++    rui_psx::g_host->video_get(&now);
++    return now.fullscreen != 0;
++}
+ const RecompUiPsxTitleRows *rui_psx::title_rows_locked() {
+     return rui_psx::g_has_title ? &rui_psx::g_title : nullptr;
+ }
+diff --git a/src/consoles/psx/psx_menu_provider_imgui.cpp b/src/consoles/psx/psx_menu_provider_imgui.cpp
+index 5f91ce3..0c0f3e0 100644
+--- a/src/consoles/psx/psx_menu_provider_imgui.cpp
++++ b/src/consoles/psx/psx_menu_provider_imgui.cpp
+@@ -8,6 +8,7 @@
+ #endif
+ 
+ #if defined(RUI_PSX_HAS_MENU_HOST)
++#include "psx_menu_cursor.h"
+ #include "psx_menu_provider_internal.h"
+ 
+ #include "imgui.h"
+@@ -226,17 +227,14 @@ int key_input(int key) {
+ }
+ 
+ #if defined(LNG_SDL3)
+-// The game hides the system pointer while it is fullscreen. The menu shows it
+-// for as long as it is open, as the launcher does, and hides it again on the
+-// way out only if it was the menu that showed it. Main thread (SDL events).
+-bool g_cursor_shown_by_menu = false;
++// psx_menu_cursor.h has the rule. Main thread (SDL events), lock() held.
++MenuCursor g_cursor;
+ void sync_cursor(bool open) {
+-    if (open && !g_cursor_shown_by_menu && !SDL_CursorVisible()) {
+-        SDL_ShowCursor();
+-        g_cursor_shown_by_menu = true;
+-    } else if (!open && g_cursor_shown_by_menu) {
+-        SDL_HideCursor();
+-        g_cursor_shown_by_menu = false;
++    if (!open && !g_cursor.shown_by_menu) return;
++    switch (g_cursor.step(open, SDL_CursorVisible(), open || host_fullscreen())) {
++    case CursorStep::Show: SDL_ShowCursor(); break;
++    case CursorStep::Hide: SDL_HideCursor(); break;
++    case CursorStep::None: break;
+     }
+ }
+ #endif
+diff --git a/src/consoles/psx/psx_menu_provider_internal.h b/src/consoles/psx/psx_menu_provider_internal.h
+index 188a53c..fd2d0ac 100644
+--- a/src/consoles/psx/psx_menu_provider_internal.h
++++ b/src/consoles/psx/psx_menu_provider_internal.h
+@@ -15,6 +15,7 @@ namespace rui_psx {
+ std::mutex &lock();
+ RecompRuntimeUi *model();           // NULL when not attached
+ void input(int recomp_runtime_ui_input);  // caller holds lock()
++bool host_fullscreen();             // borderless or exclusive now; caller holds lock()
+ 
+ // The title's rows and HUD (recomp_ui_psx_menu_set_title_rows), or nullptr.
+ // Call with lock() held; the pointer is valid until the lock is released.
+diff --git a/tests/psx_menu_cursor_test.cpp b/tests/psx_menu_cursor_test.cpp
+new file mode 100644
+index 0000000..01f347e
+--- /dev/null
++++ b/tests/psx_menu_cursor_test.cpp
+@@ -0,0 +1,46 @@
++// The in-game menu's pointer (psx_menu_cursor.h) against a stand-in game that
++// hides and shows it the way psxrecomp's window_fullscreen.h does.
++#include "psx_menu_cursor.h"
++
++#include <cstdio>
++
++namespace {
++int g_fail = 0;
++#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); g_fail = 1; } } while (0)
++
++struct Game {
++    rui_psx::MenuCursor menu;
++    bool open = false, visible = true;
++    int mode = 0;   // 0 window, 1 borderless, 2 exclusive
++    void event() {
++        switch (menu.step(open, visible, mode != 0)) {
++        case rui_psx::CursorStep::Show: visible = true; break;
++        case rui_psx::CursorStep::Hide: visible = false; break;
++        case rui_psx::CursorStep::None: break;
++        }
++    }
++    void set_mode(int m) { mode = m; visible = m == 0; event(); }
++    void set_open(bool o) { open = o; event(); }
++};
++}  // namespace
++
++int main() {
++    for (int from = 0; from <= 2; ++from)
++        for (int to = 0; to <= 2; ++to) {
++            Game g;
++            g.set_mode(from);
++            CHECK(g.visible == (from == 0));
++            g.set_open(true);
++            CHECK(g.visible);
++            g.set_mode(to);          // from inside the menu
++            CHECK(g.visible);
++            g.set_open(false);
++            CHECK(g.visible == (to == 0));
++            g.set_open(true);        // and the next time it opens
++            CHECK(g.visible);
++            g.set_open(false);
++            CHECK(g.visible == (to == 0));
++        }
++    std::printf("psx_menu_cursor_test: %s\n", g_fail ? "FAIL" : "ok");
++    return g_fail;
++}
