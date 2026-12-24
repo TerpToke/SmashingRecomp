@@ -13,7 +13,8 @@
 //    page (its kPsxRows in recomp-ui's launcher_psx_settings.inc):
 //      Game          resume, restart, launcher, quit
 //      Level select  a folder per country (smashing_levelselect.cpp)
-//      Mods          home between countries (the Forest crossroads mod)
+//      Mods          play as (smashing_playas.cpp), home between countries (the
+//                    Forest crossroads mod)
 //      Display       window, menu size, 60 FPS, VSync, performance overlay
 //      Graphics      resolution, PGXP, filters, CRT, renderer, GPU
 //      Audio         volume, then music, effects and voices (smashing_sound.cpp)
@@ -50,6 +51,7 @@
 #include "smashing_gpu.h"
 #include "smashing_levelselect.h"
 #include "smashing_overlay.h"
+#include "smashing_playas.h"
 #include "smashing_settings.h"
 #include "smashing_smooth60.h"
 #include "smashing_sound.h"
@@ -66,12 +68,13 @@ const PsxMenuHost *g_host = nullptr;  // set when the menu attaches
 std::atomic<int> g_fps60{0};          // the player's 60 FPS choice, as saved
 
 #if defined(RECOMP_UI_PSX_MENU_HAS_TITLE_ROWS)
-enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_HOME, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
+enum { ROW_60FPS, ROW_GPU, ROW_OVERLAY, ROW_DISCORD, ROW_PLAYAS, ROW_HOME, ROW_PANEL, ROW_S60_TIMING, ROW_S60_POINT, ROW_RECORD,
        ROW_MUSIC, ROW_EFFECTS, ROW_VOICES,
        ROW_FIXED_COUNT };
 const char *const kOverlayChoices[] = {"Off", "Compact", "Full"};
 const char *const kGpuChoices[] = {"Auto", "Dedicated", "Integrated"};
 const char *const kHomeChoices[SMASHING_HOME_COUNT] = {"Comvee only", "Comvee first", "Crossroads first"};
+const char *const kPlayAsChoices[SMASHING_PLAYAS_COUNT] = {"Eliza", "Nigel"};
 const char *const kS60TimingChoices[] = {"In-between first", "Game frame first"};
 const char *const kS60PointChoices[] = {"Halfway", "Older frame", "Newer frame"};
 const RecompRuntimeUiItem kRows[] = {
@@ -95,6 +98,11 @@ const RecompRuntimeUiItem kRows[] = {
      "Show that you're playing Smashing, and for how long, on your Discord profile "
      "while the Discord app is running.",
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
+    {"title.playas", "Mods", "Play as",
+     "Nigel takes Eliza's place when she's on foot, moving the way she does. "
+     "His model comes from your disc, where we found no level that uses it. Everything else "
+     "about the game stays Eliza's. Switches at once.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_PLAYAS_COUNT - 1, 1, kPlayAsChoices, SMASHING_PLAYAS_COUNT, nullptr},
     {"title.home", "Mods", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "
      "crossroads: Triangle goes back and forth between it and the Comvee, and "
@@ -155,6 +163,7 @@ const RecompRuntimeUiPlace kLayout[] = {
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_RETURN_TO_LAUNCHER, "Game", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_QUIT, "Game", nullptr),
     SMASHING_ROW("title.level.*", nullptr, nullptr),
+    SMASHING_ROW("title.playas", "Mods", nullptr),
     SMASHING_ROW("title.home", "Mods", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_FULLSCREEN, "Display", nullptr),
     SMASHING_ROW(RECOMP_RUNTIME_UI_KEY_WINDOW_SCALE, "Display", "Window size"),
@@ -204,6 +213,14 @@ void set_home(int home) {
                     SMASHING_CROSSROADS_OPTION, smashing_crossroads_home_value(home));
 }
 
+// The same goes for who you play as (Mods > Play as).
+void set_playas(int who) {
+    if (who < 0 || who >= SMASHING_PLAYAS_COUNT || !g_host || !g_host->mod_set) return;
+    smashing_playas_set_who(who);
+    g_host->mod_set(SMASHING_PLAYAS_PACKAGE, SMASHING_PLAYAS_FEATURE, SMASHING_PLAYAS_OPTION,
+                    smashing_playas_value(who));
+}
+
 // The fixed rows, then one Level select row per level (smashing_level_entries
 // order). Built once, before the window opens; the menu keeps pointers into it.
 RecompRuntimeUiItem g_rows[ROW_FIXED_COUNT + SMASHING_LEVEL_COUNT];
@@ -231,6 +248,7 @@ int level_of(const RecompRuntimeUiItem *item) {
 int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
     if (item == &g_rows[ROW_OVERLAY]) { *out = smashing_overlay_mode(); return 1; }
     if (item == &g_rows[ROW_DISCORD]) { *out = smashing_discord_enabled(); return 1; }
+    if (item == &g_rows[ROW_PLAYAS]) { *out = smashing_playas_who(); return 1; }
     if (item == &g_rows[ROW_HOME]) { *out = smashing_crossroads_home(); return 1; }
     if (item == &g_rows[ROW_GPU]) { *out = smashing_gpu_choice(); return 1; }
     if (item == &g_rows[ROW_PANEL]) { *out = smashing_debug_panel(); return 1; }
@@ -245,6 +263,7 @@ int row_get(void *, const RecompRuntimeUiItem *item, int *out) {
 int row_set(void *, const RecompRuntimeUiItem *item, int value) {
     if (item == &g_rows[ROW_OVERLAY]) { smashing_set_overlay_mode(value); return 1; }
     if (item == &g_rows[ROW_DISCORD]) { smashing_set_discord_enabled(value); return 1; }
+    if (item == &g_rows[ROW_PLAYAS]) { set_playas(value); return 1; }
     if (item == &g_rows[ROW_HOME]) { set_home(value); return 1; }
     if (item == &g_rows[ROW_GPU]) { smashing_gpu_set_choice(value); return 1; }
     if (item == &g_rows[ROW_PANEL]) { smashing_set_debug_panel(value); return 1; }
@@ -274,6 +293,7 @@ int row_enabled(void *, const RecompRuntimeUiItem *item) {
     if (item == &g_rows[ROW_DISCORD]) return smashing_discord_app_id()[0] != '\0';
     if (item == &g_rows[ROW_S60_TIMING] || item == &g_rows[ROW_S60_POINT])
         return smashing_smooth60_enabled();
+    if (item == &g_rows[ROW_PLAYAS]) return smashing_playas_enabled();
     if (item == &g_rows[ROW_HOME]) return smashing_crossroads_enabled();
     if (level_of(item) >= 0) return smashing_levelselect_can_go(level_of(item));
     return 1;

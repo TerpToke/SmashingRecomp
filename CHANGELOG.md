@@ -6,6 +6,14 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Play as Nigel. The developers left a finished Nigel on the disc that we
+  couldn't find in any level. *Play as*, in the launcher under Mods and in the
+  game under F10 > Mods, puts him in Eliza's place. How you move, what you can
+  reach and every word she says stay the same. His model is read from your own
+  disc, and working out her moves for him is our part. Golf, the lion ride and
+  the cutscenes keep Eliza. She's still who you start as until you change it.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed

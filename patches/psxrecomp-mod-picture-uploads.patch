@@ -1,0 +1,74 @@
+diff --git a/runtime/src/dma.c b/runtime/src/dma.c
+index beb3f23..a502d16 100644
+--- a/runtime/src/dma.c
++++ b/runtime/src/dma.c
+@@ -1152,20 +1152,21 @@ static uint32_t execute_ch2_gpu(void) {
+         return actual_words;
+     }
+ 
+-    /* direction == 1: RAM → GPU */
++    /* direction == 1: RAM → GPU. The source may be the enhancement aperture,
++     * as in linked-list mode; anywhere else the resolver folds to main RAM. */
+     if (sync_mode == 1) {
+         /* Block mode: BCR bits 0-15 = block size (words), bits 16-31 = block count */
+         uint32_t block_size = channels[2].bcr & 0xFFFF;
+         uint32_t block_count = (channels[2].bcr >> 16) & 0xFFFF;
+         uint32_t total_words = block_size * block_count;
+-        uint32_t addr = DMA_RAM_ADDR(channels[2].madr); /* mask to RAM, word-aligned */
++        uint32_t addr = psx_mod_gpu_dma_resolve_address(channels[2].madr);
+         int32_t  addr_step = step ? -4 : 4;
+ 
+         for (uint32_t i = 0; i < total_words; i++) {
+             uint32_t word = psx_read_word(addr);
+             gpu_set_gp0_source(addr);
+             gpu_write_gp0(word);
+-            addr = DMA_RAM_ADDR((addr + addr_step));
++            addr = psx_mod_gpu_dma_resolve_address(addr + (uint32_t)addr_step);
+         }
+         channels[2].madr = addr;
+         actual_words = total_words;
+@@ -1177,14 +1178,14 @@ static uint32_t execute_ch2_gpu(void) {
+         /* Burst mode (sync_mode == 0) */
+         uint32_t word_count = channels[2].bcr & 0xFFFF;
+         if (word_count == 0) word_count = 0x10000; /* 0 means 0x10000 */
+-        uint32_t addr = DMA_RAM_ADDR(channels[2].madr);
++        uint32_t addr = psx_mod_gpu_dma_resolve_address(channels[2].madr);
+         int32_t  addr_step = step ? -4 : 4;
+ 
+         for (uint32_t i = 0; i < word_count; i++) {
+             uint32_t word = psx_read_word(addr);
+             gpu_set_gp0_source(addr);
+             gpu_write_gp0(word);
+-            addr = DMA_RAM_ADDR((addr + addr_step));
++            addr = psx_mod_gpu_dma_resolve_address(addr + (uint32_t)addr_step);
+         }
+         channels[2].madr = addr;
+         actual_words = word_count;
+diff --git a/runtime/tests/test_dma_gpu_list_cpu_hold.c b/runtime/tests/test_dma_gpu_list_cpu_hold.c
+index 8be80e0..519a64d 100644
+--- a/runtime/tests/test_dma_gpu_list_cpu_hold.c
++++ b/runtime/tests/test_dma_gpu_list_cpu_hold.c
+@@ -318,6 +318,23 @@ int main(void) {
+     CHECK(!dma_channel_retains_ram(4), "completion-only SPU timer retains source");
+     CHECK(dma_channel_retains_ram(7), "invalid channel must fail closed");
+ 
++    /* A block or burst upload whose source is the mod aperture reads the mod's
++     * memory, not the retail RAM its 24-bit address would fold onto. */
++    for (int burst = 0; burst < 2; ++burst) {
++        dma_init(); s_gp0_n = 0;
++        for (unsigned i = 0; i < 4; ++i) {
++            psx_write_word(0x00800040u + i * 4u, 0xA0u + i);
++            psx_write_word(0x00000040u + i * 4u, 0xBAD0u + i);
++        }
++        dma_write(0x1F8010F0u, 0x00000800u);
++        dma_write(0x1F8010A0u, 0x00800040u);
++        dma_write(0x1F8010A4u, burst ? 4u : 0x00010004u);
++        dma_write(0x1F8010A8u, burst ? 0x11000001u : 0x01000201u);
++        CHECK(s_gp0_n == 4 && s_gp0[0] == 0xA0u && s_gp0[3] == 0xA3u,
++              "aperture %s upload read %u words (%08X..%08X)",
++              burst ? "burst" : "block", s_gp0_n, s_gp0[0], s_gp0[3]);
++    }
++
+     if (failures) {
+         fprintf(stderr, "%d check(s) failed\n", failures);
+         return 1;
