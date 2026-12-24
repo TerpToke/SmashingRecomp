@@ -20,6 +20,12 @@ All notable changes to Smashing are recorded here. The format follows
   conversations and her short shouts.
 - "Smashing!" when you press Play in the launcher, Nigel's own, off your disc.
 
+### Fixed
+- A controller reaches every option in the launcher, including the Settings and
+  Mods tabs, the page names at the top and the window buttons.
+- The glow around what you've selected is no longer cut off at the top of the
+  launcher window.
+
 ## [0.7.1] - 2026-12-23
 
 ### Changed
