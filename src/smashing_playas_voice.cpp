@@ -96,7 +96,6 @@ constexpr Line kBorrowed = {"WIL", 47.525, 47.61, 1.0};
 constexpr double kBorrowedOverlap = 0.018, kBorrowedFade = 0.040, kBorrowedFloor = 2250.0;
 
 // Eliza's lines by file and channel, and what he says instead.
-constexpr int kChannels = 32;
 constexpr uint8_t kXa1[] = {
     HEAVENS, HARD_TO_SEE, FIERCE, HEAVENS, TROUSERS, PRECISELY, SMASHING, HARD_TO_SEE, HEAVENS, TROUSERS,
     HEAVENS, SHY, REHEARSING, PRECISELY, DOUBTFUL, GOOD_SHOW, SMELL};
@@ -127,7 +126,6 @@ Says instead_of(uint32_t file, uint32_t channel) {
 
 constexpr int kMovieChannel = 1;
 constexpr double kMovieRate = 37800.0, kOutRate = 44100.0;
-constexpr double kFadeOut = 0.050;
 
 using Sound = std::vector<float>;
 
