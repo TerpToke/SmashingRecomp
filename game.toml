@@ -50,7 +50,9 @@ strict = true
 # See src/smashing_playlog.cpp.
 # Music, effects and voices volumes (built in): what each sound is.
 # See src/smashing_sound.cpp.
-mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FEE0", "0x8001FC74", "0x8001FDAC", "0x800121E8", "0x80025B94", "0x80047930", "0x80047C30", "0x80049EE0", "0x8005443C", "0x80054CD4"]
+# Nigel's voice (mod Play as): where Eliza speaks and stops, her quips, and winning.
+# See src/smashing_playas_voice.cpp.
+mod_function_entry_funcs = ["0x8001961C", "0x8001A134", "0x80019A48", "0x80017EA8", "0x80013A34", "0x8001D2D0", "0x8001E3DC", "0x8001FEE0", "0x8001FC74", "0x8001FDAC", "0x800121E8", "0x80025B94", "0x80025EF8", "0x80027C7C", "0x8002D834", "0x80047930", "0x80047C30", "0x80049EE0", "0x8005443C", "0x80054CD4"]
 mod_instruction_sites = [
   # analog stick: the game reads the pads, the game reads the stick (src/smashing_stick.cpp)
   "0x80016294", "0x80016934",

@@ -100,9 +100,9 @@ const RecompRuntimeUiItem kRows[] = {
      RECOMP_RUNTIME_UI_BOOL, 0, 1, 1, nullptr, 0, nullptr},
     {"title.playas", "Mods", "Play as",
      "Nigel, Marianne or Debbie takes Eliza's place when she's on foot, golf included, "
-     "moving the way she does. Their models come from your disc, where we found no level that "
+     "and Debbie's in Don't Be Gull-able. Their models come from your disc, where we found no level that "
      "uses them. Nigel talks in his own words from the cutscenes; Marianne and Debbie keep "
-     "Eliza's voice. Everything else about the game stays Eliza's. Switches at once.",
+     "the original voice. Everything else about the game stays Eliza's. Switches at once.",
      RECOMP_RUNTIME_UI_CHOICE, 0, SMASHING_PLAYAS_COUNT - 1, 1, kPlayAsChoices, SMASHING_PLAYAS_COUNT, nullptr},
     {"title.home", "Mods", "Home between countries",
      "Comvee only is the original game. The other two open up the old forest "

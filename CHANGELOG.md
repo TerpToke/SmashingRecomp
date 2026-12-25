@@ -18,8 +18,14 @@ All notable changes to Smashing are recorded here. The format follows
   of Eliza's 53 lines got what he'd say himself just then: "Perhaps you'll have
   time to chat later" to a poacher, "Good heavens!" when a croc bites, and of
   course "Smashing!". They're read from the cutscenes on your own disc and
-  follow the Voices volume. Eliza keeps her conversations and her short shouts.
-  Marianne and Debbie keep her voice.
+  follow the Voices volume. Eliza keeps her conversations. Marianne and Debbie
+  keep her voice.
+- He cheers and groans for himself as well: when his ball drops in or the geyser
+  goes off, when he's caught, falls or gets soaked, and when he wins a level. He
+  has no grunts to swing on the vines with, so he does that quietly.
+- They can take Debbie's place, too, in Don't Be Gull-able, and Nigel has his own
+  things to say to the birds. Marianne and everyday Debbie keep Debbie's voice
+  there. With Play as on Eliza, the level is as it always was.
 - "Smashing!" when you press Play in the launcher, Nigel's own, off your disc.
 - Ants that never marched. Grin and Capybara It was going to have ants: their
   three trails are still in the level, right in front of Darwin, and so are the

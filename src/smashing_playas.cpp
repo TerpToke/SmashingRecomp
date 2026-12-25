@@ -26,6 +26,10 @@
 // holds it with both, the elbows follow, and the club goes along with the hands
 // while its head stays where she has it: at the ball.
 //
+// DON'T BE GULL-ABLE is Debbie's level, played as Debbie in her winter coat. She
+// gives up her place there just as Eliza does everywhere else. While the choice is
+// Eliza, the level is as it was.
+//
 // HOW IT IS DRAWN: by the game itself. The parts of her model that show her get
 // their meshes, or nothing, and the corners are rewritten just before each draw.
 // So they are lit, sorted, clipped and shown at 60 FPS like everybody else. Her
@@ -221,7 +225,8 @@ enum Bone {
 constexpr int kSide = ARM_R - ARM_L;
 constexpr int kMaxPieces = 5;
 
-// Eliza, as two sets of files know her. Which corners of her body belong to each
+// Eliza, as two sets of files know her, and Debbie where the game itself plays as
+// her: "she" and "hers" from here on. Which corners of her body belong to each
 // part; her head is a model part of its own, so it isn't among them.
 struct Group { uint8_t count, at[12]; };
 struct Look {
@@ -230,6 +235,7 @@ struct Look {
     uint32_t verts, tris;           // of her body
     Group groups[BONES];
     Vec hip, ankle;                 // left; the right one mirrors it
+    double stands;                  // how high her ankle is when she stands
     int face;                       // the part that turns with her head
     const char *club;               // what she holds
 };
@@ -256,7 +262,7 @@ constexpr Look kLooks[] = {
          {5, {58, 59, 60, 51, 52}},
          {5, {53, 54, 55, 56, 57}},
      },
-     {0, 175, -5}, {22.4, 27.3, -2.5}, HER_HEAD, nullptr},
+     {0, 175, -5}, {22.4, 27.3, -2.5}, 27.3, HER_HEAD, nullptr},
     // Dressed for Iceland: golf. Her head turns by its stored shapes, as it is one
     // with a hat that flops, but her glasses turn with it.
     {{0x23000u, 0x229E0u},
@@ -279,7 +285,31 @@ constexpr Look kLooks[] = {
          {8, {32, 33, 34, 35, 28, 29, 30, 39}},
          {10, {24, 25, 26, 27, 40, 41, 42, 43, 44, 45}},
      },
-     {0, 170, -5}, {23, 28, 0}, HER_GLASSES, "Club"},
+     {0, 170, -5}, {23, 28, 0}, 28, HER_GLASSES, "Club"},
+    // Debbie in her winter coat: Don't Be Gull-able. In place of glasses she has
+    // hair, and a helper point that shows nothing lends its place to a lens. Her
+    // T-pose has the soles a little below the ground.
+    {{0x800u, 0x22674u},
+     {"Hair", "Face", "Body", "Dummy05", nullptr},
+     110, 180,
+     {
+         {8, {4, 54, 60, 62, 70, 8, 10, 18}},
+         {11, {0, 1, 61, 64, 9, 12, 96, 44, 3, 99, 47}},
+         {0, {}},
+         {5, {67, 68, 69, 98, 100}},
+         {6, {67, 68, 69, 72, 73, 74}},
+         {10, {72, 73, 74, 75, 76, 77, 106, 107, 108, 109}},
+         {7, {102, 103, 104, 80, 81, 82, 83}},
+         {7, {80, 81, 82, 83, 84, 86, 87}},
+         {9, {84, 86, 87, 88, 89, 90, 91, 92, 93}},
+         {5, {15, 16, 17, 46, 48}},
+         {6, {15, 16, 17, 20, 21, 22}},
+         {10, {20, 21, 22, 23, 24, 25, 56, 57, 58, 59}},
+         {7, {51, 52, 53, 28, 29, 30, 31}},
+         {7, {28, 29, 30, 31, 32, 34, 35}},
+         {9, {32, 34, 35, 36, 37, 38, 39, 40, 41}},
+     },
+     {0, 200, -15}, {43, 20, -5}, 29, HER_HEAD, nullptr},
 };
 constexpr int kLookCount = static_cast<int>(std::size(kLooks));
 
@@ -722,7 +752,7 @@ Kept keep(uint32_t part) {
     return {part, rd32(part + 8), rd32(part + 0x14), rd32(part + 0x18), rd32(part + 0x44)};
 }
 
-// Which Eliza this model is, or -1.
+// Which of the bodies she has this model is, or -1.
 int look_of(uint32_t model) {
     for (int i = 0; i < kLookCount; ++i) {
         const Look &look = kLooks[i];
@@ -757,6 +787,7 @@ bool put_on_stage(CPUState *cpu, uint32_t model, int who) {
         if (!part) return false;
         const Kept k = s.kept[i] = keep(part);
         const uint32_t verts = k.counts & 0xFFFF, tris = k.counts >> 16;
+        if (!k.mesh && !k.counts) continue;  // a helper point
         if (!in_ram(k.mesh, 8 * verts + 20 * tris)) return false;
         for (uint32_t t = 0; t < tris; ++t) uses[rd32(k.mesh + 8 * verts + 20 * t + 12) & 0xFF] = true;
     }
@@ -967,7 +998,7 @@ void pose_bones(const Actor &a, const Look &look, const Eliza &rest, const std::
     for (int b = CHEST; b < BONES; ++b)
         at[b] = at[parent(b)] + turn[parent(b)] * (joint(a, b) - joint(a, parent(b)));
     const double foot = std::min((hers[FOOT_L] * look.ankle).y, (hers[FOOT_R] * mirrored(look.ankle)).y);
-    const double lift = foot - look.ankle.y - (std::min(at[FOOT_L].y, at[FOOT_R].y) - a.sole);
+    const double lift = foot - look.stands - (std::min(at[FOOT_L].y, at[FOOT_R].y) - a.sole);
     for (Vec &v : at) v.y += lift;
 
     if (club) {
