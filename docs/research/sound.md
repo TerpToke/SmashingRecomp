@@ -45,8 +45,8 @@ still plays hers, so its timing doesn't change. The runtime swaps what is heard
 
 A movie's sound is on channel 1, stereo at 37.8 kHz, in every eighth sector
 starting with the eighth, without a gap. So a time in seconds gives the sector.
-This was checked in the ten movies his lines come from. The swap has not been
-listened to in the running game yet.
+This was checked in the ten movies his lines come from, and the swap has been
+heard in the running game.
 
 ## What we do (`src/smashing_sound.cpp`)
 

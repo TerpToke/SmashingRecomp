@@ -1,0 +1,317 @@
+diff --git a/runtime/include/mod_plugins.h b/runtime/include/mod_plugins.h
+index 195ae627..81cf8e07 100644
+--- a/runtime/include/mod_plugins.h
++++ b/runtime/include/mod_plugins.h
+@@ -216,6 +216,12 @@ int psx_mod_game_started(void);
+  * otherwise capacity must hold the entire file. Active sector mods apply. */
+ int psx_mod_read_disc_file(const char* path, void* buffer, uint32_t capacity,
+                            uint32_t* size);
++/* One whole 2352-byte sector of the mounted disc, sync and headers included:
++ * XA sound and movies keep data where a file's 2048 bytes a sector don't reach.
++ * Active sector mods apply. psx_mod_disc_file_extent says where a file starts.
++ * Emulation-thread callbacks only. 0 past the end and on an image that leaves
++ * those bytes out (.iso). */
++int psx_mod_read_disc_raw_sector(uint32_t lba, uint8_t sector[2352]);
+ /* 1-based roster index of the disc image the guest drive has mounted, or 0
+  * for a single-image session. It changes when the player swaps discs; the
+  * psx_mod_read_disc_file / psx_mod_disc_file_extent calls read that image. */
+@@ -354,6 +360,10 @@ int psx_mod_spu_private_voice_volume_owned(uint64_t owner,unsigned slot,uint16_t
+ int psx_mod_spu_voice_group(unsigned voice,unsigned group,int now);
+ int psx_mod_spu_cd_group(unsigned group);
+ int psx_mod_spu_group_volume(unsigned group,int percent);
++/* Another sound (stereo, 44.1 kHz, copied) where the disc's would be heard, as
++ * for a voice line in another voice; NULL or 0 frames gives the disc back. See
++ * spu.h, CD replacement, for what follows it and what never notices. */
++int psx_mod_spu_replace_cd(const int16_t *stereo,uint32_t frames);
+ /* PsyQ LoadImage completed synchronously: texture-cache flush, GP0 A0h
+  * rectangle copy of w*h 16-bit pixels from guest RAM (provenance attributed
+  * per word), then GP1(04h) DMA direction CPU->GP0 for uploads the library
+diff --git a/runtime/include/spu.h b/runtime/include/spu.h
+index 373d30d8..70250a27 100644
+--- a/runtime/include/spu.h
++++ b/runtime/include/spu.h
+@@ -214,6 +214,20 @@ int spu_set_cd_group(unsigned group);
+ int spu_set_group_volume(unsigned group, int percent);   /* group 1..3, 0..100 */
+ int spu_get_group_volume(unsigned group);
+ 
++/* ---- CD replacement: another sound where the disc's would be heard ---------
++ * From the call on, the mix hears `frames` stereo frames of 44.1 kHz sound in
++ * place of the CD input, then silence, until the next call. NULL or 0 frames
++ * gives the disc back. The CD volume, its enable and reverb bits and the mix
++ * group act on the replacement just as they do on the disc's sound.
++ *
++ * Presentation only: the drive keeps reading, the queue keeps draining and the
++ * capture buffers keep recording the disc's own sound, so the guest can't tell
++ * (a CD reverb send does leave the replacement's echo in the work area, as a
++ * lowered group does). Not in the snapshot: call it again, or end it, in a
++ * savestate callback. The sound is copied. Emulation thread. 0 when there is
++ * no memory for it; the disc's sound then plays on. */
++int spu_replace_cd(const int16_t* stereo, uint32_t frames);
++
+ /* ---- Verified-enhancement shadow tap (consumed by spu_shadow.c) ---------
+  *
+  * Present-time, opt-in float SPU re-render. When the shadow is enabled,
+diff --git a/runtime/src/mod_guest_services.c b/runtime/src/mod_guest_services.c
+index 5342abf9..3f4faa68 100644
+--- a/runtime/src/mod_guest_services.c
++++ b/runtime/src/mod_guest_services.c
+@@ -215,6 +215,10 @@ int psx_mod_spu_cd_group(unsigned group) {
+     if (psx_mod_host_output_scope()) return 0;
+     return spu_set_cd_group(group);
+ }
++int psx_mod_spu_replace_cd(const int16_t *stereo,uint32_t frames) {
++    if (psx_mod_host_output_scope()) return 0;
++    return spu_replace_cd(stereo,frames);
++}
+ int psx_mod_spu_group_volume(unsigned group,int percent) {return spu_set_group_volume(group,percent);}
+ 
+ int psx_mod_spu_upload(uint32_t spu_address, uint32_t guest_source,
+diff --git a/runtime/src/mod_runtime.cpp b/runtime/src/mod_runtime.cpp
+index c79fca0e..61d8dbbe 100644
+--- a/runtime/src/mod_runtime.cpp
++++ b/runtime/src/mod_runtime.cpp
+@@ -3657,6 +3657,24 @@ extern "C" int psx_mod_read_disc_file(const char* path, void* buffer,
+     } catch (...) { return 0; }
+ }
+ 
++extern "C" int psx_mod_read_disc_raw_sector(uint32_t lba, uint8_t sector[2352]) {
++    using namespace PSXRecompV4;
++    if (!sector) return 0;
++    try {
++        const auto& s = state();
++        const auto mount = mounted_disc_path(s);
++        if (mount.empty()) return 0;
++        if (!mod_runtime_read_disc_extent(lba, 1, sector, 2352)) {
++            PS1::ISOReader fresh;
++            PS1::ISOReader* reader = mod_disc_read_reader(mount.string(), fresh);
++            if (!reader || !reader->ReadRawSector(lba, sector)) return 0;
++        }
++        patch_committed_disc_sector(lba, 1, sector, 2352);
++        if (g_progress_hook) g_progress_hook();
++        return !s.disc_guard_failed;
++    } catch (...) { return 0; }
++}
++
+ extern "C" int psx_mod_disc_file_extent(const char* path, uint32_t* lba,
+                                         uint32_t* size) {
+     using namespace PSXRecompV4;
+diff --git a/runtime/src/spu.c b/runtime/src/spu.c
+index b26d6c13..7cfc6fe7 100644
+--- a/runtime/src/spu.c
++++ b/runtime/src/spu.c
+@@ -56,6 +56,10 @@ static inline uint16_t voice_reg(int voice,int reg);
+ static uint8_t voice_group[SPU_VOICE_COUNT];        /* what is sounding now */
+ static uint8_t voice_group_next[SPU_VOICE_COUNT];   /* from the next KEYON */
+ static uint8_t cd_group;
++/* CD replacement (spu.h): heard instead of the CD input while not NULL. */
++static int16_t *cd_replacement;
++static uint32_t cd_replacement_frames;
++static uint32_t cd_replacement_at;
+ static _Atomic int group_percent[SPU_MIX_GROUPS] = {100, 100, 100, 100};
+ static uint32_t transfer_addr;
+ static uint32_t key_on_count;
+@@ -224,6 +228,29 @@ int spu_set_cd_group(unsigned group) {
+     }
+     return 1;
+ }
++int spu_replace_cd(const int16_t* stereo, uint32_t frames) {
++    int16_t *copy = NULL;
++    if (stereo && frames) {
++        const size_t bytes = (size_t)frames * 2u * sizeof *copy;
++        copy = (int16_t *)malloc(bytes);
++        if (copy) memcpy(copy, stereo, bytes);
++    } else {
++        frames = 0;
++    }
++    if (cd_replacement || copy) spu_catch_up();   /* samples owed so far keep the old sound */
++    free(cd_replacement);
++    cd_replacement = copy;
++    cd_replacement_frames = copy ? frames : 0;
++    cd_replacement_at = 0;
++    return copy || !frames;
++}
++static void cd_replacement_pop(int16_t* left, int16_t* right) {
++    *left = *right = 0;
++    if (cd_replacement_at >= cd_replacement_frames) return;
++    *left = cd_replacement[cd_replacement_at * 2u];
++    *right = cd_replacement[cd_replacement_at * 2u + 1u];
++    cd_replacement_at++;
++}
+ int spu_set_group_volume(unsigned group, int percent) {
+     if (!group || group >= SPU_MIX_GROUPS) return 0;
+     atomic_store(&group_percent[group], percent < 0 ? 0 : percent > 100 ? 100 : percent);
+@@ -1218,6 +1245,9 @@ void spu_init(void) {
+     memset(voice_group, 0, sizeof(voice_group));
+     memset(voice_group_next, 0, sizeof(voice_group_next));
+     cd_group = 0;
++    free(cd_replacement);
++    cd_replacement = NULL;
++    cd_replacement_frames = cd_replacement_at = 0;
+     memset(s_events, 0, sizeof(s_events));
+     transfer_addr = 0;
+     key_on_count = 0;
+@@ -1342,9 +1372,12 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
+             } else if (cd_on && cd_push_frames != 0) {
+                 cd_underflow_frames++;
+             }
++            int16_t heard_l = cd_l;
++            int16_t heard_r = cd_r;
++            if (cd_replacement) cd_replacement_pop(&heard_l, &heard_r);
+             if (cd_on) {
+-                int32_t ccl = ((int32_t)cd_l * cd_vol_l) >> 15;
+-                int32_t ccr = ((int32_t)cd_r * cd_vol_r) >> 15;
++                int32_t ccl = ((int32_t)heard_l * cd_vol_l) >> 15;
++                int32_t ccr = ((int32_t)heard_r * cd_vol_r) >> 15;
+                 mix_l += ccl;
+                 mix_r += ccr;
+                 if (cd_rev) {
+@@ -1495,9 +1528,12 @@ static void spu_render_block(int16_t* out_stereo, int frames) {
+             } else if (cd_on && cd_push_frames != 0) {
+                 cd_underflow_frames++;
+             }
++            int16_t heard_l = cd_l;
++            int16_t heard_r = cd_r;
++            if (cd_replacement) cd_replacement_pop(&heard_l, &heard_r);
+             if (cd_on) {
+-                int32_t ccl = ((int32_t)cd_l * cd_vol_l) >> 15;
+-                int32_t ccr = ((int32_t)cd_r * cd_vol_r) >> 15;
++                int32_t ccl = ((int32_t)heard_l * cd_vol_l) >> 15;
++                int32_t ccr = ((int32_t)heard_r * cd_vol_r) >> 15;
+                 mix_l += ccl;
+                 mix_r += ccr;
+                 if (cd_rev) {
+diff --git a/runtime/tests/test_mod_runtime.cpp b/runtime/tests/test_mod_runtime.cpp
+index a05eab8c..e98ead22 100644
+--- a/runtime/tests/test_mod_runtime.cpp
++++ b/runtime/tests/test_mod_runtime.cpp
+@@ -1617,6 +1617,10 @@ int main(int argc, char** argv) {
+     mod_runtime_set_progress_hook(nullptr);
+     check(!psx_mod_read_disc_file("S0/MISSING.NSF",nullptr,0,&bytes) && bytes==0,"missing file explicit");
+     check(!psx_mod_read_disc_file("S0",nullptr,0,&bytes),"directory rejected");
++    {
++        std::array<uint8_t,2352> sector{};
++        check(!psx_mod_read_disc_raw_sector(22,sector.data()),"an ISO has no raw sectors to give");
++    }
+     {
+         int ready = 99;
+         psx_mod_set_disc_request_provider(test_disc_request);
+@@ -1698,6 +1702,15 @@ int main(int argc, char** argv) {
+     check(PSXRecompV4::mod_runtime_commit(raw_path,&error),"reader mount raw disc");
+     check(psx_mod_read_disc_file("S0/LEVEL.NSF",result.data(),(uint32_t)result.size(),&bytes) &&
+           std::equal(result.begin(),result.end(),iso.begin()+22*2048),"raw and ISO reads identical");
++    {
++        std::array<uint8_t,2352> sector{};
++        uint32_t lba=0;
++        check(psx_mod_disc_file_extent("S0/LEVEL.NSF",&lba,&bytes) && lba==22 &&
++              psx_mod_read_disc_raw_sector(lba,sector.data()) &&
++              std::equal(sector.begin(),sector.end(),raw_iso.begin()+22*2352),"a whole raw sector");
++        check(!psx_mod_read_disc_raw_sector(24,sector.data()),"a raw sector past the end is refused");
++        check(!psx_mod_read_disc_raw_sector(lba,nullptr),"a raw sector needs somewhere to go");
++    }
+     {
+         const auto folder=root/"prepared-overlay";
+         const auto pack_path=folder/"local.pack";
+diff --git a/runtime/tests/test_spu_mix_groups.c b/runtime/tests/test_spu_mix_groups.c
+index f80149d6..d2ef9b4a 100644
+--- a/runtime/tests/test_spu_mix_groups.c
++++ b/runtime/tests/test_spu_mix_groups.c
+@@ -18,7 +18,7 @@ void spu_shadow_process(int16_t *p,int n) {(void)p;(void)n;}
+ #define CHECK(x) do {if(!(x)) {fprintf(stderr,"line %d: %s\n",__LINE__,#x);exit(1);}}while(0)
+ 
+ enum { MUSIC = 1, EFFECTS = 2, VOICES = 3, FRAMES = 4096 };
+-enum { WITH_MUSIC = 1, WITH_EFFECT = 2, WITH_CD = 4, WITH_REVERB = 8 };
++enum { WITH_MUSIC = 1, WITH_EFFECT = 2, WITH_CD = 4, WITH_REVERB = 8, WITH_STAND_IN = 16 };
+ 
+ static void w16(uint32_t a, uint16_t v) { spu_write(a, v); }
+ 
+@@ -63,7 +63,14 @@ static void play(int what, int tag, int16_t *out) {
+         static int16_t cd[FRAMES * 2];
+         for (int i = 0; i < FRAMES * 2; i++)
+             cd[i] = (int16_t)((int)((rng = rng * 1103515245u + 12345u) >> 18) - 8192);
+-        spu_cd_audio_push(cd, FRAMES);
++        if (what & WITH_STAND_IN) {   /* the same line, heard over another one on the disc */
++            static int16_t other[FRAMES * 2];
++            for (int i = 0; i < FRAMES * 2; i++) other[i] = (int16_t)(-cd[i] / 2);
++            CHECK(spu_replace_cd(cd, FRAMES));
++            spu_cd_audio_push(other, FRAMES);
++        } else {
++            spu_cd_audio_push(cd, FRAMES);
++        }
+     }
+     guest_cycles += (uint64_t)FRAMES * SPU_CYCLES_PER_SAMPLE;
+     spu_catch_up();
+@@ -84,6 +91,66 @@ static int loudest(const int16_t *s) {
+ static int16_t a[FRAMES * 2], b[FRAMES * 2];
+ #define SAME() (memcmp(a, b, sizeof a) == 0)
+ 
++/* The next 64 frames of a disc that plays 5000, with the CD input at 0x7FFF. */
++static void disc_plays_on(int16_t *out) {
++    static int16_t cd[64 * 2];
++    for (int i = 0; i < 64 * 2; i++) cd[i] = 5000;
++    spu_cd_audio_push(cd, 64);
++    guest_cycles += 64u * SPU_CYCLES_PER_SAMPLE;
++    spu_catch_up();
++    CHECK(spu_output_pop(out, 64) == 64);
++}
++
++/* Another sound in place of the disc's (spu.h, CD replacement). */
++static void replacement(void) {
++    /* It is mixed, sent to the reverb and scaled exactly as the disc's is. */
++    for (int reverb = 0; reverb <= WITH_REVERB; reverb += WITH_REVERB)
++        for (int percent = 0; percent <= 100; percent += 50) {
++            volumes(100, 100, percent);
++            play(WITH_MUSIC | WITH_CD | reverb, 1, a);
++            play(WITH_MUSIC | WITH_CD | WITH_STAND_IN | reverb, 1, b);
++            CHECK(SAME());
++            play(WITH_CD | reverb, 1, a);   /* the path with no voice playing */
++            play(WITH_CD | WITH_STAND_IN | reverb, 1, b);
++            CHECK(SAME());
++        }
++    volumes(100, 100, 100);
++
++    /* The guest still sees the disc: capture buffers, queue and snapshot. */
++    static int16_t out[64 * 2];
++    guest_cycles = 0;
++    spu_init();
++    w16(0x1F801D80u, 0x3FFF); w16(0x1F801D82u, 0x3FFF);
++    w16(0x1F801DB0u, 0x7FFF); w16(0x1F801DB2u, 0x7FFF);
++    w16(0x1F801DAAu, 0xC001);
++    disc_plays_on(out);
++    const int16_t disc = out[63 * 2];
++    CHECK(disc > 1000);
++    const int16_t line[4 * 2] = {-9000, 9000, -9000, 9000, -9000, 9000, -9000, 9000};
++    const uint32_t n = spu_snapshot_bytes();
++    uint8_t *before = malloc(n), *after = malloc(n);
++    CHECK(before && after);
++    spu_snapshot_write(before);
++    CHECK(spu_replace_cd(line, 4));
++    spu_snapshot_write(after);
++    CHECK(memcmp(before, after, n) == 0);
++    free(before); free(after);
++    disc_plays_on(out);
++    CHECK(out[0] < -1000 && out[1] > 1000 && out[3 * 2] < -1000);
++    for (int i = 4 * 2; i < 64 * 2; i++) CHECK(out[i] == 0);   /* over, and the disc stays unheard */
++    CHECK(cd_frame_count == 0);
++    int16_t captured;
++    memcpy(&captured, spu_ram + 70 * 2, sizeof captured);
++    CHECK(captured == 5000);
++    /* Given back, it is the disc again; a new session starts with the disc. */
++    CHECK(spu_replace_cd(NULL, 0));
++    disc_plays_on(out);
++    CHECK(out[0] == disc && out[63 * 2] == disc);
++    CHECK(spu_replace_cd(line, 4) && cd_replacement);
++    spu_init();
++    CHECK(!cd_replacement);
++}
++
+ int main(void) {
+     const int all = WITH_MUSIC | WITH_EFFECT | WITH_CD;
+     for (int reverb = 0; reverb <= WITH_REVERB; reverb += WITH_REVERB) {
+@@ -151,6 +218,7 @@ int main(void) {
+     /* A new session forgets the tags and keeps the player's volumes. */
+     spu_init();
+     CHECK(!voice_group[6] && !cd_group && spu_get_group_volume(EFFECTS) == 20);
++    replacement();
+     puts("spu mix groups: ok");
+     return 0;
+ }
