@@ -1,0 +1,264 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index ca24d11..69d6ace 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -16854,6 +16854,34 @@ const LauncherPanel kPanelRegistry[] = {
+  * the launch itself. The footer draws it; so does the shell's Play page
+  * (launcher_shell.inc), there `shaped`. Drawn at the cursor. */
+ bool shell_play_cta(const char* id, const char* label, ImVec2 size, bool enabled);   // launcher_shell.inc
++
++// theme_game.ini [sound] play: part of a sound on the player's disc, read once
++// the disc is verified so that PLAY has it ready.
++struct PlaySound {
++    std::string disc;
++    ui_sound::Engine::Clip samples;
++    int sides = 1, rate = 1;
++};
++static PlaySound s_play_sound;
++static void play_sound_poll(const LauncherModel* m) {
++    const LauncherSound* t = launcher_theme_game_sound();
++    if (!t->play_file[0]) return;
++    const std::string disc = shell_disc_needed(m) ? std::string() : std::string(m->rom_full);
++    if (disc == s_play_sound.disc) return;
++    s_play_sound = PlaySound();
++    s_play_sound.disc = disc;
++    PsxDisc* d = disc.empty() ? nullptr : psx_disc_open(disc.c_str());
++    if (!d) return;
++    PsxXaSound s;
++    if (psx_xa_read_part(d, t->play_file, t->play_channel, t->play_from, t->play_to - t->play_from, &s)) {
++        s_play_sound.samples = std::make_shared<const std::vector<int16_t>>(s.samples, s.samples + (size_t)s.frames * s.channels);
++        s_play_sound.sides = s.channels;
++        s_play_sound.rate = s.rate;
++        psx_xa_free(&s);
++    }
++    psx_disc_close(d);
++}
++
+ void rui_play_cta(LauncherModel* m, ImVec2 size, bool shaped) {
+     const bool can_play = launcher_model_can_launch(m);
+     const int blocked_tpak = launcher_model_tpak_blocking_port(m);
+@@ -16878,6 +16906,7 @@ void rui_play_cta(LauncherModel* m, ImVec2 size, bool shaped) {
+             ui_sound::emit(ui_sound::Cue::Play);
+             s_play_cue_frame = ImGui::GetFrameCount();
+             if (!resume && launcher_model_launch_announced(m)) {
++                if (s_play_sound.samples) ui_sound::engine().play_clip(s_play_sound.samples, s_play_sound.sides, s_play_sound.rate);
+                 s_launch_fx_start = ImGui::GetTime();
+                 s_launch_fx_at = at;
+             }
+@@ -18352,6 +18381,7 @@ LauncherPlatform* shell_platform() { return s_shell_platform; }
+ 
+ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logical_h) {
+     launcher_model_custom_content_poll(m);
++    play_sound_poll(m);
+     ImGuiViewport* vp = ImGui::GetMainViewport();
+     ImGui::SetNextWindowPos(vp->Pos);
+     ImGui::SetNextWindowSize(vp->Size);
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index 2c0e360..a1370a3 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -44,7 +44,7 @@ static const OverrideToken k_tokens[LAUNCHER_THEME_OVERRIDE_TOKENS] = {
+ static LauncherThemeOverrides g_game_overrides;
+ static int g_game_overrides_loaded;
+ static LauncherAmbient g_game_ambient = {"motes", 1.0f, 0u, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, -1.0f, 0};
+-static LauncherSound g_game_sound = {"soft", 0.5f};
++static LauncherSound g_game_sound = {"soft", 0.5f, "", 0, 0.0, 0.0};
+ static LauncherShell g_game_shell;
+ static LauncherUpdateSource g_game_update;
+ static LauncherMap g_game_map;
+@@ -244,6 +244,18 @@ static int sound_entry(const char* line, const char* end, LauncherSound* out) {
+         const double v = strtod(num, &stop);
+         if (stop && *stop == '\0' && v >= 0.0 && v <= 1.0) { out->volume = (float)v; return 1; }
+     }
++    char text[128];
++    if (klen == 4 && strncmp(kb, "play", 4) == 0 && vlen < sizeof text) {
++        LauncherSound s = *out;
++        int used = 0;
++        memcpy(text, vb, vlen);
++        text[vlen] = '\0';
++        if (sscanf(text, "%63[^,],%d,%lf,%lf%n", s.play_file, &s.play_channel, &s.play_from, &s.play_to, &used) == 4 &&
++            (size_t)used == vlen && s.play_channel >= 0 && s.play_channel < 32 && s.play_from >= 0.0 && s.play_to > s.play_from) {
++            *out = s;
++            return 1;
++        }
++    }
+     fprintf(stderr, OVERRIDE_WARN_PREFIX "skipped \"%.*s\"\n", (int)(end - line), line);
+     return 0;
+ }
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index e7c5a68..2199911 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -68,9 +68,15 @@ int launcher_reduced_motion(void);
+ //   [sound]
+ //   palette = marimba    ; marimba, glass, soft or none (default soft)
+ //   volume  = 0.6        ; 0 to 1 (default 0.5)
++//   play    = FMV/A.STR, 1, 51.2, 52.1   ; PLAY also plays this part of a sound
++//                        ; on the player's disc: file, channel, from and to in
++//                        ; seconds (PS1 titles; none by default)
+ typedef struct {
+     char palette[16];
+     float volume;
++    char play_file[64];      // "" for none
++    int play_channel;
++    double play_from, play_to;
+ } LauncherSound;
+ 
+ int launcher_sound_parse(const char* text, LauncherSound* out);
+diff --git a/src/consoles/psx/psx_xa.c b/src/consoles/psx/psx_xa.c
+index cc5085c..18a25b7 100644
+--- a/src/consoles/psx/psx_xa.c
++++ b/src/consoles/psx/psx_xa.c
+@@ -108,6 +108,77 @@ int psx_xa_read(PsxDisc* d, const char* name, int channel, PsxXaSound* out) {
+     return 1;
+ }
+ 
++static int is_sound(const uint8_t* raw, int channel) {
++    return raw[15] == 2 && raw[17] == channel && (raw[18] & 0x04);
++}
++
++static void fade_ends(PsxXaSound* s) {
++    const int in = s->rate * 15 / 1000, out = s->rate * 50 / 1000;
++    for (int i = 0; i < s->frames; ++i) {
++        const int left = s->frames - 1 - i;
++        for (int c = 0; c < s->channels; ++c) {
++            int v = s->samples[i * s->channels + c];
++            if (i < in) v = v * i / in;
++            if (left < out) v = v * left / out;
++            s->samples[i * s->channels + c] = (int16_t)v;
++        }
++    }
++}
++
++int psx_xa_read_part_with(PsxXaSectorFn read, void* ctx, uint32_t lba, uint32_t sectors, int channel,
++                          double from, double seconds, PsxXaSound* out) {
++    if (!out) return 0;
++    memset(out, 0, sizeof *out);
++    if (!read || channel < 0 || channel > 31 || !(from >= 0.0 && from < 36000.0) || !(seconds > 0.0 && seconds < 600.0)) return 0;
++    uint8_t raw[2352];
++    uint32_t at[2];   // the sound's first two sectors give its spacing
++    for (uint32_t i = 0, found = 0; found < 2; ++i) {
++        if (i >= sectors || i >= 256 || !read(ctx, lba + i, raw)) return 0;
++        if (is_sound(raw, channel)) at[found++] = i;
++    }
++    const unsigned coding = raw[19];
++    const int channels = (coding & 3) == 1 ? 2 : 1, rate = (coding >> 2 & 3) == 1 ? 18900 : 37800;
++    const int each = 18 * ((coding >> 4 & 3) == 1 ? 4 : 8) * 28 / channels;   // frames in a sector
++    const int64_t first = (int64_t)(from * rate + 0.5), frames = (int64_t)(seconds * rate + 0.5);
++    if (!frames) return 0;
++    int16_t* some = (int16_t*)malloc(PSX_XA_SECTOR_SAMPLES * sizeof *some);
++    out->samples = (int16_t*)malloc((size_t)frames * (size_t)channels * sizeof *out->samples);
++    out->channels = channels;
++    out->rate = rate;
++    // Samples build on those before them. Two sectors are plenty to settle.
++    int history[2][2] = {{0, 0}, {0, 0}};
++    int64_t sector = first / each - 2;
++    if (sector < 0) sector = 0;
++    int ok = some && out->samples;
++    for (; ok && sector * each < first + frames; ++sector) {
++        const uint64_t i = at[0] + (uint64_t)sector * (at[1] - at[0]);
++        ok = i < sectors && read(ctx, lba + (uint32_t)i, raw) && is_sound(raw, channel) && raw[19] == coding;
++        if (!ok) break;
++        psx_xa_decode(raw + 24, coding, history, some);
++        for (int k = 0; k < each; ++k) {
++            const int64_t to = sector * each + k - first;
++            if (to >= 0 && to < frames) memcpy(out->samples + to * channels, some + k * channels, (size_t)channels * sizeof *some);
++        }
++    }
++    free(some);
++    if (!ok) { psx_xa_free(out); return 0; }
++    out->frames = (int)frames;
++    fade_ends(out);
++    return 1;
++}
++
++static int disc_sector(void* disc, uint32_t lba, uint8_t sector[2352]) {
++    return psx_disc_read_raw((PsxDisc*)disc, lba, sector);
++}
++
++int psx_xa_read_part(PsxDisc* d, const char* name, int channel, double from, double seconds, PsxXaSound* out) {
++    uint32_t lba = 0, size = 0;
++    if (!out) return 0;
++    memset(out, 0, sizeof *out);
++    if (!psx_disc_find_file(d, name, &lba, &size)) return 0;
++    return psx_xa_read_part_with(disc_sector, d, lba, size / 2048 + (size % 2048 != 0), channel, from, seconds, out);
++}
++
+ void psx_xa_free(PsxXaSound* s) {
+     if (!s) return;
+     free(s->samples);
+diff --git a/src/consoles/psx/psx_xa.h b/src/consoles/psx/psx_xa.h
+index 7b0a96f..e2f604b 100644
+--- a/src/consoles/psx/psx_xa.h
++++ b/src/consoles/psx/psx_xa.h
+@@ -28,6 +28,18 @@ typedef struct {
+ int psx_xa_read(PsxDisc* d, const char* name, int channel, PsxXaSound* out);
+ void psx_xa_free(PsxXaSound* s);
+ 
++// Part of a long sound, such as a line spoken in a movie (.STR, whose sound is
++// spaced evenly between its pictures): `seconds` of it from `from`, with ends
++// faded over a few milliseconds so the cut doesn't click. Reads only the
++// sectors it needs. 1 on success, 0 if any of it isn't there.
++int psx_xa_read_part(PsxDisc* d, const char* name, int channel, double from, double seconds, PsxXaSound* out);
++
++// The same for a host with its own way to the disc: `read` gets one whole
++// sector (1 on success), and the file is `sectors` long from `lba`.
++typedef int (*PsxXaSectorFn)(void* ctx, uint32_t lba, uint8_t sector[2352]);
++int psx_xa_read_part_with(PsxXaSectorFn read, void* ctx, uint32_t lba, uint32_t sectors, int channel,
++                          double from, double seconds, PsxXaSound* out);
++
+ // One sector's sound: 2304 bytes, and the coding byte of its subheader.
+ // Writes up to 4032 samples, returns how many. `history` is two samples a
+ // side, zeroed before a sound's first sector.
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index e300565..b44c2d8 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -155,6 +155,18 @@ static int test_shell_display_mods(void) {
+     return ok;
+ }
+ 
++static int test_play_sound(void) {
++    LauncherSound s;
++    int ok = 1;
++    ok &= expect(launcher_sound_parse("[sound]\npalette = glass\nplay = FMV/A.STR, 1, 51.18, 52.15   ; a word\n", &s) == 2 &&
++                 strcmp(s.play_file, "FMV/A.STR") == 0 && s.play_channel == 1 && s.play_from == 51.18 && s.play_to == 52.15,
++                 "[sound] play");
++    ok &= expect(launcher_sound_parse("[sound]\npalette = glass\n", &s) == 1 && !s.play_file[0], "[sound] no play sound by default");
++    ok &= expect(launcher_sound_parse("[sound]\nplay = A.STR, 1, 5, 4\nplay = A.STR, 1, 5\nplay = A.STR, 40, 1, 2\nplay = A.STR, 1, 2, 3, 4\n", &s) == 0 &&
++                 !s.play_file[0], "[sound] play needs a file, a channel, and a from before its to");
++    return ok;
++}
++
+ static int test_finds_section(void) {
+     LauncherFinds f;
+     launcher_finds_parse("[finds]\ntitle = Hidden Finds\nkicker = Still on the disc\n"
+@@ -227,6 +239,7 @@ int main(void) {
+     int ok = 1;
+     ok &= test_news_and_mod_pictures();
+     ok &= test_finds_section();
++    ok &= test_play_sound();
+     ok &= test_shell_display_mods();
+     ok &= test_update_section();
+     ok &= test_shell_frame();
+diff --git a/tests/psx_xa_test.c b/tests/psx_xa_test.c
+index b9c6ed2..740d67c 100644
+--- a/tests/psx_xa_test.c
++++ b/tests/psx_xa_test.c
+@@ -76,6 +76,16 @@ int main(void) {
+     expect(!psx_xa_read(d, "A.XA", 2, &s) && !s.samples, "a channel with nothing on it");
+     expect(!psx_xa_read(d, "B.XA", 0, &s), "no such file");
+     expect(!psx_xa_read(d, "A.XA", 99, &s), "no such channel");
++    /* Part of a sound: channel 1, stereo, has 4 sectors of 2016 frames, every other sector. */
++    const double sector = 2016.0 / 37800.0;
++    expect(psx_xa_read_part(d, "A.XA", 1, 0.5 * sector, 3.0 * sector, &s) && s.channels == 2 && s.rate == 37800 && s.frames == 3 * 2016, "part of a sound");
++    expect(s.samples && s.samples[0] == 0 && s.samples[3024 * 2] == 4096 && s.samples[3024 * 2 + 1] == 8192 && s.samples[s.frames * 2 - 1] == 0, "its middle, and faded ends");
++    psx_xa_free(&s);
++    expect(psx_xa_read_part(d, "A.XA", 0, 0.0, 3 * 4032.0 / 18900.0, &s) && s.channels == 1 && s.frames == 3 * 4032, "all of a sound, to its last sample");
++    psx_xa_free(&s);
++    expect(!psx_xa_read_part(d, "A.XA", 1, 2.0 * sector, 3.0 * sector, &s) && !s.samples, "a part that runs past the sound");
++    expect(!psx_xa_read_part(d, "A.XA", 2, 0.0, sector, &s) && !psx_xa_read_part(d, "B.XA", 1, 0.0, sector, &s) &&
++           !psx_xa_read_part(d, "A.XA", 1, -1.0, sector, &s) && !psx_xa_read_part(d, "A.XA", 1, 0.0, 0.0, &s), "a part of nothing");
+     psx_disc_close(d);
+     remove(path);
+ 

@@ -6,6 +6,10 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+Includes 0.7.1, which was prepared but never released.
+
 ### Added
 - Play as Nigel, Marianne or Debbie. The developers left all three on the disc,
   finished, Debbie in her everyday clothes, and we couldn't find them in any
@@ -13,7 +17,8 @@ All notable changes to Smashing are recorded here. The format follows
   puts one of them in Eliza's place, and yes, they golf. How you move and what
   you can reach stay the same. Their models are read from your own disc, and
   working out her moves for them is our part. The lion ride and the cutscenes
-  keep Eliza. She's still who you start as until you change it.
+  keep Eliza. She's still who you start as until you change it. This one is a work
+  in progress.
 - Nigel talks, too. He has no lines in the levels, only in the cutscenes, so each
   of Eliza's 53 lines got what he'd say himself just then: "Perhaps you'll have
   time to chat later" to a poacher, "Good heavens!" when a croc bites, and of
@@ -42,21 +47,6 @@ All notable changes to Smashing are recorded here. The format follows
   the page, L2 and R2 change the page's own tabs (or the player, on Controls),
   and Start or B goes to Play from anywhere. A page you open starts you on its
   main option, and the buttons are named on screen while you use a controller.
-
-### Fixed
-- Hidden Finds showed Donnie walking, running and jumping with a drum and a club.
-  They belong to other moves of his, and the game hides them in these. Now the
-  tab does too, and the moves have new names.
-- Hidden Finds said the Sphinx's rolling ball would knock Donnie down. We've since
-  watched it run: he bends down to pick it up.
-- A controller reaches every option in the launcher, including the Settings and
-  Mods tabs, the page names at the top and the window buttons.
-- The glow around what you've selected is no longer cut off at the top of the
-  launcher window.
-
-## [0.7.1] - 2026-12-23
-
-### Changed
 - Click a setting and it stays chosen: the card beside it, with its explanation
   and its before and after, no longer changes when the pointer crosses other
   settings on the way there. The pictures beside the mods work the same way.
@@ -71,6 +61,15 @@ All notable changes to Smashing are recorded here. The format follows
   default in 0.7.0.
 
 ### Fixed
+- Hidden Finds showed Donnie walking, running and jumping with a drum and a club.
+  They belong to other moves of his, and the game hides them in these. Now the
+  tab does too, and the moves have new names.
+- Hidden Finds said the Sphinx's rolling ball would knock Donnie down. We've since
+  watched it run: he bends down to pick it up.
+- A controller reaches every option in the launcher, including the Settings and
+  Mods tabs, the page names at the top and the window buttons.
+- The glow around what you've selected is no longer cut off at the top of the
+  launcher window.
 - The pointer no longer disappears from the in-game menu (F10) when you switch
   between borderless and exclusive fullscreen there, and it no longer stays
   hidden after you go from fullscreen to a window.

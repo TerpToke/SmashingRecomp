@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 23 December 2026*
+*Last updated: 25 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
@@ -16,7 +16,8 @@ thing.
 
 There is also more of the game to see. Hidden Finds shows what the developers
 left on the disc, and the forest crossroads, a room the finished game can't even
-load, is open again and can be played through.
+load, is open again and can be played through. Nigel, Marianne and everyday
+Debbie, whom we found in no level, can take Eliza's place.
 
 What's left is checking, comfort and reach: levels compared against the
 original, conveniences such as save states in the menu, and Linux and the Steam
@@ -55,7 +56,7 @@ Every change is in the [changelog](CHANGELOG.md).
 
 | Version | Date | What it brought |
 |---|---|---|
-| **0.7.1** | 23 December 2026 | Menus that hold still: a click keeps a setting, mod or country's card up, and the pointer stays in F10 in exclusive fullscreen |
+| **0.8.0** | 25 December 2026 | Play as Nigel, Marianne or Debbie (a work in progress), with Nigel's own voice. A launcher that moves the same way everywhere by controller, menus that hold still, and ants that finally march |
 | **0.7.0** | 23 December 2026 | The lost crossroads, playable. Calmer analog stick, separate volumes, and one look and order for the launcher and F10 |
 | **0.6.0** | 23 December 2026 | Hidden Finds: Nigel, Marianne, everyday Debbie and the rest, with a play log to help check them |
 | **0.5.0** | 22 December 2026 | 60 FPS out of experimental, in every level and cutscene |
@@ -72,7 +73,7 @@ Every change is in the [changelog](CHANGELOG.md).
 
 | Item | Status | Notes |
 |---|---|---|
-| Two voice lines in Another Vine Mess | Open | We can't say yet whether the game plays them. A play log from that level settles it: Mods → Diagnostics → Play log, then let a falling drop wash off Eliza's vine sap ten times or so |
+| Play as Nigel, Marianne or Debbie | Open | A work in progress. Not every level has been seen with everyone, golf holes 2 to 9 among them, and a small piece of Debbie may stretch for a moment in Savannah Snarl. The lion ride and the cutscenes keep Eliza |
 | The crossroads' path into Colombia | Open | The game closed there once and it hasn't happened again. Cause unknown. If it happens to you, please [open an issue](../../issues) |
 | The rest of the Hidden Finds | Open | Each one is something we couldn't find in use, not something proven unused. Play logs from full playthroughs are how we find out |
 
@@ -123,6 +124,7 @@ What has shipped is in the [changelog](CHANGELOG.md); this is what hasn't.
 | Fast-forward hotkey | Planned | |
 | Option to skip boot and intro videos | Planned | |
 | Controller prompts matching the connected pad | Planned | |
+| Marianne and Debbie's own voices in *Play as* | Idea | They use the original voices today: Eliza's, and Debbie's in Don't Be Gull-able. Nigel's lines came from the cutscenes |
 | Optional cheat mods | Research | Unlimited lives |
 | Achievements | Research | |
 

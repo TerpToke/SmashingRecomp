@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.7.1-f2872b" alt="Release: v0.7.1">
+  <img src="https://img.shields.io/badge/release-v0.8.0-f2872b" alt="Release: v0.8.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -76,6 +76,18 @@ default. The room, its art and its seven doors are the original's. The way there
 and back, and the names on the banner, are our reconstruction. The whole story is
 in [docs/research/levels.md](docs/research/levels.md#the-old-crossroads-level-36-menu).
 
+### Play as the Thornberrys
+
+Nigel, Marianne and everyday Debbie are on your disc too, finished, and we
+couldn't find a level that uses them. Choose one with *Play as*, under
+**Mods → Extras** in the launcher or **F10 → Mods** while you play, and they take
+Eliza's place, golf included, and Debbie's in Don't Be Gull-able. Nigel even
+talks, cheers and groans, in his own words from the cutscenes.
+
+It's a work in progress. Marianne and everyday Debbie still use the original
+voices, and the lion ride and the cutscenes keep Eliza. It's still her game underneath: how
+you move, what you can reach and your save stay the same.
+
 > **No game content is included.** Smashing ships no code, graphics, audio or
 > BIOS from the original release. You supply a dump of your own disc.
 
@@ -83,8 +95,8 @@ in [docs/research/levels.md](docs/research/levels.md#the-old-crossroads-level-36
 
 | | |
 |---|---|
-| **Latest release** | [v0.7.1](../../releases/tag/v0.7.1), 23 December 2026 |
-| **Game** | Complete and playable from start to finish, with 60 FPS, a level select and the lost crossroads if you want them |
+| **Latest release** | [v0.8.0](../../releases/tag/v0.8.0), 25 December 2026 |
+| **Game** | Complete and playable from start to finish, with 60 FPS, a level select, the lost crossroads and three more Thornberrys to play as if you want them |
 | **Launcher** | Progress map and postcards, Hidden Finds, memory cards, controls, mods and settings, opt-in updates. The in-game menu shares its look and its order |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
 
@@ -178,10 +190,8 @@ and never leave your PC.
 - 60 FPS, if you want it: in-between pictures make the 3D move at 60 while the
   game keeps its own timing. *Best* turns it on, or find it under
   **Settings → Display** or **F10 → Display**
-- Play as Nigel, Marianne or Debbie: the family left on your disc can take
-  Eliza's place, golf included, under **Mods** or **F10 → Mods**. Nigel talks,
-  too, in his own words from the cutscenes. The lion ride and the cutscenes keep
-  Eliza
+- [Play as Nigel, Marianne or Debbie](#play-as-the-thornberrys), a work in
+  progress
 - Ants that never marched: the ants left behind in Grin and Capybara It, set off
   at last. Under **Mods → Extras**, off until you turn it on
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
@@ -198,7 +208,9 @@ and never leave your PC.
 - An in-game menu on **F10**, **Ctrl+L** or **Select+L3**, for keyboard (arrows
   or WASD), mouse or controller. It has the launcher's look, with the settings in
   the same order, and *Menu size* makes both larger for a 4K screen or the couch
-- Controller setup in the launcher, with per-player controller types
+- Controller setup in the launcher, with per-player controller types. A controller
+  reaches everything in the launcher, too: L1 and R1 change the page, and Start
+  or B goes to Play from anywhere
 - On a PC with both integrated and dedicated graphics, Smashing asks for the
   dedicated NVIDIA or AMD GPU (Windows' own Graphics setting still wins).
   **Graphics → GPU** lets you choose
@@ -310,9 +322,9 @@ The overlay's Full mode shows the level name, which helps a lot.
 
 The game is finished. What's left is checking, comfort and reach.
 
-- **Being checked now:** two voice lines in Another Vine Mess we can't place yet
-  (the play log will tell), and one crash on the way from the crossroads
-  into Colombia that happened once and hasn't come back. If either finds you,
+- **Being checked now:** *Play as*, which is new and hasn't been through every
+  level with everyone, and one crash on the way from the crossroads into Colombia
+  that happened once and hasn't come back. If anything looks wrong,
   [tell us](../../issues)
 - **Planned:** save states and fast-forward in the menu, skippable intros, HD
   texture packs, Linux and Steam Deck

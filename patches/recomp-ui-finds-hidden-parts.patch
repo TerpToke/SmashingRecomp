@@ -1,0 +1,145 @@
+diff --git a/src/consoles/psx/psx_model.c b/src/consoles/psx/psx_model.c
+index ce6c2c4..d5629c3 100644
+--- a/src/consoles/psx/psx_model.c
++++ b/src/consoles/psx/psx_model.c
+@@ -44,7 +44,8 @@ PsxModel* psx_model_parse(const uint8_t* data, size_t len) {
+     for (int i = 0; i < 2; ++i) {
+         a->pos[i] = (float*)calloc((size_t)a->vert_count * 3, sizeof(float));
+         a->mats[i] = (PsxModelMat*)calloc((size_t)a->part_count, sizeof(PsxModelMat));
+-        if (!a->pos[i] || !a->mats[i]) goto bad;
++        a->hidden[i] = (uint8_t*)calloc((size_t)a->part_count, 1);
++        if (!a->pos[i] || !a->mats[i] || !a->hidden[i]) goto bad;
+     }
+     return a;
+ bad:
+@@ -58,7 +59,7 @@ void psx_model_free(PsxModel* a) {
+         for (int i = 0; i < a->texture_count; ++i) free(a->textures[i].rgba);
+     free(a->textures);
+     free(a->tris);
+-    for (int i = 0; i < 2; ++i) { free(a->pos[i]); free(a->mats[i]); }
++    for (int i = 0; i < 2; ++i) { free(a->pos[i]); free(a->mats[i]); free(a->hidden[i]); }
+     free(a->depth);
+     free(a->color);
+     free(a->faces);
+@@ -69,7 +70,10 @@ void psx_model_free(PsxModel* a) {
+ int psx_model_triangles(const PsxModel* a) { return a ? a->tri_count : 0; }
+ int psx_model_frames(const PsxModel* a) { return a ? a->poses : 0; }
+ 
+-static void pose(PsxModel* a, int f, int slot) { a->format->pose(a, f, slot); }
++static void pose(PsxModel* a, int f, int slot) {
++    memset(a->hidden[slot], 0, (size_t)a->part_count);
++    a->format->pose(a, f, slot);
++}
+ 
+ static int clamp_pose(const PsxModel* a, int f) { return f < 0 ? 0 : f >= a->poses ? a->poses - 1 : f; }
+ 
+@@ -119,7 +123,7 @@ static void fit(PsxModel* a, int first, int last, int in_place) {
+         for (int f = first; f <= last; ++f) {
+             placed_pose(a, f, 0);
+             for (int t = 0; t < a->tri_count; ++t)
+-                for (int j = 0; j < 3; ++j) {
++                for (int j = 0; j < 3 && !a->hidden[0][a->tris[t].part]; ++j) {
+                     const float* v = a->pos[0] + 3 * a->tris[t].v[j];
+                     if (pass == 0) {
+                         for (int k = 0; k < 3; ++k) {
+@@ -133,6 +137,7 @@ static void fit(PsxModel* a, int first, int last, int in_place) {
+                 }
+         }
+     }
++    if (lo[0] > hi[0]) memset(lo, 0, sizeof lo), memset(hi, 0, sizeof hi);   // nothing shown in any of them
+     a->fit_x = (lo[0] + hi[0]) * 0.5f;
+     a->fit_z = (lo[2] + hi[2]) * 0.5f;
+     a->fit_lo = lo[1];
+@@ -405,6 +410,7 @@ int psx_model_render_shared(PsxModel* a, const PsxModelView* view, uint8_t* rgba
+ 
+     for (int i = 0; i < a->tri_count; ++i) {
+         const PsxModelTri* t = &a->tris[i];
++        if (a->hidden[0][t->part]) continue;   // between two poses, as the earlier one has it
+         PsxModelFace* f = &a->faces[job.faces];
+         Corner* c = f->c;
+         int ok = 1;
+diff --git a/src/consoles/psx/psx_model_3dactor.c b/src/consoles/psx/psx_model_3dactor.c
+index fbe9392..12e8ccf 100644
+--- a/src/consoles/psx/psx_model_3dactor.c
++++ b/src/consoles/psx/psx_model_3dactor.c
+@@ -5,11 +5,12 @@
+ // the body or to one of its sections:
+ //
+ //   body   +4 parts, +8 textures, +12 palettes, +16 root part
+-//          +32 matrix section, +40 vertex-motion section
++//          +32 matrix section, +40 vertex-motion section, +44 show/hide section
+ //          +52 palettes (48 bytes each: 16 colours, then padding), +56 meshes
+ //          +60 part offsets, then texture offsets
+ //   part   +0 name[8], +8 vertices, +10 triangles, +14 poses, +16 its matrices
+ //          +20 poses with vertex motion, +28 rest matrix, +60 its motion
++//          +64 its show/hide switches, a byte a pose, bit 0 = shown (-1 = always)
+ //          +68 its mesh (-1 = none), +72 children, +76 their numbers
+ //   mesh   vertices (s16 x, y, z, u8 flags, u8 weld), then triangles (20 bytes:
+ //          u8 vertex[3], u8 flags, s16 normal[3], colour, texture, uv[3])
+@@ -215,6 +216,10 @@ static void pose(PsxModel* m, int f, int slot) {
+                 to->t[i] = up->r[i * 3] * own.t[0] + up->r[i * 3 + 1] * own.t[1] + up->r[i * 3 + 2] * own.t[2] + up->t[i];
+             }
+         }
++        // Things a character only holds in some moves are switched off in the rest.
++        const uint32_t switches = rd32(a, 44), own_switches = rd32(a, (uint64_t)p->at + 64);
++        if (switches && own_switches != 0xFFFFFFFFu)
++            m->hidden[slot][k] = !(rd8(a, (uint64_t)switches + own_switches + (unsigned)f) & 1);
+         // How far each vertex has moved from the mesh, packed 11:10:11 bits.
+         const int moving = (int)rd16(a, (uint64_t)p->at + 20);
+         uint64_t moved = 0;
+diff --git a/src/consoles/psx/psx_model_format.h b/src/consoles/psx/psx_model_format.h
+index 7f30894..3fae955 100644
+--- a/src/consoles/psx/psx_model_format.h
++++ b/src/consoles/psx/psx_model_format.h
+@@ -30,6 +30,7 @@ typedef struct {
+     // is freed for it. Never reads past `len`, whatever the file says.
+     int (*open)(PsxModel* m, const uint8_t* data, size_t len);
+     // Every vertex of pose f into pos[slot], y up, and its parts' matrices into mats[slot].
++    // A part this pose doesn't show: hidden[slot][part] = 1 (all 0 on the way in).
+     void (*pose)(PsxModel* m, int f, int slot);
+     void (*close)(PsxModel* m);   // frees `file`
+ } PsxModelFormat;
+@@ -45,6 +46,7 @@ struct PsxModel {
+     // The rest is psx_model.c's.
+     float* pos[2];        // two poses' vertices, xyz
+     PsxModelMat* mats[2]; // and their part matrices
++    uint8_t* hidden[2];   // and the parts they leave out
+     int fit_first, fit_last, fit_still;  // the poses `fit` was measured over, and how
+     float stride[2];                     // x, z taken off per pose after fit_first
+     float fit_radius, fit_lo, fit_hi, fit_x, fit_z;
+diff --git a/tests/psx_model_test.c b/tests/psx_model_test.c
+index e136ee6..8549c28 100644
+--- a/tests/psx_model_test.c
++++ b/tests/psx_model_test.c
+@@ -108,6 +108,31 @@ int main(void) {
+     expect(psx_model_render(a, &v, rgba, W, H), "draws as the console would");
+     psx_model_free(a);
+ 
++    /* the card switched off in its second pose */
++    w32(file, 44, 600);
++    w32(file, 80 + 64, -1);
++    w32(file, 180 + 64, 4);
++    file[BODY + 604] = 1;
++    a = psx_model_parse(file, sizeof file);
++    expect(a != NULL, "parses with switches");
++    if (!a) return 1;
++    memset(&v, 0, sizeof v);
++    v.zoom = 0.5f;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[3] == 255, "shown where its switch is on");
++    v.last = v.to = 1; v.blend = 0.5f;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 32, 32)[3] == 255, "still there on the way to the next pose");
++    v.from = 1; v.blend = 0.0f;
++    psx_model_render(a, &v, rgba, W, H);
++    int drawn = 0;
++    for (int i = 0; i < W * H; ++i) drawn |= rgba[4 * i + 3];
++    expect(!drawn, "gone where it is off");
++    v.first = 1;
++    expect(psx_model_render(a, &v, rgba, W, H), "and nothing to show is not an error");
++    psx_model_free(a);
++    build(file);
++
+     expect(psx_model_parse(file, 100) == NULL, "too short");
+     file[16] = 'X';
+     expect(psx_model_parse(file, sizeof file) == NULL, "not an actor");
