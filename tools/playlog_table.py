@@ -31,7 +31,7 @@ HEADER = 0x30             # a model's body follows its file header
 REQUESTED = {
     'TASMANIAN_DEVIL': '0 1 5 6', 'NIGHT_WALKER': '0-6 8', 'TIGER': '0-4 6',
     'SAV': '0-3 6 8-11', 'BAM': '0 1 6 9 11', 'FROG': '0 3', 'BAT': '0 1',
-    'CAPYBARA': '0-3', 'SEA_BIRD': '0 3 5', 'DONNIE': '0 2 6 7 13-28',
+    'CAPYBARA': '0-3', 'SEA_BIRD': '0 3 5', 'DONNIE': '0 2 6 13-28',
     'DA_BAMB': '0 2 3 4 6 7 12 15 16 17 19 22 66', 'DA_GRIA': '0 2 24 25 67',
     'DA_STA': '0 27-34 36 37 39 46-49 54-65 68',
     'EL_WAL': '0 1 2 41-47 70 84', 'EL_SAV1': '0 2', 'EL_SAV2': '0 2 16 17 82 83',
@@ -39,6 +39,12 @@ REQUESTED = {
     'EL_RAV': '0 1 6 7 32 33 34 37 38 39', 'EL_COV': '0 18-24 26-31',
     'EL_VIN': '0 2 51-62 71-75 80', 'ARCTIC_DEBBIE': '0-12',
 }
+
+# Sequences the game starts and cuts off at once: only their first poses are
+# known to be used. Donnie's 7, eating a beetle: goToSeq answers "done" as soon
+# as it begins, and his code sends him back to standing. Watched in the game, it
+# gets one or two poses in; four are allowed for.
+CUT_OFF = {'DONNIE': {7: 4}}
 
 # Models the game does load, listed as finds for textures it never picks. The log
 # sees models and poses, not textures, so it can't tell those apart.
@@ -208,6 +214,8 @@ def main():
         sequences = models[name].sequences()
         for number in numbers(wanted):
             used_poses |= {models[name].pose(p) for p in sequences[number]}
+        for number, poses in CUT_OFF.get(name, {}).items():
+            used_poses |= {models[name].pose(p) for p in sequences[number][:poses]}
 
     ini = (ROOT / 'launcher' / 'assets' / 'theme_game.ini').read_text(encoding='utf-8')
     ini = ini.split('\n[finds]\n', 1)[1].split('\n[', 1)[0]
