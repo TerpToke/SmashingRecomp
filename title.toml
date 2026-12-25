@@ -22,7 +22,7 @@ excluded_builtin_mods = ["psx.enhancement.hd-textures"]
 #   smashing_smooth60.cpp  60 FPS (Settings > Display): scene capture for in-between frames
 #   smashing_levelselect.cpp  Level select (mod, Extras): F10 > Level select, a row per level
 #   smashing_crossroads.cpp  Forest crossroads (mod, Extras): play through level 36, and the fix that lets it load
-#   smashing_playas.cpp    Play as (mod, Extras): Nigel's unused model in Eliza's place, posed from her moves
+#   smashing_playas.cpp    Play as (mod, Extras): Nigel, Marianne or Debbie in Eliza's place, golf included, posed from her moves
 #   smashing_playas_voice.cpp  Play as: Nigel's lines from the movies in place of Eliza's in the levels
 #   smashing_ants.cpp      Ants that never marched (mod, Extras, off): starts the ants left in level 16
 #   smashing_playlog.cpp   Play log (mod, Diagnostics, off): what the game uses, checked against the

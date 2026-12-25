@@ -1,4 +1,4 @@
-// smashing_playas.h -- play as Nigel, see smashing_playas.cpp.
+// smashing_playas.h -- play as Nigel, Marianne or Debbie, see smashing_playas.cpp.
 #pragma once
 
 #define SMASHING_PLAYAS_PACKAGE "slus-01128.extras.playas"
@@ -13,7 +13,9 @@ extern "C" {
 enum {
     SMASHING_PLAYAS_ELIZA = 0,  // the original game, nothing changed
     SMASHING_PLAYAS_NIGEL = 1,
-    SMASHING_PLAYAS_COUNT = 2
+    SMASHING_PLAYAS_MARIANNE = 2,
+    SMASHING_PLAYAS_DEBBIE = 3,
+    SMASHING_PLAYAS_COUNT = 4
 };
 
 // 1 while the mod is on (launcher > Mods > Extras).

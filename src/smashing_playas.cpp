@@ -1,35 +1,42 @@
-// smashing_playas.cpp -- Play as (mod "Play as", Extras): Nigel in Eliza's place.
+// smashing_playas.cpp -- Play as (mod "Play as", Extras): Nigel, Marianne or
+// Debbie in Eliza's place.
 //
-// The disc holds a finished model of Nigel that no level uses, with one move, a
-// walk. This draws him wherever the game draws Eliza. Only the picture changes:
-// the game still moves, checks and animates Eliza, and never knows.
+// The disc holds a finished model of each of them that no level uses, with one
+// move, a walk. This draws them wherever the game draws Eliza. Only the picture
+// changes: the game still moves, checks and animates Eliza, and never knows.
 //
-// WHAT IS THE DISC'S: Nigel's shape, his pictures and colors. All of it is read
-// from the player's own disc while playing; none of it is in this program.
+// WHAT IS THE DISC'S: their shapes, pictures and colors. All of it is read from
+// the player's own disc while playing; none of it is in this program.
 //
-// WHAT IS OURS: his moves. The game has no bones. A character's body is one mesh
-// with a stored shape for every pose, so Nigel can't simply use Eliza's moves.
+// WHAT IS OURS: their moves. The game has no bones. A character's body is one mesh
+// with a stored shape for every pose, so they can't simply use Eliza's moves.
 // But parts of her body move nearly stiffly (a shin, a hand), so for each pose we
 //
 //   1. take her body as the game is about to draw it, and find how each of 14
 //      parts of it has turned since her T-pose (the best fit over its corners),
-//   2. turn the same parts of Nigel by as much, from joints and weights we chose
-//      by eye for his body, keeping his own proportions,
-//   3. hold hanging arms further out, since he is much wider than she is,
-//   4. raise or lower him so his lower foot is as high off the ground as hers.
+//   2. turn the same parts of theirs by as much, from joints and weights we chose
+//      by eye for each body, keeping its own proportions,
+//   3. hold hanging arms further out, for those who are wider than she is,
+//   4. raise or lower them so their lower foot is as high off the ground as hers.
 //
-// It is worked out from her live pose, so every move she has works on him too.
+// It is worked out from her live pose, so every move she has works on them too.
 //
-// HOW IT IS DRAWN: by the game itself. Three of the parts of her model (Glasses,
-// Head, Body) get Nigel's meshes, two (Braids, Lens) are left out, and his
-// corners are rewritten just before each draw. So he is lit, sorted, clipped and
-// shown at 60 FPS like everybody else. Her shadow, broom and splash stay, and so
-// do the helper points the game reads, such as where her hands are.
+// GOLF has an Eliza of its own, in a coat and a hat, with a club. Arms of another
+// length would let go of it, so there the hands are put where hers are while she
+// holds it with both, the elbows follow, and the club goes along with the hands
+// while its head stays where she has it: at the ball.
 //
-// His voice is in smashing_playas_voice.cpp.
+// HOW IT IS DRAWN: by the game itself. The parts of her model that show her get
+// their meshes, or nothing, and the corners are rewritten just before each draw.
+// So they are lit, sorted, clipped and shown at 60 FPS like everybody else. Her
+// shadow, broom and splash stay, and so do the helper points the game reads, such
+// as where her hands are.
+//
+// Nigel's voice is in smashing_playas_voice.cpp. The other two keep Eliza's.
 //
 //   0x8001961C  draw a model (a0), once its pose is set
 //   0x800129FC  set colors (a0 = place, a1 = how many, a2 = from)
+//   0x80015098  give back a picture's place in video memory (a0)
 //
 // In a model: how many parts +0x04, pictures +0x08 and color sets +0x0C, first
 // part +0x10, move +0x14, frame +0x16, moves +0x18, color sets +0x34 (48 bytes
@@ -45,7 +52,7 @@
 // (corners, flags, normal +0x04, color +0x0A, picture +0x0C, and places in it).
 // A shape: 4 bytes, then 11, 10 and 11 bits of x, y and z to add to each corner.
 // A picture: 24 bytes, then its pixels. Width +0x10, height +0x12, color set
-// +0x14, bits +0x15, and +0x17 bit 1 says that it is in video memory.
+// +0x14, bits +0x15, and +0x17 bit 1 says that it is in video memory, at place +0x06.
 #include "smashing_playas.h"
 #include "smashing_playas_voice.h"
 
@@ -59,6 +66,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace {
@@ -66,21 +74,26 @@ namespace {
 constexpr const char *kPluginId = SMASHING_PLAYAS_PACKAGE;
 constexpr uint32_t kFnDrawModel = 0x8001961Cu;
 constexpr uint32_t kFnSetColors = 0x800129FCu;
+constexpr uint32_t kFnFreePicture = 0x80015098u;
 
-// The two model files, in GAME.BAF. Any file of Eliza has the same T-pose.
+// The model files, in GAME.BAF.
 constexpr const char *kArchive = "GAME.BAF";
 struct Place { uint32_t offset, size; };
-constexpr Place kNigelFile = {0x507800u, 0xF258u};
-constexpr Place kElizaFile = {0x280000u, 0x2C280u};
 constexpr uint32_t kFileHeader = 0x30;
 
-constexpr uint32_t kElizaBodyVerts = 92, kElizaBodyTris = 150;
-constexpr int kVerts = 108;  // Nigel's body
-constexpr int kColorSets = 14;
-constexpr uint32_t kPictures = 18;
-// Nigel's pictures are numbered from here on, clear of the ones that Eliza's
-// moves swap for others when she blinks.
+// The most color sets we use, which is what all of her models have to lend.
+constexpr uint32_t kMaxColorSets = 14;
+constexpr uint32_t kMaxPictures = 24;
+// Our pictures are numbered from here on, clear of the ones that Eliza's moves
+// swap for others when she blinks.
 constexpr uint32_t kFirstPicture = 32;
+// Corners with the same seam number meet at one point on the screen. The game reads
+// corners in threes, so past the end of some meshes it takes a triangle's normal for
+// a corner, with up to 15 or from 240 for a seam. Ours are clear of those.
+constexpr uint32_t kFirstSeam = 64;
+// How much of the light a triangle gives back. Everyone she stands beside has the
+// second gray. Marianne's file has the first, which left her in the shade.
+constexpr uint32_t kDimGray = 0x4210, kEverydayGray = 0x6B5A;
 constexpr uint32_t kColorSetStride = 48, kColorSetBytes = 32;
 
 // ---------------------------------------------------------------------------
@@ -113,6 +126,30 @@ Rot transpose(const Rot &r) {
 struct Pose { Rot r; Vec t; };
 Vec operator*(const Pose &p, Vec v) { return p.r * v + p.t; }
 Pose operator*(const Pose &a, const Pose &b) { return {a.r * b.r, a * b.t}; }
+Pose inverse(const Pose &p) {
+    const Rot back = transpose(p.r);
+    return {back, -1.0 * (back * p.t)};
+}
+
+double dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+double length(Vec a) { return std::sqrt(dot(a, a)); }
+Vec unit(Vec a) {
+    const double n = length(a);
+    return n > 1e-9 ? (1 / n) * a : Vec{0, 1, 0};
+}
+Vec mix(Vec a, Vec b, double t) { return (1 - t) * a + t * b; }
+double smooth(double t) { return t = std::clamp(t, 0.0, 1.0), t * t * (3 - 2 * t); }
+
+// The shortest turn from one direction to another.
+Rot turn_between(Vec from, Vec to) {
+    const Vec a = unit(from), b = unit(to), v = cross(a, b);
+    const double c = dot(a, b);
+    if (c < -0.9999) return {};
+    const double k = 1 / (1 + c);
+    return {{c + k * v.x * v.x, k * v.x * v.y - v.z, k * v.x * v.z + v.y,
+             k * v.x * v.y + v.z, c + k * v.y * v.y, k * v.y * v.z - v.x,
+             k * v.x * v.z - v.y, k * v.y * v.z + v.x, c + k * v.z * v.z}};
+}
 
 // The turn and move that best carry `from` onto `to` (Horn's method: the
 // quaternion is the top eigenvector of a 4x4, found with Jacobi rotations).
@@ -173,7 +210,7 @@ Pose best_fit(const Vec *from, const Vec *to, const uint8_t *pick, int count) {
 }
 
 // ---------------------------------------------------------------------------
-// The two bodies. Both files stand in a T-pose at pose 0, face +z, y up.
+// The bodies. All files stand in a T-pose at pose 0, face +z, y up.
 
 enum Bone {
     PELVIS, CHEST, HEAD,
@@ -182,43 +219,94 @@ enum Bone {
     BONES
 };
 constexpr int kSide = ARM_R - ARM_L;
+constexpr int kMaxPieces = 5;
 
-// Which corners of Eliza's body belong to each part. Her head is a model part of
-// its own, so it isn't here.
+// Eliza, as two sets of files know her. Which corners of her body belong to each
+// part; her head is a model part of its own, so it isn't among them.
 struct Group { uint8_t count, at[12]; };
-constexpr Group kElizaGroups[BONES] = {
-    {6, {14, 21, 22, 66, 67, 34}},
-    {12, {12, 13, 20, 65, 18, 63, 17, 62, 19, 64, 23, 68}},
-    {0, {}},
-    {6, {24, 27, 28, 29, 30, 33}},
-    {5, {32, 33, 44, 45, 46}},
-    {6, {44, 46, 47, 48, 49, 50}},
-    {6, {37, 38, 39, 7, 8, 9}},
-    {5, {7, 8, 9, 0, 1}},
-    {5, {2, 3, 4, 5, 6}},
-    {6, {69, 72, 73, 74, 75, 78}},
-    {5, {77, 78, 85, 86, 87}},
-    {6, {85, 87, 88, 89, 90, 91}},
-    {6, {79, 80, 81, 58, 59, 60}},
-    {5, {58, 59, 60, 51, 52}},
-    {5, {53, 54, 55, 56, 57}},
+struct Look {
+    Place file;                     // any file with this body: all have the same T-pose
+    const char *parts[kMaxPieces];  // the parts that show her: HER_GLASSES and on
+    uint32_t verts, tris;           // of her body
+    Group groups[BONES];
+    Vec hip, ankle;                 // left; the right one mirrors it
+    int face;                       // the part that turns with her head
+    const char *club;               // what she holds
 };
-constexpr Vec kElizaHip = {0, 175, -5};
-constexpr Vec kElizaAnkle = {22.4, 27.3, -2.5};  // left; the right one mirrors it
-
-// Nigel's joints, his left side; the right one mirrors it.
-struct Joint { int parent; Vec at; };
-constexpr Joint kJoints[FOOT_L + 1] = {
-    {-1, {0, 175, 0}},          {PELVIS, {0, 227, -5}},   {CHEST, {0, 405, 0}},
-    {CHEST, {98, 345, -5}},     {ARM_L, {190, 342, -5}},  {FORE_L, {280, 340, -4}},
-    {PELVIS, {72, 178, 3}},     {THIGH_L, {84, 98, 0}},   {SHIN_L, {82, 18, -2}},
+enum { HER_GLASSES, HER_HEAD, HER_BODY, HER_LENS, HER_BRAIDS };
+constexpr Look kLooks[] = {
+    // In nine files.
+    {{0x280000u, 0x2C280u},
+     {"Glasses", "Head", "Body", "Lens", "Braids"},
+     92, 150,
+     {
+         {6, {14, 21, 22, 66, 67, 34}},
+         {12, {12, 13, 20, 65, 18, 63, 17, 62, 19, 64, 23, 68}},
+         {0, {}},
+         {6, {24, 27, 28, 29, 30, 33}},
+         {5, {32, 33, 44, 45, 46}},
+         {6, {44, 46, 47, 48, 49, 50}},
+         {6, {37, 38, 39, 7, 8, 9}},
+         {5, {7, 8, 9, 0, 1}},
+         {5, {2, 3, 4, 5, 6}},
+         {6, {69, 72, 73, 74, 75, 78}},
+         {5, {77, 78, 85, 86, 87}},
+         {6, {85, 87, 88, 89, 90, 91}},
+         {6, {79, 80, 81, 58, 59, 60}},
+         {5, {58, 59, 60, 51, 52}},
+         {5, {53, 54, 55, 56, 57}},
+     },
+     {0, 175, -5}, {22.4, 27.3, -2.5}, HER_HEAD, nullptr},
+    // Dressed for Iceland: golf. Her head turns by its stored shapes, as it is one
+    // with a hat that flops, but her glasses turn with it.
+    {{0x23000u, 0x229E0u},
+     {"Glasses", "Head", "body", "Lens", nullptr},
+     90, 160,
+     {
+         {6, {6, 7, 16, 57, 46, 87}},
+         {11, {0, 1, 2, 49, 8, 19, 60, 20, 61, 48, 89}},
+         {0, {}},
+         {7, {58, 59, 60, 61, 62, 63, 64}},
+         {6, {62, 63, 64, 50, 51, 52}},
+         {6, {50, 51, 52, 53, 54, 55}},
+         {7, {77, 78, 79, 73, 74, 75, 76}},
+         {8, {73, 74, 75, 76, 69, 70, 71, 80}},
+         {10, {65, 66, 67, 68, 81, 82, 83, 84, 85, 86}},
+         {7, {17, 18, 19, 20, 21, 22, 23}},
+         {6, {21, 22, 23, 9, 10, 11}},
+         {6, {9, 10, 11, 12, 13, 14}},
+         {7, {36, 37, 38, 32, 33, 34, 35}},
+         {8, {32, 33, 34, 35, 28, 29, 30, 39}},
+         {10, {24, 25, 26, 27, 40, 41, 42, 43, 44, 45}},
+     },
+     {0, 170, -5}, {23, 28, 0}, HER_GLASSES, "Club"},
 };
-constexpr double kSole = 18;     // his ankle above the ground
-constexpr double kArmsOut = 0.24;  // radians, when they hang straight down
+constexpr int kLookCount = static_cast<int>(std::size(kLooks));
 
-// How much each corner of his body follows which part, his left side and middle.
+// Who can take her place. Joints are of the left side; the right one mirrors it.
+constexpr int kParents[FOOT_L + 1] = {-1, PELVIS, CHEST, CHEST, ARM_L, FORE_L, PELVIS, THIGH_L, SHIN_L};
+
+// How much each corner of the body follows which part, the left side and middle.
 struct Pull { uint8_t first, last, bone_a, bone_b; double a; };  // b gets the rest
-constexpr Pull kPulls[] = {
+
+struct Actor {
+    Place file;
+    uint32_t pictures, color_sets;
+    const char *pieces[kMaxPieces];  // by which part of hers shows it
+    Vec joints[FOOT_L + 1];
+    double sole;        // ankle above the ground
+    double arms_out;    // radians, when they hang straight down
+    double reach;       // how much further out the hands swing a club, clear of the body
+    // Long hair hangs down the back, so from hair_top to hair_end it follows the
+    // chest more and more.
+    int hair;
+    double hair_top, hair_end, hair_hangs;
+    uint32_t verts;     // of the body
+    const Pull *pulls;
+    size_t pull_count;
+};
+
+constexpr Pull kNigelPulls[] = {
     {0, 3, CHEST, HEAD, .8},       {4, 5, PELVIS, PELVIS, 1},     {6, 7, PELVIS, CHEST, .75},
     {8, 9, CHEST, CHEST, 1},       {10, 11, PELVIS, THIGH_L, .8}, {12, 13, PELVIS, CHEST, .75},
     {14, 14, CHEST, ARM_L, .7},    {15, 15, CHEST, ARM_L, .8},    {16, 16, CHEST, ARM_L, .6},
@@ -227,14 +315,51 @@ constexpr Pull kPulls[] = {
     {36, 39, PELVIS, THIGH_L, .3}, {40, 42, THIGH_L, THIGH_L, 1}, {43, 45, THIGH_L, SHIN_L, .5},
     {46, 51, SHIN_L, SHIN_L, 1},   {52, 56, FOOT_L, FOOT_L, 1},   {104, 107, HEAD, HEAD, 1},
 };
+constexpr Pull kMariannePulls[] = {
+    {0, 1, CHEST, PELVIS, .7},     {2, 6, CHEST, CHEST, 1},       {7, 8, HEAD, HEAD, 1},
+    {9, 10, CHEST, PELVIS, .5},    {11, 15, PELVIS, PELVIS, 1},   {16, 17, CHEST, PELVIS, .7},
+    {18, 19, CHEST, ARM_L, .7},    {20, 21, CHEST, ARM_L, .85},   {22, 22, CHEST, CHEST, 1},
+    {23, 23, HEAD, HEAD, 1},       {24, 25, ARM_L, FORE_L, .5},   {26, 27, HAND_L, FORE_L, .5},
+    {28, 29, HAND_L, HAND_L, 1},   {30, 31, CHEST, PELVIS, .5},   {32, 33, PELVIS, PELVIS, 1},
+    {34, 35, PELVIS, THIGH_L, .5}, {36, 36, CHEST, ARM_L, .7},    {37, 37, ARM_L, FORE_L, .5},
+    {38, 38, HAND_L, FORE_L, .5},  {39, 39, HAND_L, HAND_L, 1},   {40, 43, THIGH_L, SHIN_L, .5},
+    {44, 46, SHIN_L, SHIN_L, 1},   {47, 55, FOOT_L, FOOT_L, 1},
+};
+constexpr Pull kDebbiePulls[] = {
+    {0, 1, CHEST, PELVIS, .9},     {2, 5, CHEST, CHEST, 1},       {6, 8, PELVIS, PELVIS, 1},
+    {9, 9, PELVIS, CHEST, .5},     {10, 11, PELVIS, PELVIS, 1},   {12, 12, PELVIS, CHEST, .5},
+    {13, 13, CHEST, ARM_L, .6},    {14, 14, PELVIS, CHEST, .5},   {15, 15, PELVIS, THIGH_L, .6},
+    {16, 16, CHEST, PELVIS, .9},   {17, 19, CHEST, CHEST, 1},     {20, 22, ARM_L, FORE_L, .6},
+    {23, 23, PELVIS, PELVIS, 1},   {24, 24, PELVIS, CHEST, .5},   {25, 25, PELVIS, THIGH_L, .6},
+    {26, 28, ARM_L, FORE_L, .8},   {29, 31, HAND_L, FORE_L, .5},  {32, 34, HAND_L, HAND_L, 1},
+    {35, 37, HEAD, HEAD, 1},       {38, 38, CHEST, CHEST, 1},     {66, 69, PELVIS, PELVIS, 1},
+    {88, 89, PELVIS, THIGH_L, .75}, {90, 90, PELVIS, THIGH_L, .5}, {91, 91, PELVIS, THIGH_L, .2},
+    {92, 95, THIGH_L, SHIN_L, .5}, {96, 99, SHIN_L, SHIN_L, 1},   {100, 105, FOOT_L, FOOT_L, 1},
+};
+
+constexpr Actor kActors[SMASHING_PLAYAS_COUNT] = {
+    {},  // Eliza herself
+    {{0x507800u, 0xF258u}, 18, 14, {"Ears and", "Head", "Body", nullptr, nullptr},
+     {{0, 175, 0}, {0, 227, -5}, {0, 405, 0}, {98, 345, -5}, {190, 342, -5}, {280, 340, -4},
+      {72, 178, 3}, {84, 98, 0}, {82, 18, -2}},
+     18, .24, 60, -1, 0, 0, 0, 108, kNigelPulls, std::size(kNigelPulls)},
+    {{0x4B4000u, 0x160D4u}, 19, 6, {"glasses", "Head", "Body", "glasses0", nullptr},
+     {{0, 225, 0}, {0, 270, 5}, {0, 440, 5}, {52, 376, 2}, {136, 372, -3}, {227, 371, -2},
+      {26, 220, 0}, {24, 127, 8}, {28, 30, 10}},
+     26, .06, 20, -1, 0, 0, 0, 96, kMariannePulls, std::size(kMariannePulls)},
+    {{0x196800u, 0x11A08u}, 24, 23, {"Hair", "Face", "Body", nullptr, nullptr},
+     {{0, 215, -10}, {0, 262, -10}, {0, 465, 0}, {46, 392, -24}, {158, 386, -20}, {272, 384, -16},
+      {38, 215, -10}, {38, 110, -14}, {40, 26, -18}},
+     26, .12, 30, HER_GLASSES, 480, 271, .6, 106, kDebbiePulls, std::size(kDebbiePulls)},
+};
 
 Vec mirrored(Vec v) { return {-v.x, v.y, v.z}; }
-Vec joint(int bone) {
-    return bone >= ARM_R ? mirrored(kJoints[bone - kSide].at) : kJoints[bone].at;
+Vec joint(const Actor &a, int bone) {
+    return bone >= ARM_R ? mirrored(a.joints[bone - kSide]) : a.joints[bone];
 }
 int parent(int bone) {
-    if (bone < ARM_R) return kJoints[bone].parent;
-    const int p = kJoints[bone - kSide].parent;
+    if (bone < ARM_R) return kParents[bone];
+    const int p = kParents[bone - kSide];
     return p >= ARM_L ? p + kSide : p;
 }
 
@@ -311,18 +436,24 @@ struct Mesh {
     uint32_t verts = 0, tris = 0;
 };
 
-enum Piece { PIECE_EARS, PIECE_HEAD, PIECE_BODY, PIECES };
-constexpr const char *kPieceNames[PIECES] = {"Ears and", "Head", "Body"};
-
+// One of them, off the disc.
+struct Person {
+    bool ready = false;
+    Mesh pieces[kMaxPieces];
+    std::vector<std::array<double, BONES>> weights;  // of the body's corners
+    std::vector<std::vector<uint32_t>> pictures, colors;
+};
+// Eliza's body, off the disc.
+struct Eliza {
+    bool ready = false;
+    std::vector<Vec> body;      // in the T-pose
+    std::vector<uint8_t> mesh;  // its corners as stored, to know her by
+    Rot head;                   // her head in the T-pose
+};
 struct Cast {
-    bool tried = false, ready = false;
-    Mesh nigel[PIECES];
-    std::array<double, BONES> weights[kVerts];
-    std::vector<uint32_t> pictures[kPictures];
-    std::vector<uint32_t> colors[kColorSets];
-    std::vector<Vec> eliza;           // her body in the T-pose
-    std::vector<uint8_t> eliza_mesh;  // its corners as stored, to know her by
-    Rot eliza_head;                   // her head in the T-pose
+    bool tried = false;
+    Person people[SMASHING_PLAYAS_COUNT];
+    Eliza eliza[kLookCount];
 };
 Cast g_cast;
 
@@ -332,119 +463,182 @@ std::vector<uint32_t> words(File &f, uint32_t at, uint32_t bytes) {
     return out;
 }
 
-bool read_nigel(File f, Cast &c) {
-    if (f.word(8) != kPictures || f.word(0x0C) != kColorSets) return false;
-    for (int i = 0; i < PIECES; ++i) {
-        const uint32_t at = f.find(kPieceNames[i]);
+// Eliza's models only lend us so many color sets. When a person needs more, the
+// smallest pictures get their colors written into every dot instead.
+void spare_color_sets(Person &p) {
+    const auto header = [](std::vector<uint32_t> &w) { return reinterpret_cast<uint8_t *>(w.data()); };
+    std::vector<std::vector<uint32_t>> kept;
+    std::vector<int> now(p.colors.size(), -1);
+    size_t needed = p.colors.size();
+    while (needed > kMaxColorSets) {
+        std::vector<uint32_t> *least = nullptr;
+        for (auto &w : p.pictures)
+            if (header(w)[0x15] == 4 && (!least || w.size() < least->size())) least = &w;
+        if (!least) break;
+        const std::vector<uint32_t> small = *least;
+        const size_t dots = (small[4] & 0xFFFF) * (small[4] >> 16);
+        const std::vector<uint32_t> &colors = p.colors[header(*least)[0x14]];
+        least->assign(6 + (dots + 1) / 2, 0);
+        std::copy_n(small.begin(), 6, least->begin());
+        header(*least)[0x14] = 0, header(*least)[0x15] = 16;
+        for (size_t i = 0; i < dots; ++i) {
+            const uint32_t color = small[6 + i / 8] >> (4 * (i % 8)) & 15;
+            (*least)[6 + i / 2] |= (colors[color / 2] >> (16 * (color % 2)) & 0xFFFF) << (16 * (i % 2));
+        }
+        std::fill(now.begin(), now.end(), -1);
+        needed = 0;
+        for (auto &w : p.pictures)
+            if (header(w)[0x15] == 4 && now[header(w)[0x14]]++ < 0) ++needed;
+    }
+    std::fill(now.begin(), now.end(), -1);
+    for (auto &w : p.pictures) {
+        uint8_t *const h = header(w);
+        if (h[0x15] != 4) continue;
+        if (now[h[0x14]] < 0) now[h[0x14]] = (int)kept.size(), kept.push_back(p.colors[h[0x14]]);
+        h[0x14] = (uint8_t)now[h[0x14]];
+    }
+    p.colors = std::move(kept);
+}
+
+bool read_person(File f, const Actor &a, Person &p) {
+    if (f.word(8) != a.pictures || f.word(0x0C) != a.color_sets) return false;
+    for (int i = 0; i < kMaxPieces; ++i) {
+        if (!a.pieces[i]) continue;
+        const uint32_t at = f.find(a.pieces[i]);
         if (!at) return false;
-        Mesh &m = c.nigel[i];
+        Mesh &m = p.pieces[i];
         m.verts = f.half(at + 8), m.tris = f.half(at + 0x0A);
         if (!m.verts || m.verts > 120 || m.tris > 400) return false;
         m.rest = f.corners(at);
         m.bytes = words(f, f.mesh(at), 8 * m.verts + 20 * m.tris);
+        for (uint32_t v = 0; v < m.verts; ++v)
+            if (uint32_t &w = m.bytes[2 * v + 1]; w >> 16 & 2) w += kFirstSeam << 24;
         for (uint32_t t = 0; t < m.tris; ++t) {
             uint32_t &w = m.bytes[2 * m.verts + 5 * t + 3];
             const uint32_t *corner = &m.bytes[2 * m.verts + 5 * t];
             for (int k = 0; k < 3; ++k)
                 if ((*corner >> (8 * k) & 0xFF) >= m.verts) return false;
-            if ((w & 0xFFFF) >= kPictures) return false;
+            if ((w & 0xFFFF) >= a.pictures) return false;
             w += kFirstPicture;
+            if (uint32_t &gray = m.bytes[2 * m.verts + 5 * t + 2]; gray >> 16 == kDimGray)
+                gray = kEverydayGray << 16 | (gray & 0xFFFF);
         }
     }
-    if (c.nigel[PIECE_BODY].verts != kVerts) return false;
-    for (uint32_t i = 0; i < kPictures; ++i) {
+    if (p.pieces[HER_BODY].verts != a.verts) return false;
+    for (uint32_t i = 0; i < a.pictures; ++i) {
         const uint32_t at = f.word(0x3C + 4 * f.parts() + 4 * i);
         const uint32_t bits = f.get<uint8_t>(at + 0x15);
-        if ((bits != 4 && bits != 16) || f.get<uint8_t>(at + 0x14) >= kColorSets) return false;
-        c.pictures[i] = words(f, at, 24 + f.half(at + 0x10) * f.half(at + 0x12) * bits / 8);
+        if ((bits != 4 && bits != 16) || (bits == 4 && f.get<uint8_t>(at + 0x14) >= a.color_sets)) return false;
+        p.pictures.push_back(words(f, at, 24 + f.half(at + 0x10) * f.half(at + 0x12) * bits / 8));
     }
-    for (uint32_t i = 0; i < kColorSets; ++i)
-        c.colors[i] = words(f, f.word(0x34) + kColorSetStride * i, kColorSetBytes);
+    for (uint32_t i = 0; i < a.color_sets; ++i)
+        p.colors.push_back(words(f, f.word(0x34) + kColorSetStride * i, kColorSetBytes));
     if (!f.ok) return false;
+    spare_color_sets(p);
+    if (p.colors.size() > kMaxColorSets) return false;
 
-    // His right side: each corner there has a twin on the left.
-    const std::vector<Vec> &body = c.nigel[PIECE_BODY].rest;
-    bool set[kVerts] = {};
-    for (const Pull &p : kPulls)
-        for (int i = p.first; i <= p.last; ++i) {
-            c.weights[i].fill(0);
-            c.weights[i][p.bone_a] += p.a, c.weights[i][p.bone_b] += 1 - p.a;
-            set[i] = true;
+    // The right side: each corner there has a twin on the left.
+    const std::vector<Vec> &body = p.pieces[HER_BODY].rest;
+    std::vector<bool> chosen(a.verts);
+    p.weights.assign(a.verts, {});
+    for (size_t n = 0; n < a.pull_count; ++n)
+        for (uint32_t i = a.pulls[n].first; i <= a.pulls[n].last && i < a.verts; ++i) {
+            p.weights[i][a.pulls[n].bone_a] += a.pulls[n].a, p.weights[i][a.pulls[n].bone_b] += 1 - a.pulls[n].a;
+            chosen[i] = true;
         }
-    for (int i = 0; i < kVerts; ++i) {
-        if (body[i].x <= 5 || !set[i]) continue;
+    for (uint32_t i = 0; i < a.verts; ++i) {
+        if (chosen[i]) continue;
         int twin = -1;
         double nearest = 1e18;
-        for (int k = 0; k < kVerts; ++k) {
+        for (uint32_t k = 0; k < a.verts; ++k) {
             const Vec d = mirrored(body[k]) - body[i];
-            const double off = d.x * d.x + d.y * d.y + d.z * d.z;
-            if (body[k].x <= 0 && off < nearest) nearest = off, twin = k;
+            if (chosen[k] && dot(d, d) < nearest) nearest = dot(d, d), twin = (int)k;
         }
-        if (twin < 0 || set[twin]) continue;
+        if (twin < 0) return false;
         for (int b = 0; b < BONES; ++b)
-            c.weights[twin][b >= ARM_R ? b - kSide : b >= ARM_L ? b + kSide : b] = c.weights[i][b];
-        set[twin] = true;
+            p.weights[i][b >= ARM_R ? b - kSide : b >= ARM_L ? b + kSide : b] = p.weights[(size_t)twin][b];
     }
-    return std::all_of(set, set + kVerts, [](bool b) { return b; });
+    return p.ready = true;
 }
 
-bool read_eliza(File f, Cast &c) {
-    const uint32_t body = f.find("Body"), head = f.find("Head");
-    if (!body || !head || f.half(body + 8) != kElizaBodyVerts || f.half(body + 0x0A) != kElizaBodyTris)
-        return false;
-    c.eliza = f.corners(body);
-    c.eliza_head = f.in_t_pose(head).r;
-    if (!f.has(f.mesh(body), 8 * kElizaBodyVerts)) return false;
-    c.eliza_mesh.assign(f.p + f.mesh(body), f.p + f.mesh(body) + 8 * kElizaBodyVerts);
-    return f.ok;
+bool read_eliza(File f, const Look &look, Eliza &e) {
+    const uint32_t body = f.find(look.parts[HER_BODY]), head = f.find(look.parts[look.face]);
+    if (!body || !head || f.half(body + 8) != look.verts || f.half(body + 0x0A) != look.tris) return false;
+    e.body = f.corners(body);
+    e.head = f.in_t_pose(head).r;
+    if (!f.has(f.mesh(body), 8 * look.verts)) return false;
+    e.mesh.assign(f.p + f.mesh(body), f.p + f.mesh(body) + 8 * look.verts);
+    return e.ready = f.ok;
 }
 
-// Reads both models from the player's disc, once. The engine only reads a file
-// whole, so this takes in all 41 MB and lets go of it again.
+// Reads all of the models from the player's disc, once. The engine only reads a
+// file whole, so this takes in all 41 MB and lets go of it again.
 bool load_cast() {
-    if (g_cast.tried) return g_cast.ready;
+    if (g_cast.tried) return g_cast.eliza[0].ready;
     Cast c;
     c.tried = true;
     uint32_t size = 0;
-    if (psx_mod_read_disc_file(kArchive, nullptr, 0, &size) && size >= kNigelFile.offset + kNigelFile.size) {
+    if (psx_mod_read_disc_file(kArchive, nullptr, 0, &size) && size) {
         std::vector<uint8_t> all(size);
         const auto model = [&](Place p) {
-            return File{all.data() + p.offset + kFileHeader, p.size - kFileHeader};
+            const bool there = p.size > kFileHeader && p.offset <= size && p.size <= size - p.offset;
+            return there ? File{all.data() + p.offset + kFileHeader, p.size - kFileHeader} : File{};
         };
-        c.ready = psx_mod_read_disc_file(kArchive, all.data(), size, &size) &&
-                  read_nigel(model(kNigelFile), c) && read_eliza(model(kElizaFile), c);
+        if (psx_mod_read_disc_file(kArchive, all.data(), size, &size)) {
+            for (int i = 0; i < kLookCount; ++i) read_eliza(model(kLooks[i].file), kLooks[i], c.eliza[i]);
+            for (int i = SMASHING_PLAYAS_ELIZA + 1; i < SMASHING_PLAYAS_COUNT; ++i)
+                psx_mod_counter_add(read_person(model(kActors[i].file), kActors[i], c.people[i])
+                                        ? "playas.loaded" : "playas.load_failed", 1);
+        }
     }
     g_cast = std::move(c);
-    psx_mod_counter_add(g_cast.ready ? "playas.loaded" : "playas.load_failed", 1);
-    return g_cast.ready;
+    return g_cast.eliza[0].ready;
 }
 
 // ---------------------------------------------------------------------------
-// Nigel in the game's memory. Each loaded model of Eliza that gets drawn has a
-// stage: his meshes and pictures, and what was in her model before. It all lives
+// In the game's memory. Each loaded model of Eliza that gets drawn has a stage:
+// somebody's meshes and pictures, and what was in her model before. It all lives
 // in guest memory, so a save state holds it together with the model.
-
-// Her parts, and what each one shows instead.
-enum Part { PART_GLASSES, PART_HEAD, PART_BODY, PART_BRAIDS, PART_LENS, PARTS };
-constexpr const char *kPartNames[PARTS] = {"Glasses", "Head", "Body", "Braids", "Lens"};
-constexpr int kShows[PARTS] = {PIECE_EARS, PIECE_HEAD, PIECE_BODY, -1, -1};
 
 struct Kept {  // of one part of hers
     uint32_t part, counts, shapes, pictures, mesh;
 };
 struct Stage {
     uint32_t model;
-    uint32_t swaps;              // her list of blinks, by picture
-    uint32_t color_set[kColorSets];   // which of hers he borrows
-    uint32_t color_place[kColorSets];
-    Kept kept[PARTS];
+    uint32_t who, look;
+    uint32_t swaps;                       // her list of blinks, by picture
+    uint32_t color_set[kMaxColorSets];    // which of hers are borrowed
+    uint32_t color_place[kMaxColorSets];
+    Kept kept[kMaxPieces];
+    Kept club;
 };
 constexpr uint32_t kStageMeshes = (sizeof(Stage) + 15) & ~15u;
 constexpr int kStages = 4;
 constexpr uint32_t kSwapsBytes = 64;
+constexpr uint32_t kClubVerts = 32, kClubTris = 64;  // room for it
 
 uint32_t g_stages = 0, g_stage_bytes = 0;  // emulation thread only
-uint32_t g_mesh_at[PIECES], g_swaps_at, g_table_at, g_colors_at, g_pictures_at;
+// Where things are on a stage. The first five are the same whoever is on it.
+constexpr uint32_t kSwapsAt = kStageMeshes;
+constexpr uint32_t kTableAt = kSwapsAt + kSwapsBytes;
+constexpr uint32_t kColorsAt = kTableAt + 4 * (kFirstPicture + kMaxPictures);
+constexpr uint32_t kClubAt = kColorsAt + kMaxColorSets * kColorSetBytes;
+constexpr uint32_t kBodyAt = kClubAt + 8 * kClubVerts + 20 * kClubTris;
+struct Layout {
+    uint32_t mesh[kMaxPieces], pictures, bytes;
+};
+Layout layout(int who) {
+    const Person &p = g_cast.people[who];
+    Layout l{};
+    uint32_t at = kBodyAt;
+    // The body comes first, so that it is found without knowing whose it is.
+    for (const int i : {HER_BODY, HER_GLASSES, HER_HEAD, HER_LENS, HER_BRAIDS})
+        l.mesh[i] = at, at += (uint32_t)p.pieces[i].bytes.size() * 4;
+    l.pictures = at;
+    for (const auto &picture : p.pictures) at += (uint32_t)picture.size() * 4;
+    l.bytes = (at + 15) & ~15u;
+    return l;
+}
 
 bool in_ram(uint32_t p, uint32_t size) {
     return p >= 0x80010000u && p < 0x80200000u && size <= 0x80200000u - p && !(p & 3u);
@@ -462,17 +656,10 @@ Stage read_stage(uint32_t at) {
 
 bool make_stages() {
     if (g_stages) return true;
-    uint32_t at = kStageMeshes;
-    for (int i = 0; i < PIECES; ++i)
-        g_mesh_at[i] = at, at += (uint32_t)g_cast.nigel[i].bytes.size() * 4;
-    g_swaps_at = at, at += kSwapsBytes;
-    g_table_at = at, at += 4 * (kFirstPicture + kPictures);
-    g_colors_at = at, at += kColorSets * kColorSetBytes;
-    g_pictures_at = at;
-    for (const auto &p : g_cast.pictures) at += (uint32_t)p.size() * 4;
-    g_stage_bytes = (at + 15) & ~15u;
+    for (int i = 0; i < SMASHING_PLAYAS_COUNT; ++i)
+        if (g_cast.people[i].ready) g_stage_bytes = std::max(g_stage_bytes, layout(i).bytes);
     // Pictures go to video memory by DMA, so this has to be memory it can reach.
-    g_stages = psx_mod_alloc_gpu_dma_memory(g_stage_bytes * kStages, 16);
+    if (g_stage_bytes) g_stages = psx_mod_alloc_gpu_dma_memory(g_stage_bytes * kStages, 16);
     return g_stages != 0;
 }
 
@@ -501,8 +688,11 @@ uint32_t stage_of(uint32_t model) {
     for (int i = 0; g_stages && i < kStages; ++i) {
         const uint32_t at = g_stages + g_stage_bytes * (uint32_t)i;
         if (rd32(at) != model) continue;
-        const uint32_t body = rd32(at + offsetof(Stage, kept) + sizeof(Kept) * PART_BODY);
-        if (in_ram(body, 0x50) && rd32(body + 0x44) == at + g_mesh_at[PIECE_BODY]) return at;
+        const uint32_t who = rd32(at + offsetof(Stage, who));
+        if (who >= SMASHING_PLAYAS_COUNT || !g_cast.people[who].ready ||
+            rd32(at + offsetof(Stage, look)) >= (uint32_t)kLookCount) continue;
+        const uint32_t body = rd32(at + offsetof(Stage, kept) + sizeof(Kept) * HER_BODY);
+        if (in_ram(body, 0x50) && rd32(body + 0x44) == at + kBodyAt) return at;
     }
     return 0;
 }
@@ -520,108 +710,154 @@ void set_colors(CPUState *cpu, uint32_t place, uint32_t from) {
     psx_mod_call_guest(cpu, kFnSetColors, cpu->gpr[31], place, kColorSetBytes / 2, from, 0);
 }
 
-bool put_on_stage(CPUState *cpu, uint32_t model) {
-    // Is this Eliza, in one of the nine files with the same body?
-    const uint32_t body = find_part(model, "Body");
-    if (!body || rd32(body + 8) != (kElizaBodyVerts | kElizaBodyTris << 16)) return false;
-    const uint32_t mesh = rd32(body + 0x44);
-    if (!in_ram(mesh, 8 * kElizaBodyVerts + 20 * kElizaBodyTris)) return false;
-    for (uint32_t i = 0; i < 2 * kElizaBodyVerts; ++i) {
-        uint32_t want;
-        std::memcpy(&want, &g_cast.eliza_mesh[4 * i], 4);
-        if (rd32(mesh + 4 * i) != want) return false;
+// Takes a picture out of video memory. The game puts it back when it draws it.
+void free_picture(CPUState *cpu, uint32_t picture) {
+    const uint8_t flags = psx_mod_read_byte(picture + 0x17);
+    if (!(flags & 2)) return;
+    psx_mod_call_guest(cpu, kFnFreePicture, cpu->gpr[31], psx_mod_read_half(picture + 6), 0, 0, 0);
+    psx_mod_write_byte(picture + 0x17, flags & ~2);
+}
+
+Kept keep(uint32_t part) {
+    return {part, rd32(part + 8), rd32(part + 0x14), rd32(part + 0x18), rd32(part + 0x44)};
+}
+
+// Which Eliza this model is, or -1.
+int look_of(uint32_t model) {
+    for (int i = 0; i < kLookCount; ++i) {
+        const Look &look = kLooks[i];
+        const Eliza &eliza = g_cast.eliza[i];
+        const uint32_t body = eliza.ready ? find_part(model, look.parts[HER_BODY]) : 0;
+        if (!body || rd32(body + 8) != (look.verts | look.tris << 16)) continue;
+        const uint32_t mesh = rd32(body + 0x44);
+        if (!in_ram(mesh, 8 * look.verts + 20 * look.tris)) continue;
+        bool same = true;
+        for (uint32_t w = 0; same && w < 2 * look.verts; ++w) {
+            uint32_t want;
+            std::memcpy(&want, &eliza.mesh[4 * w], 4);
+            same = rd32(mesh + 4 * w) == want;
+        }
+        if (same) return i;
     }
+    return -1;
+}
+
+bool put_on_stage(CPUState *cpu, uint32_t model, int who) {
+    const Person &person = g_cast.people[who];
+    const int which = person.ready ? look_of(model) : -1;
+    if (which < 0) return false;
+    const Look &look = kLooks[which];
 
     Stage s{};
-    s.model = model;
+    s.model = model, s.who = (uint32_t)who, s.look = (uint32_t)which;
     bool uses[256] = {};
-    for (int i = 0; i < PARTS; ++i) {
-        Kept &k = s.kept[i];
-        k.part = find_part(model, kPartNames[i]);
-        if (!k.part) return false;
-        k.counts = rd32(k.part + 8), k.shapes = rd32(k.part + 0x14);
-        k.pictures = rd32(k.part + 0x18), k.mesh = rd32(k.part + 0x44);
+    for (int i = 0; i < kMaxPieces; ++i) {
+        if (!look.parts[i]) continue;
+        const uint32_t part = find_part(model, look.parts[i]);
+        if (!part) return false;
+        const Kept k = s.kept[i] = keep(part);
         const uint32_t verts = k.counts & 0xFFFF, tris = k.counts >> 16;
         if (!in_ram(k.mesh, 8 * verts + 20 * tris)) return false;
         for (uint32_t t = 0; t < tris; ++t) uses[rd32(k.mesh + 8 * verts + 20 * t + 12) & 0xFF] = true;
     }
-    // He borrows the colors of the parts that he replaces. Her 4-bit pictures
-    // and her color sets are in the same order, one for one.
-    const uint32_t table = s.kept[PART_BODY].pictures, pictures = rd32(model + 8);
-    int borrowed = 0;
+    if (look.club) {
+        const uint32_t part = find_part(model, look.club);
+        if (!part) return false;
+        s.club = keep(part);
+        const uint32_t verts = s.club.counts & 0xFFFF, tris = s.club.counts >> 16;
+        if (!verts || verts > kClubVerts || tris > kClubTris || !in_ram(s.club.mesh, 8 * verts + 20 * tris))
+            return false;
+    }
+    // The colors of the parts that are replaced are free to borrow. Her 4-bit
+    // pictures and her color sets are in the same order, one for one.
+    const uint32_t table = s.kept[HER_BODY].pictures, pictures = rd32(model + 8);
+    size_t borrowed = 0;
     uint32_t set = 0;
     for (uint32_t i = 0; i < pictures && i < kFirstPicture; ++i) {
         const uint32_t picture = rd32(table + 4 * i);
         if (!in_ram(picture, 24)) return false;
         if (psx_mod_read_byte(picture + 0x15) != 4) continue;
-        if (uses[i] && borrowed < kColorSets) {
+        if (uses[i] && borrowed < person.colors.size()) {
             s.color_set[borrowed] = set;
             s.color_place[borrowed++] = psx_mod_read_byte(picture + 0x14);
         }
         ++set;
     }
-    if (borrowed != kColorSets || set != rd32(model + 0x0C)) return false;
+    if (borrowed != person.colors.size() || set != rd32(model + 0x0C)) return false;
 
     const uint32_t at = free_stage(model);
     if (!at) return false;
+    const Layout l = layout(who);
     const auto put = [](uint32_t to, const std::vector<uint32_t> &from) {
         for (size_t i = 0; i < from.size(); ++i) psx_mod_write_word(to + 4 * (uint32_t)i, from[i]);
     };
-    // What her moves swap for blinks stays as it is, and none of his are swapped.
+    // What her moves swap for blinks stays as it is, and none of ours are swapped.
     const uint32_t moves = rd32(model + 0x18);
     if (!in_ram(moves, 0x14)) return false;
     s.swaps = rd32(moves + 8);
     for (uint32_t i = 0; i < kSwapsBytes; ++i)
-        psx_mod_write_byte(at + g_swaps_at + i,
+        psx_mod_write_byte(at + kSwapsAt + i,
                            i < pictures && i < kFirstPicture ? psx_mod_read_byte(s.swaps + i) : 0xFF);
-    uint32_t picture = at + g_pictures_at;
-    for (uint32_t i = 0; i < kFirstPicture; ++i)
-        psx_mod_write_word(at + g_table_at + 4 * i, i < pictures ? rd32(table + 4 * i) : 0);
-    for (uint32_t i = 0; i < kPictures; ++i) {
-        const std::vector<uint32_t> &from = g_cast.pictures[i];
+    // Video memory is short in some levels, so hers make way for ours.
+    for (uint32_t i = 0; i < kFirstPicture; ++i) {
+        const uint32_t picture = i < pictures ? rd32(table + 4 * i) : 0;
+        psx_mod_write_word(at + kTableAt + 4 * i, picture);
+        if (picture && uses[i]) free_picture(cpu, picture);
+    }
+    uint32_t picture = at + l.pictures;
+    for (uint32_t i = 0; i < person.pictures.size(); ++i) {
+        const std::vector<uint32_t> &from = person.pictures[i];
         put(picture, from);
         if (psx_mod_read_byte(picture + 0x15) == 4)
             psx_mod_write_byte(picture + 0x14, (uint8_t)s.color_place[psx_mod_read_byte(picture + 0x14)]);
-        psx_mod_write_word(at + g_table_at + 4 * (kFirstPicture + i), picture);
+        psx_mod_write_word(at + kTableAt + 4 * (kFirstPicture + i), picture);
         picture += 4 * (uint32_t)from.size();
     }
-    for (int i = 0; i < PIECES; ++i) put(at + g_mesh_at[i], g_cast.nigel[i].bytes);
-    for (uint32_t i = 0; i < kColorSets; ++i) {
-        put(at + g_colors_at + kColorSetBytes * i, g_cast.colors[i]);
-        set_colors(cpu, s.color_place[i] << 4, at + g_colors_at + kColorSetBytes * i);
+    for (int i = 0; i < kMaxPieces; ++i) put(at + l.mesh[i], person.pieces[i].bytes);
+    for (uint32_t i = 0; i < person.colors.size(); ++i) {
+        put(at + kColorsAt + kColorSetBytes * i, person.colors[i]);
+        set_colors(cpu, s.color_place[i] << 4, at + kColorsAt + kColorSetBytes * i);
     }
     uint32_t w[sizeof s / 4];
     std::memcpy(w, &s, sizeof s);
     for (uint32_t i = 0; i < sizeof s / 4; ++i) psx_mod_write_word(at + 4 * i, w[i]);
 
-    psx_mod_write_word(moves + 8, at + g_swaps_at);
-    for (int i = 0; i < PARTS; ++i) {
+    psx_mod_write_word(moves + 8, at + kSwapsAt);
+    for (int i = 0; i < kMaxPieces; ++i) {
         const uint32_t part = s.kept[i].part;
-        if (kShows[i] < 0) {
+        if (!part) continue;
+        const Mesh &m = person.pieces[i];
+        if (!m.verts) {
             psx_mod_write_word(part + 0x44, 0);
             continue;
         }
-        const Mesh &m = g_cast.nigel[kShows[i]];
         psx_mod_write_word(part + 8, m.verts | m.tris << 16);
         psx_mod_write_word(part + 0x14, 0);
-        psx_mod_write_word(part + 0x18, at + g_table_at);
-        psx_mod_write_word(part + 0x44, at + g_mesh_at[kShows[i]]);
+        psx_mod_write_word(part + 0x18, at + kTableAt);
+        psx_mod_write_word(part + 0x44, at + l.mesh[i]);
     }
+    if (s.club.part) psx_mod_write_word(s.club.part + 0x44, at + kClubAt);
     psx_mod_counter_add("playas.on", 1);
     return true;
 }
 
 void take_off_stage(CPUState *cpu, uint32_t at) {
     const Stage s = read_stage(at);
-    for (const Kept &k : s.kept) {
+    const auto give_back = [](const Kept &k) {
+        if (!k.part) return;
         psx_mod_write_word(k.part + 8, k.counts);
         psx_mod_write_word(k.part + 0x14, k.shapes);
         psx_mod_write_word(k.part + 0x18, k.pictures);
         psx_mod_write_word(k.part + 0x44, k.mesh);
-    }
+    };
+    for (const Kept &k : s.kept) give_back(k);
+    give_back(s.club);
     psx_mod_write_word(rd32(s.model + 0x18) + 8, s.swaps);
+    const Person &person = g_cast.people[s.who];
+    for (uint32_t i = 0; i < person.pictures.size(); ++i)
+        free_picture(cpu, rd32(at + kTableAt + 4 * (kFirstPicture + i)));
     const uint32_t colors = rd32(s.model + 0x34);
-    for (int i = 0; i < kColorSets; ++i)
+    for (size_t i = 0; i < person.colors.size(); ++i)
         set_colors(cpu, s.color_place[i] << 4, colors + kColorSetStride * s.color_set[i]);
     psx_mod_counter_add("playas.off", 1);
 }
@@ -652,7 +888,8 @@ bool find_pose(uint32_t from, const Pose &here, uint32_t part, int depth, Pose &
 }
 
 // The corners of her body as the game would draw them.
-void eliza_now(uint32_t model, const Kept &body, const Pose &pose, Vec *out) {
+std::vector<Vec> eliza_now(uint32_t model, const Kept &body, const Pose &pose) {
+    std::vector<Vec> out(body.counts & 0xFFFF);
     const uint32_t moves = rd32(model + 0x18);
     const uint32_t frames = rd32(moves + 0x14 + 8 * psx_mod_read_half(model + 0x14));
     const uint32_t number =
@@ -663,7 +900,7 @@ void eliza_now(uint32_t model, const Kept &body, const Pose &pose, Vec *out) {
         const uint32_t at = shapes + rd32(shapes + 4 * number);
         if (rds16(at)) shape = at + 4;
     }
-    for (uint32_t i = 0; i < kElizaBodyVerts; ++i) {
+    for (uint32_t i = 0; i < out.size(); ++i) {
         Vec v = {(double)rds16(body.mesh + 8 * i), (double)rds16(body.mesh + 8 * i + 2),
                  (double)rds16(body.mesh + 8 * i + 4)};
         if (shape) {
@@ -673,15 +910,45 @@ void eliza_now(uint32_t model, const Kept &body, const Pose &pose, Vec *out) {
         }
         out[i] = pose * v;
     }
+    return out;
 }
 
-// Nigel's bones for Eliza's body: how each has moved from his T-pose.
-void pose_nigel(const Vec *eliza, const Rot &head, Pose *bones) {
+// How far apart her palms are when both hold the club, and when one has let go.
+constexpr double kTogether = 45, kApart = 100;
+
+// Which way the club goes: hers to ours.
+struct Club {
+    Vec head;        // its far end now, in: hers
+    Pose moved;      // out
+};
+
+// Puts the hand's palm somewhere, and bends the elbow to match.
+void reach(const Actor &a, int arm, Vec palm, Vec to, Rot *turn, Vec *at) {
+    const int fore = arm + 1, hand = arm + 2;
+    const double upper = length(joint(a, fore) - joint(a, arm)), lower = length(joint(a, hand) - joint(a, fore));
+    Vec wrist = to - turn[hand] * (palm - joint(a, hand));
+    const Vec line = wrist - at[arm];
+    const double far = std::clamp(length(line), std::fabs(upper - lower) + 1, upper + lower - 1);
+    const Vec along = unit(line);
+    wrist = at[arm] + far * along;
+    // The elbow stays on the side where it was.
+    const Vec was = at[fore] - at[arm];
+    const Vec side = unit(was - dot(was, along) * along);
+    const double in = (upper * upper - lower * lower + far * far) / (2 * far);
+    const Vec elbow = at[arm] + in * along + std::sqrt(std::max(0.0, upper * upper - in * in)) * side;
+    turn[arm] = turn_between(was, elbow - at[arm]) * turn[arm];
+    turn[fore] = turn_between(at[hand] - at[fore], wrist - elbow) * turn[fore];
+    at[fore] = elbow, at[hand] = wrist;
+}
+
+// Somebody's bones for Eliza's body: how each has moved from the T-pose.
+void pose_bones(const Actor &a, const Look &look, const Eliza &rest, const std::vector<Vec> &eliza,
+                const Rot &head, Pose *bones, Club *club) {
     Pose hers[BONES];
     for (int b = 0; b < BONES; ++b)
         if (b != HEAD)
-            hers[b] = best_fit(g_cast.eliza.data(), eliza, kElizaGroups[b].at, kElizaGroups[b].count);
-    hers[HEAD].r = head * transpose(g_cast.eliza_head);
+            hers[b] = best_fit(rest.body.data(), eliza.data(), look.groups[b].at, look.groups[b].count);
+    hers[HEAD].r = head * transpose(rest.head);
 
     Rot turn[BONES];
     for (int b = 0; b < BONES; ++b) turn[b] = hers[b].r;
@@ -689,21 +956,49 @@ void pose_nigel(const Vec *eliza, const Rot &head, Pose *bones) {
         const double out = side ? -1 : 1;
         const int arm = ARM_L + side * kSide;
         const Vec along = transpose(turn[CHEST]) * (turn[arm] * Vec{out, 0, 0});
-        const double down = std::clamp(-along.y, 0.0, 1.0);
-        const double angle = out * kArmsOut * down * down * (3 - 2 * down);
+        const double angle = out * a.arms_out * smooth(-along.y);
         const double c = std::cos(angle), s = std::sin(angle);
         const Rot swing = turn[CHEST] * Rot{{c, -s, 0, s, c, 0, 0, 0, 1}} * transpose(turn[CHEST]);
         for (int b = arm; b < arm + 3; ++b) turn[b] = swing * turn[b];
     }
 
     Vec at[BONES];
-    at[PELVIS] = joint(PELVIS) + (hers[PELVIS] * kElizaHip) - kElizaHip;
+    at[PELVIS] = joint(a, PELVIS) + (hers[PELVIS] * look.hip) - look.hip;
     for (int b = CHEST; b < BONES; ++b)
-        at[b] = at[parent(b)] + turn[parent(b)] * (joint(b) - joint(parent(b)));
-    const double foot = std::min((hers[FOOT_L] * kElizaAnkle).y, (hers[FOOT_R] * mirrored(kElizaAnkle)).y);
-    const double lift = foot - kElizaAnkle.y - (std::min(at[FOOT_L].y, at[FOOT_R].y) - kSole);
-    for (int b = 0; b < BONES; ++b)
-        bones[b] = {turn[b], at[b] + Vec{0, lift, 0} - turn[b] * joint(b)};
+        at[b] = at[parent(b)] + turn[parent(b)] * (joint(a, b) - joint(a, parent(b)));
+    const double foot = std::min((hers[FOOT_L] * look.ankle).y, (hers[FOOT_R] * mirrored(look.ankle)).y);
+    const double lift = foot - look.ankle.y - (std::min(at[FOOT_L].y, at[FOOT_R].y) - a.sole);
+    for (Vec &v : at) v.y += lift;
+
+    if (club) {
+        // Her palms, and ours in the same place on the hand.
+        Vec her_palm[2], palm[2], now[2];
+        for (int side = 0; side < 2; ++side) {
+            const int hand = HAND_L + side * kSide;
+            Vec middle;
+            for (int i = 0; i < look.groups[hand].count; ++i) middle = middle + rest.body[look.groups[hand].at[i]];
+            middle = (1.0 / look.groups[hand].count) * middle;
+            her_palm[side] = hers[hand] * middle;
+            palm[side] = joint(a, hand) + Vec{side ? -20.0 : 20.0, 0, 0};
+            now[side] = at[hand] + turn[hand] * (palm[side] - joint(a, hand));
+        }
+        // 1 while she holds the club with both hands.
+        const double held = smooth((kApart - length(her_palm[0] - her_palm[1])) / (kApart - kTogether));
+        const Vec further = turn[PELVIS] * Vec{0, 0, a.reach};
+        const Vec grip = her_palm[1];
+        if (held > 0)
+            for (int side = 0; side < 2; ++side) {
+                now[side] = mix(now[side], her_palm[side] + further, held);
+                reach(a, ARM_L + side * kSide, palm[side], now[side], turn, at);
+                const int hand = HAND_L + side * kSide;
+                now[side] = at[hand] + turn[hand] * (palm[side] - joint(a, hand));
+            }
+        const Rot with_hand = turn[HAND_R] * transpose(hers[HAND_R].r);
+        const Vec was = club->head - grip;
+        const Rot aim = turn_between(with_hand * was, mix(with_hand * was, club->head - now[1], held)) * with_hand;
+        club->moved = {aim, now[1] - aim * grip};
+    }
+    for (int b = 0; b < BONES; ++b) bones[b] = {turn[b], at[b] - turn[b] * joint(a, b)};
 }
 
 uint32_t s16_pair(double low, double high) {
@@ -713,74 +1008,111 @@ uint32_t s16_pair(double low, double high) {
     return fit(low) | fit(high) << 16;
 }
 
-// Writes one piece's corners and the way its triangles face.
-void write_piece(uint32_t to, int piece, const Pose &part, const Pose *bones) {
-    const Mesh &m = g_cast.nigel[piece];
-    std::vector<uint32_t> bytes = m.bytes;
-    std::vector<Vec> now(m.verts);
-    const Rot back = transpose(part.r);
-    for (uint32_t i = 0; i < m.verts; ++i) {
-        Vec v;
-        if (piece == PIECE_BODY) {
-            for (int b = 0; b < BONES; ++b)
-                if (const double w = g_cast.weights[i][b]) v = v + w * (bones[b] * m.rest[i]);
-        } else {
-            v = bones[HEAD] * m.rest[i];
-        }
-        now[i] = back * (v - part.t);
+// Writes a mesh with its corners moved, and the way its triangles face.
+void write_mesh(uint32_t to, std::vector<uint32_t> bytes, const std::vector<Vec> &now, uint32_t tris) {
+    const size_t verts = now.size();
+    for (size_t i = 0; i < verts; ++i) {
         bytes[2 * i] = s16_pair(now[i].x, now[i].y);
         bytes[2 * i + 1] = (bytes[2 * i + 1] & 0xFFFF0000u) | s16_pair(now[i].z, 0);
     }
-    for (uint32_t t = 0; t < m.tris; ++t) {
-        uint32_t *tri = &bytes[2 * m.verts + 5 * t];
+    for (uint32_t t = 0; t < tris; ++t) {
+        uint32_t *tri = &bytes[2 * verts + 5 * t];
         const Vec a = now[tri[0] & 0xFF];
         const Vec n = cross(now[tri[0] >> 8 & 0xFF] - a, now[tri[0] >> 16 & 0xFF] - a);
-        const double length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-        if (length < 1e-3) continue;
-        const Vec unit = (4095 / length) * n;
-        tri[1] = s16_pair(unit.x, unit.y);
-        tri[2] = (tri[2] & 0xFFFF0000u) | s16_pair(unit.z, 0);
+        const double size = length(n);
+        if (size < 1e-3) continue;
+        const Vec facing = (4095 / size) * n;
+        tri[1] = s16_pair(facing.x, facing.y);
+        tri[2] = (tri[2] & 0xFFFF0000u) | s16_pair(facing.z, 0);
     }
     psx_mod_write_gpu_draw_memory(to, bytes.data(), (uint32_t)bytes.size() * 4);
 }
 
+void write_piece(uint32_t to, int who, int piece, const Pose &part, const Pose *bones) {
+    const Actor &a = kActors[who];
+    const Person &p = g_cast.people[who];
+    const Mesh &m = p.pieces[piece];
+    std::vector<Vec> now(m.verts);
+    const Pose back = inverse(part);
+    for (uint32_t i = 0; i < m.verts; ++i) {
+        Vec v;
+        if (piece == HER_BODY) {
+            for (int b = 0; b < BONES; ++b)
+                if (const double w = p.weights[i][b]) v = v + w * (bones[b] * m.rest[i]);
+        } else {
+            v = bones[HEAD] * m.rest[i];
+            if (piece == a.hair) {
+                const double hangs = a.hair_hangs * smooth((a.hair_top - m.rest[i].y) / (a.hair_top - a.hair_end));
+                v = mix(v, bones[CHEST] * m.rest[i], hangs);
+            }
+        }
+        now[i] = back * v;
+    }
+    write_mesh(to, m.bytes, now, m.tris);
+}
+
 void strike_pose(uint32_t at) {
     const Stage s = read_stage(at);
+    const Look &look = kLooks[s.look];
     const uint32_t root = rd32(s.model + 0x10);
     if (!in_ram(root, 0x50)) return;
-    Pose parts[PARTS];
-    for (int i = 0; i < PARTS; ++i)
-        if (kShows[i] >= 0 && !find_pose(root, {}, s.kept[i].part, 0, parts[i])) return;
-    Vec eliza[kElizaBodyVerts];
-    eliza_now(s.model, s.kept[PART_BODY], parts[PART_BODY], eliza);
+    Pose parts[kMaxPieces], club_part;
+    for (int i = 0; i < kMaxPieces; ++i)
+        if (s.kept[i].part && !find_pose(root, {}, s.kept[i].part, 0, parts[i])) return;
+    if (s.club.part && !find_pose(root, {}, s.club.part, 0, club_part)) return;
+    const std::vector<Vec> eliza = eliza_now(s.model, s.kept[HER_BODY], parts[HER_BODY]);
+
+    // The club: its far end is the corner furthest from her right hand.
+    Club club;
+    std::vector<uint32_t> club_mesh;
+    std::vector<Vec> club_corners;
+    if (s.club.part) {
+        const uint32_t verts = s.club.counts & 0xFFFF, tris = s.club.counts >> 16;
+        club_mesh.resize(2 * verts + 5 * tris);
+        for (uint32_t i = 0; i < club_mesh.size(); ++i) club_mesh[i] = rd32(s.club.mesh + 4 * i);
+        const Vec hand = eliza[look.groups[HAND_R].at[0]];
+        double furthest = -1;
+        for (uint32_t i = 0; i < verts; ++i) {
+            const Vec v = club_part * Vec{(double)(int16_t)club_mesh[2 * i], (double)(int16_t)(club_mesh[2 * i] >> 16),
+                                          (double)(int16_t)club_mesh[2 * i + 1]};
+            club_corners.push_back(v);
+            if (length(v - hand) > furthest) furthest = length(v - hand), club.head = v;
+        }
+    }
     Pose bones[BONES];
-    pose_nigel(eliza, parts[PART_HEAD].r, bones);
-    for (int i = 0; i < PARTS; ++i)
-        if (kShows[i] >= 0) write_piece(at + g_mesh_at[kShows[i]], kShows[i], parts[i], bones);
+    pose_bones(kActors[s.who], look, g_cast.eliza[s.look], eliza, parts[look.face].r, bones,
+               s.club.part ? &club : nullptr);
+    const Layout l = layout((int)s.who);
+    for (int i = 0; i < kMaxPieces; ++i)
+        if (g_cast.people[s.who].pieces[i].verts && s.kept[i].part)
+            write_piece(at + l.mesh[i], (int)s.who, i, parts[i], bones);
+    if (s.club.part) {
+        const Pose move = inverse(club_part) * club.moved;
+        for (Vec &v : club_corners) v = move * v;
+        write_mesh(at + kClubAt, std::move(club_mesh), club_corners, s.club.counts >> 16);
+    }
 }
 
 // ---------------------------------------------------------------------------
 
-const char *const kValues[SMASHING_PLAYAS_COUNT] = {"eliza", "nigel"};
+const char *const kValues[SMASHING_PLAYAS_COUNT] = {"eliza", "nigel", "marianne", "debbie"};
 std::atomic<int> g_enabled{0};
 std::atomic<int> g_who{SMASHING_PLAYAS_ELIZA};
 
 void on_draw_model(CPUState *cpu, uint32_t) {
-    const bool nigel = g_who.load(std::memory_order_relaxed) == SMASHING_PLAYAS_NIGEL;
-    if (!nigel && !g_stages) return;
+    const int who = g_who.load(std::memory_order_relaxed);
+    if (who == SMASHING_PLAYAS_ELIZA && !g_stages) return;
     const uint32_t model = cpu->gpr[4];
     if (!in_ram(model, 0x40)) return;
+    if (who != SMASHING_PLAYAS_ELIZA && (!load_cast() || !make_stages())) return;
     uint32_t stage = stage_of(model);
-    if (!nigel) {
-        if (stage) take_off_stage(cpu, stage);
-        return;
+    if (stage && (int)rd32(stage + offsetof(Stage, who)) != who) {
+        take_off_stage(cpu, stage);
+        stage = 0;
     }
-    if (!stage) {
-        if (!load_cast() || !make_stages() || !put_on_stage(cpu, model)) return;
-        stage = stage_of(model);
-        if (!stage) return;
-    }
-    strike_pose(stage);
+    if (who == SMASHING_PLAYAS_ELIZA) return;
+    if (!stage && put_on_stage(cpu, model, who)) stage = stage_of(model);
+    if (stage) strike_pose(stage);
 }
 
 int who_from(const char *value) {
@@ -795,17 +1127,17 @@ void on_activate() {
     const int who = who_from(value);
     g_who.store(who, std::memory_order_relaxed);
     g_enabled.store(1, std::memory_order_relaxed);
-    // Read the disc now rather than in the middle of the game. Choosing Nigel
+    // Read the disc now rather than in the middle of the game. Choosing somebody
     // later, in the game's menu, reads it then.
-    if (who != SMASHING_PLAYAS_NIGEL) return;
+    if (who == SMASHING_PLAYAS_ELIZA) return;
     if (load_cast()) make_stages();
-    smashing_playas_voice_prepare();
+    if (who == SMASHING_PLAYAS_NIGEL) smashing_playas_voice_prepare();
 }
 
 void on_session_reset() {
     g_enabled.store(0, std::memory_order_relaxed);
     g_who.store(SMASHING_PLAYAS_ELIZA, std::memory_order_relaxed);
-    g_stages = 0;
+    g_stages = g_stage_bytes = 0;
     g_cast = Cast{};
     smashing_playas_voice_reset();
 }

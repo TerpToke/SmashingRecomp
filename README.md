@@ -178,9 +178,10 @@ and never leave your PC.
 - 60 FPS, if you want it: in-between pictures make the 3D move at 60 while the
   game keeps its own timing. *Best* turns it on, or find it under
   **Settings → Display** or **F10 → Display**
-- Play as Nigel: the Nigel left on your disc can take Eliza's place, under
-  **Mods** or **F10 → Mods**. He talks, too, in his own words from the
-  cutscenes. Golf, the lion ride and the cutscenes keep Eliza
+- Play as Nigel, Marianne or Debbie: the family left on your disc can take
+  Eliza's place, golf included, under **Mods** or **F10 → Mods**. Nigel talks,
+  too, in his own words from the cutscenes. The lion ride and the cutscenes keep
+  Eliza
 - Ants that never marched: the ants left behind in Grin and Capybara It, set off
   at last. Under **Mods → Extras**, off until you turn it on
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
