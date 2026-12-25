@@ -31,6 +31,7 @@
 // Each thing keeps the levels it was seen in twice: levels the game led to by
 // itself, and levels opened from Level select. A level is the same either way,
 // so both count, except in the four levels nothing in the game leads to.
+#include "smashing_ants.h"
 #include "smashing_crossroads.h"
 #include "smashing_levelselect.h"
 
@@ -369,6 +370,7 @@ void on_spawn(CPUState *cpu, uint32_t) {
 
 void on_sparks(CPUState *cpu, uint32_t) {
     const uint32_t kind = cpu->gpr[4];
+    if (smashing_ants_starting()) return;   // our own, not the game's
     if (kind >= kSparkCount || !update_visit() || !fresh('k', kind)) return;
     note("sparks " + guest_name(kSparkKinds + 0x68 * kind + 2, 16));
 }
