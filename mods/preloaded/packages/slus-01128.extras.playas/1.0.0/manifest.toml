@@ -11,7 +11,7 @@ game_id = "SLUS-01128"
 [[feature]]
 id = "playas"
 name = "Play as"
-description = "The developers left a finished Nigel on the disc, with no level to walk through. Pick him below and he takes Eliza's place. It's still Eliza's game underneath: how you move and what you can reach stay the same. His model is the original's, and so is his voice: what he says comes from the cutscenes on your disc. Working out her moves for him, and which line goes where, is our part."
+description = "The developers left a finished Nigel, Marianne and everyday Debbie on the disc, and we found no level that uses them. Pick one below to take Eliza's place. It's still Eliza's game underneath: how you move and what you can reach stay the same. Their models are the original's, and so is Nigel's voice: what he says comes from the cutscenes on your disc. Marianne and Debbie keep Eliza's voice. Working out her moves for them, and which of his lines goes where, is our part."
 group = "Extras"
 default_enabled = true
 
@@ -19,7 +19,7 @@ default_enabled = true
 feature = "playas"
 id = "who"
 label = "Play as"
-description = "Eliza is the original game. Nigel is drawn in her place when she's on foot. Golf, the lion ride and the cutscenes don't change, and neither do your saves. Also in F10 > Mods while you play."
+description = "Eliza is the original game. The others are drawn in her place when she's on foot, golf included. The lion ride and the cutscenes don't change, and neither do your saves. Also in F10 > Mods while you play."
 group = "Extras"
 type = "choice"
 default = "eliza"
@@ -31,6 +31,14 @@ label = "Eliza"
 [[option.choice]]
 value = "nigel"
 label = "Nigel"
+
+[[option.choice]]
+value = "marianne"
+label = "Marianne"
+
+[[option.choice]]
+value = "debbie"
+label = "Debbie"
 
 [[plugin]]
 feature = "playas"
