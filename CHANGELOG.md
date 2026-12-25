@@ -6,7 +6,7 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-24
+## [0.8.0] - 2026-12-25
 
 Includes 0.7.1, which was prepared but never released.
 
