@@ -238,6 +238,7 @@ struct Look {
     double stands;                  // how high her ankle is when she stands
     int face;                       // the part that turns with her head
     const char *club;               // what she holds
+    bool slouches;                  // leans from the waist, running and standing
 };
 enum { HER_GLASSES, HER_HEAD, HER_BODY, HER_LENS, HER_BRAIDS };
 constexpr Look kLooks[] = {
@@ -262,7 +263,7 @@ constexpr Look kLooks[] = {
          {5, {58, 59, 60, 51, 52}},
          {5, {53, 54, 55, 56, 57}},
      },
-     {0, 175, -5}, {22.4, 27.3, -2.5}, 27.3, HER_HEAD, nullptr},
+     {0, 175, -5}, {22.4, 27.3, -2.5}, 27.3, HER_HEAD, nullptr, false},
     // Dressed for Iceland: golf. Her head turns by its stored shapes, as it is one
     // with a hat that flops, but her glasses turn with it.
     {{0x23000u, 0x229E0u},
@@ -285,7 +286,7 @@ constexpr Look kLooks[] = {
          {8, {32, 33, 34, 35, 28, 29, 30, 39}},
          {10, {24, 25, 26, 27, 40, 41, 42, 43, 44, 45}},
      },
-     {0, 170, -5}, {23, 28, 0}, 28, HER_GLASSES, "Club"},
+     {0, 170, -5}, {23, 28, 0}, 28, HER_GLASSES, "Club", false},
     // Debbie in her winter coat: Don't Be Gull-able. In place of glasses she has
     // hair, and a helper point that shows nothing lends its place to a lens. Her
     // T-pose has the soles a little below the ground.
@@ -309,7 +310,7 @@ constexpr Look kLooks[] = {
          {7, {28, 29, 30, 31, 32, 34, 35}},
          {9, {32, 34, 35, 36, 37, 38, 39, 40, 41}},
      },
-     {0, 200, -15}, {43, 20, -5}, 29, HER_HEAD, nullptr},
+     {0, 200, -15}, {43, 20, -5}, 29, HER_HEAD, nullptr, true},
 };
 constexpr int kLookCount = static_cast<int>(std::size(kLooks));
 
@@ -326,6 +327,7 @@ struct Actor {
     Vec joints[FOOT_L + 1];
     double sole;        // ankle above the ground
     double arms_out;    // radians, when they hang straight down
+    double upright;     // how much of a slouch isn't theirs: 0 copies all of it
     double reach;       // how much further out the hands swing a club, clear of the body
     // Long hair hangs down the back, so from hair_top to hair_end it follows the
     // chest more and more.
@@ -372,15 +374,15 @@ constexpr Actor kActors[SMASHING_PLAYAS_COUNT] = {
     {{0x507800u, 0xF258u}, 18, 14, {"Ears and", "Head", "Body", nullptr, nullptr},
      {{0, 175, 0}, {0, 227, -5}, {0, 405, 0}, {98, 345, -5}, {190, 342, -5}, {280, 340, -4},
       {72, 178, 3}, {84, 98, 0}, {82, 18, -2}},
-     18, .24, 60, -1, 0, 0, 0, 108, kNigelPulls, std::size(kNigelPulls)},
+     18, .24, 0, 60, -1, 0, 0, 0, 108, kNigelPulls, std::size(kNigelPulls)},
     {{0x4B4000u, 0x160D4u}, 19, 6, {"glasses", "Head", "Body", "glasses0", nullptr},
      {{0, 225, 0}, {0, 270, 5}, {0, 440, 5}, {52, 376, 2}, {136, 372, -3}, {227, 371, -2},
       {26, 220, 0}, {24, 127, 8}, {28, 30, 10}},
-     26, .06, 20, -1, 0, 0, 0, 96, kMariannePulls, std::size(kMariannePulls)},
+     26, .06, .6, 20, -1, 0, 0, 0, 96, kMariannePulls, std::size(kMariannePulls)},
     {{0x196800u, 0x11A08u}, 24, 23, {"Hair", "Face", "Body", nullptr, nullptr},
      {{0, 215, -10}, {0, 262, -10}, {0, 465, 0}, {46, 392, -24}, {158, 386, -20}, {272, 384, -16},
       {38, 215, -10}, {38, 110, -14}, {40, 26, -18}},
-     26, .12, 30, HER_GLASSES, 480, 271, .6, 106, kDebbiePulls, std::size(kDebbiePulls)},
+     26, .12, 0, 30, HER_GLASSES, 480, 271, .6, 106, kDebbiePulls, std::size(kDebbiePulls)},
 };
 
 Vec mirrored(Vec v) { return {-v.x, v.y, v.z}; }
@@ -983,6 +985,18 @@ void pose_bones(const Actor &a, const Look &look, const Eliza &rest, const std::
 
     Rot turn[BONES];
     for (int b = 0; b < BONES; ++b) turn[b] = hers[b].r;
+    if (look.slouches && a.upright > 0) {
+        // Only the back straightens. Her head and arms point the way they did.
+        const Vec up = turn[CHEST] * Vec{0, 1, 0};
+        Vec ahead = turn[PELVIS] * Vec{0, 0, 1};
+        ahead = unit({ahead.x, 0, ahead.z});
+        const double lean = std::atan2(dot(up, ahead), up.y);
+        if (lean > 0) {
+            const Vec now = std::cos(lean) * Vec{0, 1, 0} + std::sin(lean) * ahead;
+            const double left = (1 - a.upright) * lean;
+            turn[CHEST] = turn_between(now, std::cos(left) * Vec{0, 1, 0} + std::sin(left) * ahead) * turn[CHEST];
+        }
+    }
     for (int side = 0; side < 2; ++side) {
         const double out = side ? -1 : 1;
         const int arm = ARM_L + side * kSide;
