@@ -12,17 +12,33 @@
 // on him too. He may talk a little longer than she would have. The next line, a
 // movie or a pause cuts him short.
 //
+// HER QUIPS: a cheer when the ball drops in, a groan when she's caught, her thanks
+// to a fish. In the game these are effects, not voice lines, so they are swapped
+// where an effect starts. Hers plays on with its volume at zero, because the game
+// waits for it to end, and his is heard where the disc's voice lines are. In Don't
+// Be Gull-able they are Debbie's. The people and animals she meets keep theirs.
+//
+// WINNING: she says nothing when most levels end, but he does. That line is ours,
+// not a swap. The message that comes up then pauses the game, which stops voice
+// lines, so he is let off that once.
+//
 //   0x80025B94  starts a voice line: a0 = file (1 XA1, 2 XA2, 3 XA3, 4 LONGXA),
 //               a1 = channel
 //   0x80025EF8  ends one. Called from 0x80025B40 at its end mark, from
 //               0x80025CD0 to cut it off, and from 0x800283FC when pausing
+//   0x8002D834  starts an effect: a0 = program and a1 = tone in the level's own
+//               effects, volumes left and right on the stack, +0x10 and +0x14
+//   0x80027C7C  shows the message at the end of a level: a1 = 2 when it is won, 1
+//               at a checkpoint
 //   0x80054CD4  plays a movie
 //   0x800CE6D8  the line that was started last: its first sector, then its channel
 //   0x800CE6E8  1 idle, 2 starting, 3 playing, 4 ended, 5 stopping
 //   0x80061C14  first sector of each voice file
+//   0x8008DA88  points to the level's state, its number at +1
 //
 // Eliza keeps her talks with somebody else (LONGXA 15, 17, 18 and 31), where his
-// words would make no sense, and the short shouts that are effects, not lines.
+// words would make no sense. Her grunts on the vines, and Debbie's when she jumps,
+// have no match in the movies: he makes no sound there.
 #include "smashing_playas_voice.h"
 #include "smashing_playas.h"
 
@@ -44,6 +60,8 @@ namespace {
 constexpr const char *kPluginId = SMASHING_PLAYAS_PACKAGE;
 constexpr uint32_t kFnStartVoice = 0x80025B94u;
 constexpr uint32_t kFnEndVoice = 0x80025EF8u;
+constexpr uint32_t kFnStartEffect = 0x8002D834u;
+constexpr uint32_t kFnEndMessage = 0x80027C7Cu;
 constexpr uint32_t kFnPlayMovie = 0x80054CD4u;
 constexpr uint32_t kReturnCutOff = 0x80025CE0u;
 constexpr uint32_t kReturnPause = 0x80028404u;
@@ -51,6 +69,9 @@ constexpr uint32_t kVoiceSector = 0x800CE6D8u, kVoiceChannel = 0x800CE6DCu;
 constexpr uint32_t kVoiceState = 0x800CE6E8u;
 constexpr uint8_t kStateIdle = 1, kStateStarting = 2, kStatePlaying = 3;
 constexpr uint32_t kVoiceFiles = 0x80061C14u;
+constexpr uint32_t kLevelState = 0x8008DA88u;
+constexpr uint32_t kWon = 2;
+constexpr unsigned kVoicesGroup = 3;  // as in smashing_sound.cpp
 
 // ---------------------------------------------------------------------------
 // His lines: which movie, from and to in seconds, and how much louder, so that
@@ -61,8 +82,10 @@ enum Says {
     HER_OWN, SMASHING, SMASHING_2, HEAVENS, TROUSERS, GOOD_SHOW, GOOD_ONE, NOT_AWARE, BYE_BYE,
     CHAT_LATER, I_SAY, HARD_TO_SEE, STRIPED, RARELY, FIRST_TO_FILM, SHY, FIERCE, OLD_BOY,
     WILDERNESS, VEHICLES, CLOSER_LOOK, SPHINX, CHAMBERS, MYSTERY, MYTH, DEBBIE, SMELL, CAPYBARA,
-    SIGHTINGS, EXTINCT, NOWHERE_ELSE, SCIENCE,
-    LINES
+    SIGHTINGS, EXTINCT, NOWHERE_ELSE, SCIENCE, COINCIDENCE, REDISCOVERED, BONANZA, PRECISELY, QUITE,
+    WHAT,
+    LINES,
+    NOTHING  // hers is silent, and he says nothing
 };
 constexpr Line kLines[LINES] = {
     {},
@@ -97,6 +120,12 @@ constexpr Line kLines[LINES] = {
     {"STA", 62.7, 65.72, 1.50},     // EXTINCT: Afraid they've been extinct for 50 years, though.
     {"STA", 19.5, 21.62, 0.82},     // NOWHERE_ELSE: animals found nowhere else in the world!
     {"TIG", 53.92, 57.0, 1.26},     // SCIENCE: Oh, this will be a smashing breakthrough for science!
+    {"BON", 37.17, 39.35, 1.27},    // COINCIDENCE: Oh, this is a smashing coincidence!
+    {"TIG", 52.0, 53.95, 1.10},     // REDISCOVERED: A rediscovered species!
+    {"TIG", 57.0, 60.35, 1.36},     // BONANZA: Not to mention a network ratings bonanza!
+    {"STA", 61.42, 62.6, 1.16},     // PRECISELY: Precisely!
+    {"WAL", 18.3, 19.3, 0.81},      // QUITE: Oh, quite!
+    {"WAL", 17.72, 19.3, 0.93},     // WHAT: What? Oh, quite!
 };
 
 // Eliza's lines by file and channel, and what he says instead.
@@ -126,6 +155,64 @@ Says instead_of(uint32_t file, uint32_t channel) {
         case 2: return at(kXa2);
         case 3: return at(kXa3);
         case 4: return at(kLongXa);
+        default: return HER_OWN;
+    }
+}
+
+// Her quips by level, program and tone, and what he says instead.
+struct Quips {
+    uint8_t first_level, last_level;
+    uint8_t program, first_tone;
+    uint8_t count, lines[15];
+};
+constexpr Quips kQuips[] = {
+    // Cover Your Tracks: 3 to 5 caught by the devils, 6 off with the eagle, 9 and 10
+    // the whistle is worn out.
+    {2, 3, 1, 3, 4, {FIERCE, HEAVENS, TROUSERS, SMASHING}},
+    {2, 3, 1, 9, 2, {NOT_AWARE, I_SAY}},
+    // Geyser Golf: 0 under par, 1 and 2 in the hole, 3 to 6 and 14 out of strokes and
+    // the geyser goes off, 8 to 13 in the hole with the last stroke.
+    {5, 15, 1, 0, 7, {COINCIDENCE, GOOD_SHOW, SMASHING, TROUSERS, HEAVENS, OLD_BOY, NOT_AWARE}},
+    {5, 15, 1, 8, 7, {PRECISELY, GOOD_SHOW, SMASHING, SMASHING_2, QUITE, BONANZA, GOOD_ONE}},
+    // Don't Be Gull-able, Debbie: 0, 2 and 4 jumping, 1, 3, 5, 6 and 11 hit by a bird,
+    // the rest waiting around.
+    {17, 17, 0, 6, 2, {NOTHING, NOTHING}},
+    {17, 17, 1, 0, 14, {HEAVENS, I_SAY, SMASHING_2, HEAVENS, I_SAY, GOOD_ONE, TROUSERS, OLD_BOY, CLOSER_LOOK,
+                        HARD_TO_SEE, SMELL, WHAT, DEBBIE, RARELY}},
+    // After the Nile Crocodile: 0 to 2 armor, 3 and 4 no more of it.
+    {26, 26, 1, 0, 5, {SMASHING, GOOD_SHOW, SMASHING_2, HEAVENS, TROUSERS}},
+    // Raven Lunatics: 0 and 1 in the cold water, 2 and 3 on a spinning log, 4 to 6 a
+    // fish goes back in, 7 to 9 thanks to the fish.
+    {27, 27, 1, 0, 10, {TROUSERS, HEAVENS, I_SAY, OLD_BOY, BYE_BYE, CHAT_LATER, BYE_BYE, GOOD_SHOW, SMASHING,
+                        SMASHING_2}},
+    // Savannah Snarl: 3 and 4 the camouflage is gone, 5 and 6 caught.
+    {28, 30, 1, 3, 4, {NOT_AWARE, I_SAY, HEAVENS, TROUSERS}},
+    // Another Vine Mess: 0 to 4 grunts, 5 to 8 sap, 9 and 10 no more of it, 11 to 14 a fall.
+    {32, 32, 1, 0, 15, {NOTHING, NOTHING, NOTHING, NOTHING, NOTHING, SMASHING, GOOD_SHOW, SMASHING_2, QUITE,
+                        NOT_AWARE, I_SAY, TROUSERS, HEAVENS, OLD_BOY, GOOD_ONE}},
+    // The Nightwalkers: 0 to 2 a light, 3 touched, 4 caught, 5 to 9 tagging them.
+    {33, 34, 1, 0, 10, {SMASHING, QUITE, GOOD_SHOW, HEAVENS, TROUSERS, GOOD_ONE, BYE_BYE, SMASHING_2,
+                        CHAT_LATER, GOOD_SHOW}},
+};
+
+Says instead_of_quip(uint32_t level, uint32_t program, uint32_t tone) {
+    for (const Quips &q : kQuips)
+        if (level >= q.first_level && level <= q.last_level && program == q.program && tone >= q.first_tone &&
+            tone < uint32_t{q.first_tone} + q.count)
+            return static_cast<Says>(q.lines[tone - q.first_tone]);
+    return HER_OWN;
+}
+
+// What he says when a level is won. In golf he has already said it at the hole.
+Says on_winning(uint32_t level) {
+    switch (level) {
+        case 3: return REDISCOVERED;             // Cover Your Tracks: there's the tiger
+        case 17: return SMASHING;                // Don't Be Gull-able
+        case 26: return GOOD_SHOW;               // After the Nile Crocodile
+        case 27: return SMASHING;                // Raven Lunatics
+        case 28: case 29: case 30: return COINCIDENCE;  // Savannah Snarl: there are the bongos
+        case 32: return SMASHING_2;              // Another Vine Mess
+        case 33: case 34: return GOOD_SHOW;      // The Nightwalkers
         default: return HER_OWN;
     }
 }
@@ -198,23 +285,53 @@ const std::vector<int16_t> &voice(Says says) {
 // ---------------------------------------------------------------------------
 // The game.
 
-void give_back_the_disc() { psx_mod_spu_replace_cd(nullptr, 0); }
+bool g_through_pause = false;  // the next pause is the message at a level's end
+
+bool is_nigel() { return smashing_playas_who() == SMASHING_PLAYAS_NIGEL; }
+void give_back_the_disc() {
+    g_through_pause = false;
+    psx_mod_spu_replace_cd(nullptr, 0);
+}
+bool say(Says says) {
+    if (says <= HER_OWN || says >= LINES) return false;
+    const std::vector<int16_t> &sound = voice(says);
+    if (sound.empty() || !psx_mod_spu_replace_cd(sound.data(), static_cast<uint32_t>(sound.size() / 2))) return false;
+    g_through_pause = false;
+    psx_mod_counter_add("playas.voice_lines", 1);
+    return true;
+}
+uint32_t level_now() {
+    const uint32_t state = psx_mod_read_word(kLevelState);
+    return state >= 0x80010000u && state < 0x80200000u ? psx_mod_read_byte(state + 1) : 0xFFu;
+}
 
 void on_start_voice(CPUState *cpu, uint32_t) {
-    const Says says = smashing_playas_who() == SMASHING_PLAYAS_NIGEL ? instead_of(cpu->gpr[4], cpu->gpr[5]) : HER_OWN;
-    if (says != HER_OWN) {
-        const std::vector<int16_t> &sound = voice(says);
-        if (!sound.empty() && psx_mod_spu_replace_cd(sound.data(), static_cast<uint32_t>(sound.size() / 2))) {
-            psx_mod_counter_add("playas.voice_lines", 1);
-            return;
-        }
-    }
-    give_back_the_disc();
+    if (!is_nigel() || !say(instead_of(cpu->gpr[4], cpu->gpr[5]))) give_back_the_disc();
+}
+
+void on_start_effect(CPUState *cpu, uint32_t) {
+    if (!is_nigel()) return;
+    const Says says = instead_of_quip(level_now(), cpu->gpr[4] & 0xFFFFu, cpu->gpr[5] & 0xFFFFu);
+    if (says == HER_OWN || (says != NOTHING && !say(says))) return;
+    // A voice line from the disc sets this too, but there may not have been one yet.
+    if (says != NOTHING) psx_mod_spu_cd_group(kVoicesGroup);
+    psx_mod_write_word(cpu->gpr[29] + 0x10, 0);
+    psx_mod_write_word(cpu->gpr[29] + 0x14, 0);
+}
+
+void on_end_message(CPUState *cpu, uint32_t) {
+    if (!is_nigel()) return;
+    if (cpu->gpr[5] == kWon && say(on_winning(level_now()))) psx_mod_spu_cd_group(kVoicesGroup);
+    g_through_pause = true;
 }
 
 // Her line is over: let him finish his, unless the game cut hers off or paused.
 void on_end_voice(CPUState *cpu, uint32_t) {
     const uint8_t state = psx_mod_read_byte(kVoiceState);
+    if (cpu->gpr[31] == kReturnPause && g_through_pause) {
+        g_through_pause = false;
+        return;
+    }
     if (cpu->gpr[31] == kReturnPause ||
         (cpu->gpr[31] == kReturnCutOff && (state == kStateStarting || state == kStatePlaying)))
         give_back_the_disc();
@@ -226,7 +343,7 @@ void on_play_movie(CPUState *, uint32_t) { give_back_the_disc(); }
 // and hers is not to be heard: a moment of silence, until the next line.
 void on_savestate() {
     give_back_the_disc();
-    if (smashing_playas_who() != SMASHING_PLAYAS_NIGEL || psx_mod_read_byte(kVoiceState) == kStateIdle) return;
+    if (!is_nigel() || psx_mod_read_byte(kVoiceState) == kStateIdle) return;
     const uint32_t sector = psx_mod_read_word(kVoiceSector), channel = psx_mod_read_word(kVoiceChannel);
     for (uint32_t file = 1; file <= 4; ++file)
         if (psx_mod_read_word(kVoiceFiles + 4 * file) == sector && instead_of(file, channel) != HER_OWN) {
@@ -239,6 +356,8 @@ PSX_MOD_CONSTRUCTOR(smashing_playas_voice_register) {
     psx_mod_register_savestate_plugin(kPluginId, on_savestate);
     psx_mod_register_function_entry_plugin(kPluginId, kFnStartVoice, on_start_voice);
     psx_mod_register_function_entry_plugin(kPluginId, kFnEndVoice, on_end_voice);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnStartEffect, on_start_effect);
+    psx_mod_register_function_entry_plugin(kPluginId, kFnEndMessage, on_end_message);
     psx_mod_register_function_entry_plugin(kPluginId, kFnPlayMovie, on_play_movie);
 }
 
