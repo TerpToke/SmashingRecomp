@@ -81,11 +81,11 @@ in [docs/research/levels.md](docs/research/levels.md#the-old-crossroads-level-36
 Nigel, Marianne and everyday Debbie are on your disc too, finished, and we
 couldn't find a level that uses them. Choose one with *Play as*, under
 **Mods → Extras** in the launcher or **F10 → Mods** while you play, and they take
-Eliza's place, golf included. Nigel even talks, in his own words from the
-cutscenes.
+Eliza's place, golf included, and Debbie's in Don't Be Gull-able. Nigel even
+talks, cheers and groans, in his own words from the cutscenes.
 
-It's a work in progress. Marianne and Debbie still speak with Eliza's voice, and
-the lion ride and the cutscenes keep Eliza. It's still her game underneath: how
+It's a work in progress. Marianne and everyday Debbie still use the original
+voices, and the lion ride and the cutscenes keep Eliza. It's still her game underneath: how
 you move, what you can reach and your save stay the same.
 
 > **No game content is included.** Smashing ships no code, graphics, audio or

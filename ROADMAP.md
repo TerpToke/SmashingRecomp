@@ -16,8 +16,8 @@ thing.
 
 There is also more of the game to see. Hidden Finds shows what the developers
 left on the disc, and the forest crossroads, a room the finished game can't even
-load, is open again and can be played through. Nigel, Marianne and Debbie, whom
-we found in no level, can take Eliza's place.
+load, is open again and can be played through. Nigel, Marianne and everyday
+Debbie, whom we found in no level, can take Eliza's place.
 
 What's left is checking, comfort and reach: levels compared against the
 original, conveniences such as save states in the menu, and Linux and the Steam
@@ -124,7 +124,7 @@ What has shipped is in the [changelog](CHANGELOG.md); this is what hasn't.
 | Fast-forward hotkey | Planned | |
 | Option to skip boot and intro videos | Planned | |
 | Controller prompts matching the connected pad | Planned | |
-| Marianne and Debbie's own voices in *Play as* | Idea | They speak with Eliza's voice today. Nigel's lines came from the cutscenes |
+| Marianne and Debbie's own voices in *Play as* | Idea | They use the original voices today: Eliza's, and Debbie's in Don't Be Gull-able. Nigel's lines came from the cutscenes |
 | Optional cheat mods | Research | Unlimited lives |
 | Achievements | Research | |
 

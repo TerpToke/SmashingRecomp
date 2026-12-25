@@ -48,6 +48,17 @@ starting with the eighth, without a gap. So a time in seconds gives the sector.
 This was checked in the ten movies his lines come from, and the swap has been
 heard in the running game.
 
+Her cheers and groans are not voice clips but effects, in each level's own effects
+file (`GEY_SFX`, `COV_SFX` and so on), started by program and tone through
+`0x8002D834`. The level waits for them to end. So for Nigel hers plays at volume
+zero and his is heard in place of the disc. Which is which was read from the level
+code and a machine transcript of each effect; the table is in the source. In Don't
+Be Gull-able they are Debbie's. Whoever she meets keeps their own.
+
+`0x80027C7C` shows the message at a level's end (`a1` = 2 when won, 1 at a
+checkpoint). Nigel says a line there that has no counterpart of hers. The
+effect swaps have been heard in the running game, though not every one of them.
+
 ## What we do (`src/smashing_sound.cpp`)
 
 Each sound is tagged as it starts, and the runtime scales tagged sounds as it
