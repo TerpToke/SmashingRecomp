@@ -21,6 +21,15 @@ All notable changes to Smashing are recorded here. The format follows
   follow the Voices volume. Eliza keeps her conversations and her short shouts.
   Marianne and Debbie keep her voice.
 - "Smashing!" when you press Play in the launcher, Nigel's own, off your disc.
+- Ants that never marched. Grin and Capybara It was going to have ants: their
+  three trails are still in the level, right in front of Darwin, and so are the
+  marching ants, but we found nothing that sets them off. Turn them on under
+  Mods, in Extras. The trails and the march are the game's, how big they look is
+  our choice, and they leave Darwin alone. Off until you turn it on.
+- Three more Hidden Finds. Donnie eating a beetle: in Sphinx Jinx he bends down
+  for it and the game cuts the rest off as it starts, so here it is in full. And
+  two lines Eliza has for slipping in Another Vine Mess that the game never
+  rolls for.
 
 ### Changed
 - A controller moves the same way on every page of the launcher. L1 and R1 change
@@ -29,6 +38,11 @@ All notable changes to Smashing are recorded here. The format follows
   main option, and the buttons are named on screen while you use a controller.
 
 ### Fixed
+- Hidden Finds showed Donnie walking, running and jumping with a drum and a club.
+  They belong to other moves of his, and the game hides them in these. Now the
+  tab does too, and the moves have new names.
+- Hidden Finds said the Sphinx's rolling ball would knock Donnie down. We've since
+  watched it run: he bends down to pick it up.
 - A controller reaches every option in the launcher, including the Settings and
   Mods tabs, the page names at the top and the window buttons.
 - The glow around what you've selected is no longer cut off at the top of the

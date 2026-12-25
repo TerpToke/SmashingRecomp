@@ -154,7 +154,7 @@ new version's folder before you play.
   "Postcard from the Wild" is pinned where it belongs
 - A Hidden Finds tab, for what the developers left on the disc and we couldn't
   find the game using. Nigel, Marianne and everyday Debbie are there to turn
-  around, zoom in on and watch walk, with 20 smaller finds under them, 40 moves,
+  around, zoom in on and watch walk, with 20 smaller finds under them, 41 moves,
   seven pictures, and tunes, voices and sounds to play
 - Settings that explain themselves: click one and a card says what it does. For
   graphics and 60 FPS it shows a before and after. There's a search
@@ -182,6 +182,8 @@ and never leave your PC.
   Eliza's place, golf included, under **Mods** or **F10 → Mods**. Nigel talks,
   too, in his own words from the cutscenes. The lion ride and the cutscenes keep
   Eliza
+- Ants that never marched: the ants left behind in Grin and Capybara It, set off
+  at last. Under **Mods → Extras**, off until you turn it on
 - Level select: **F10 → Level select**, sorted by country, for any chapter,
   part or golf hole, plus two golf test levels the developers left on the
   disc. It goes through the game's own level-change code, so your save isn't

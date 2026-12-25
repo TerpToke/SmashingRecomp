@@ -1,0 +1,20 @@
+format_version = 5
+id = "slus-01128.extras.ants"
+version = "1.0.0"
+name = "Ants that never marched"
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-01128"
+
+[[feature]]
+id = "ants"
+name = "Ants that never marched"
+description = "Grin and Capybara It was going to have ants. Their three trails are still in the level, right in front of Darwin, and so are the marching ants, but we found nothing that sets them off. This does. The trails and the march are the game's; how big the ants look is our choice. They leave Darwin alone. What they were meant to do to him, we don't know."
+group = "Extras"
+default_enabled = false
+
+[[plugin]]
+feature = "ants"
+id = "slus-01128.extras.ants"
