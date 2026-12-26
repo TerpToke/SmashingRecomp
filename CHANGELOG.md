@@ -17,6 +17,14 @@ All notable changes to Smashing are recorded here. The format follows
   were written down by software and then tidied; a (?) marks the ones we aren't
   sure of.
 
+### Changed
+- A neater look. Every button, card and panel in the launcher and the F10 menu
+  now has the same small curve, and pictures and movies are square, like photos
+  in a guide book. In the Field Guide and Hidden Finds the pictures lost the
+  boxes around them, so only the one you picked is outlined, and a movie's
+  title, Play button and time bar line up with the movie. The big leaf-shaped
+  Play button stays.
+
 ## [0.8.0] - 2026-12-25
 
 Includes 0.7.1, which was prepared but never released.
