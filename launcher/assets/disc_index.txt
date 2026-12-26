@@ -1,0 +1,951 @@
+; What is where on the disc, for the launcher's Field Guide. Written by
+; tools/disc_index.py: change the names there, not here. Names and places only.
+
+@ Movies | All 27 of them, played from your disc. Press on the picture to pause.
+# Opening
+movie | Mattel | FMV/MAT.STR | 9 | One of the four logos the game opens with.
+movie | Nickelodeon | FMV/NIC.STR | 5
+movie | Klasky Csupo | FMV/CSU.STR | 5
+movie | KnowWonder | FMV/KNO.STR | 8 | The studio that made the game.
+movie | The Thornberrys | FMV/INTRO.STR | 24 | Eliza introduces the family, and the world tour ahead of them.
+# Kenya
+movie | Arriving in Kenya | FMV/SAV.STR | 25 | The start of Savannah Snarl.
+movie | Kitala Gets Sick | FMV/BAM.STR | 20 | Too much charcoal. Darwin goes on alone, into Bamboo Baffle.
+movie | The Herd | FMV/BON.STR | 40 | Kitala is home, and Nigel gets his bongos on film.
+# Tasmania
+movie | Arriving in Tasmania | FMV/STA.STR | 40 | Nigel tells of the Tasmanian tiger. Next: In a Stalactite Spot.
+movie | The Devils | FMV/COV.STR | 12 | Eliza meets the Tasmanian devils, and they talk backward. Next: Cover Your Tracks.
+movie | The Tasmanian Tiger | FMV/TIG.STR | 45 | How Tasmania ends.
+# Iceland
+movie | Arriving in Iceland | FMV/GUL.STR | 12 | Debbie finds a reason to love foxes. Next: Don't Be Gull-able.
+movie | The Arctic Fox | FMV/GEY.STR | 30 | The way to Debbie leads through the geysers. Next: Geyser Golf.
+movie | Debbie Comes Down | FMV/FOX.STR | 14 | How Iceland ends.
+# Egypt
+movie | Arriving in Egypt | FMV/NIL.STR | 10 | The start of After the Nile Crocodile.
+movie | Into the Sphinx | FMV/JIN.STR | 6 | Donnie runs off, and Sphinx Jinx begins.
+movie | Donnie Is Back | FMV/LIO.STR | 8 | How Egypt ends.
+# Colombia
+movie | Arriving in Colombia | FMV/VIN.STR | 25 | The start of Another Vine Mess.
+movie | Swamp Hogs | FMV/GRI.STR | 12 | Capybaras, and Darwin has to cross. Next: Grin and Capybara It.
+movie | The Tamarins | FMV/TAM.STR | 25 | How Colombia ends.
+# Belize
+movie | Arriving in Belize | FMV/WAL.STR | 25 | The start of The Nightwalkers.
+movie | After the Ruins | FMV/MON.STR | 14 | Next: Monkey Tales.
+movie | The Tapir | FMV/TAP.STR | 10 | How Belize ends.
+# Canada
+movie | Arriving on Vancouver Island | FMV/WIL.STR | 25 | The start of Wild Things.
+movie | The Ravens | FMV/RAV.STR | 20 | Next: Raven Lunatics.
+movie | The Totem Pole | FMV/MAR.STR | 25 | How Vancouver Island ends.
+# The end
+movie | Credits | FMV/CREDITS.STR | 20 | Everyone who made it.
+
+@ Models | Everyone and everything in 3D, with every move in their files. A gold dot marks a Hidden Find.
+# Eliza
+model | Standing Eliza | GAME.BAF | 2095104 | 73736 | The file simply called ELIZA.
+model | Savannah Snarl, Part 1 | GAME.BAF | 2621440 | 180864 | Each part of a level has an Eliza of its own, with only the moves it needs.
+model | Savannah Snarl, Part 2 | GAME.BAF | 2803712 | 209136
+model | Savannah Snarl, Part 3 | GAME.BAF | 3014656 | 179592
+model | Cover Your Tracks | GAME.BAF | 2170880 | 205860
+model | Another Vine Mess | GAME.BAF | 3194880 | 353232
+model | The Nightwalkers | GAME.BAF | 3549184 | 278864
+model | Raven Lunatics | GAME.BAF | 2377728 | 242504
+model | Geyser Golf | GAME.BAF | 143360 | 141792 | Dressed for Iceland, with a stick for a club.
+model | Riding Eliza | GAME.BAF | 5402624 | 93160 | Eliza alone, as she once rode the lion of the Nile.
+model | "Bear" | GAME.BAF | 440320 | 214860 | The disc calls this file BEAR. It is Eliza.
+model | "Squirrel" | GAME.BAF | 6191104 | 279388 | The disc calls this file SQUIRREL. It is Eliza too.
+model | "Jon" | GAME.BAF | 4380672 | 101684 | The disc calls this file JON. Also Eliza.
+# Darwin and Donnie
+model | Darwin, Bamboo Baffle | GAME.BAF | 1071104 | 265544
+model | Darwin, Capybaras | GAME.BAF | 1337344 | 116128
+model | Darwin, Stalactites | GAME.BAF | 1454080 | 208972
+model | Donnie | GAME.BAF | 1738752 | 259988 | From Monkey Tales and Sphinx Jinx.
+model | Donnie, Wild Things | GAME.BAF | 6889472 | 327184 | With all of his dance steps.
+# The family
+model | Nigel | GAME.BAF | 5273600 | 62040
+model | Marianne | GAME.BAF | 4931584 | 90324
+model | Debbie | GAME.BAF | 1665024 | 72200
+model | Debbie in Iceland | GAME.BAF | 2048 | 140916
+# Everyone else
+model | Kip | GAME.BAF | 4575232 | 65416 | The poacher in charge.
+model | Biederman | GAME.BAF | 5201920 | 71260 | Kip's henchman. The disc calls him NEIL.
+model | "Pebbles" | GAME.BAF | 5552128 | 242060 | The name the disc has for her.
+model | Night Walker | GAME.BAF | 5337088 | 64748
+# Kenya
+model | Kitala | GAME.BAF | 696320 | 88636 | A lost young bongo. The file is just called BONGO.
+model | Bongo | GAME.BAF | 909312 | 28872
+model | Female Bongo | GAME.BAF | 786432 | 121084
+model | Zebra | GAME.BAF | 7428096 | 73172
+model | Wild Dog | GAME.BAF | 5920768 | 142036
+model | Wild Dog, Bamboo Baffle | GAME.BAF | 315392 | 74824
+model | Go-away Bird | GAME.BAF | 4200448 | 64112
+# Tasmania
+model | Tasmanian Tiger | GAME.BAF | 6719488 | 76264
+model | Tasmanian Devil | GAME.BAF | 6600704 | 117004
+model | Eagle | GAME.BAF | 1998848 | 76040
+model | Bat | GAME.BAF | 411648 | 26816
+# Iceland
+model | Arctic Fox | GAME.BAF | 3919872 | 81080
+model | Seagull | GAME.BAF | 6064128 | 78420
+model | Rabbit | GAME.BAF | 5806080 | 41640
+model | Red Bird | GAME.BAF | 989184 | 14468 | The disc calls it the cliff bird.
+# Egypt
+model | Nile Lion and Eliza | GAME.BAF | 4685824 | 125432 | The two of them are one model.
+model | Nile Lion | GAME.BAF | 4812800 | 39740
+model | Crocodile | GAME.BAF | 1021952 | 48944
+model | Vulture | GAME.BAF | 6817792 | 69868
+model | Softshell Turtle | GAME.BAF | 6797312 | 5920
+model | Beetle | GAME.BAF | 655360 | 4840
+# Colombia
+model | Capybara | GAME.BAF | 954368 | 33628
+model | Tamarin | GAME.BAF | 6475776 | 34484
+model | Smaller Tamarin | GAME.BAF | 6510592 | 29212
+model | Margay | GAME.BAF | 4859904 | 70016
+model | Boa | GAME.BAF | 677888 | 17004
+model | Green Frog | GAME.BAF | 4001792 | 29676
+model | Orange Frog | GAME.BAF | 4032512 | 30076
+model | Butterfly | GAME.BAF | 675840 | 1656
+# Belize
+model | Howler Monkey | GAME.BAF | 4280320 | 72484
+model | Kinkajou | GAME.BAF | 4497408 | 76016
+model | Tapir | GAME.BAF | 6541312 | 32644
+model | Young Tapir | GAME.BAF | 6574080 | 25176
+model | Monkey | GAME.BAF | 5064704 | 115988 | Not a model but a flip book: 208 little drawings on a flat card.
+# Vancouver Island
+model | Raven, Wild Things | GAME.BAF | 7227392 | 182428
+model | Raven | GAME.BAF | 5849088 | 63612
+model | Marmot | GAME.BAF | 5023744 | 40828
+model | Fish | GAME.BAF | 3831808 | 58892
+# Things from the levels
+model | Charcoal | GAME.BAF | 1005568 | 460
+model | Bamboo | GAME.BAF | 391168 | 16356
+model | Fig | GAME.BAF | 3829760 | 1188
+model | Tall Grass | GAME.BAF | 2076672 | 1892
+model | Tall Grass Too | GAME.BAF | 2078720 | 1892
+model | P_BONGO | GAME.BAF | 5801984 | 3584 | What this is, we don't know. That is its name on the disc.
+model | Paw Prints | GAME.BAF | 5535744 | 15364
+model | Whistle | GAME.BAF | 7217152 | 7560
+model | Falling Rocks | GAME.BAF | 5914624 | 4972
+model | Golf Ball | GAME.BAF | 4177920 | 3080
+model | Golf Geyser | GAME.BAF | 4182016 | 18400
+model | Ice Floe | GAME.BAF | 4368384 | 11748
+model | Log | GAME.BAF | 4853760 | 5112
+model | Banana | GAME.BAF | 407552 | 976
+model | Fruit | GAME.BAF | 4063232 | 5184
+model | Darwin's Fruit | GAME.BAF | 4071424 | 67980
+model | Bush | GAME.BAF | 4265984 | 13112
+model | Vine Sap | GAME.BAF | 6813696 | 1784
+model | Water Drop | GAME.BAF | 6803456 | 3980
+model | Vine Glow | GAME.BAF | 6807552 | 4388
+model | Vine Sap Icon | GAME.BAF | 6815744 | 968
+model | Red Gem | GAME.BAF | 4153344 | 8468
+model | Green Gem | GAME.BAF | 4143104 | 8468
+model | Turtle Shell | GAME.BAF | 6144000 | 3596
+model | Eliza's Splash | GAME.BAF | 6184960 | 1940
+model | Fish Splash | GAME.BAF | 6187008 | 1940
+model | Lion's Splash | GAME.BAF | 6189056 | 1940
+model | Music Gauge | GAME.BAF | 5197824 | 3636
+model | Wild Things Tracks | GAME.BAF | 7411712 | 16304 | The prints that tell Donnie which step comes next.
+# Inside the Sphinx
+model | Sarcophagus | GAME.BAF | 5181440 | 14456
+model | Staff | GAME.BAF | 6164480 | 3744
+model | Throne | GAME.BAF | 6168576 | 5288
+model | Throne Room Door | GAME.BAF | 6174720 | 5160
+model | Door | GAME.BAF | 6156288 | 2220
+model | Big Door | GAME.BAF | 6148096 | 6692
+model | Weight | GAME.BAF | 6180864 | 4020
+model | Gold Light | GAME.BAF | 6160384 | 1576
+model | Green Light | GAME.BAF | 6162432 | 1824
+model | Rolling Ball | GAME.BAF | 309248 | 5568
+model | Floor Plate | GAME.BAF | 3893248 | 1384
+model | Beetle Plate | GAME.BAF | 3895296 | 5240
+model | Eye Plate | GAME.BAF | 3901440 | 5240
+model | Fish Plate | GAME.BAF | 3907584 | 5240
+model | Figure Plate | GAME.BAF | 3913728 | 5240
+# Signs and menus
+model | Kenya Signs | GAME.BAF | 4483072 | 12460
+model | Tasmania Signs | GAME.BAF | 294912 | 12460
+model | Iceland Signs | GAME.BAF | 4354048 | 12460
+model | Egypt Signs | GAME.BAF | 2080768 | 12460
+model | Colombia Signs | GAME.BAF | 1007616 | 12460
+model | Belize Signs | GAME.BAF | 661504 | 12460
+model | Vancouver Island Signs | GAME.BAF | 940032 | 12460
+model | Country Signs | GAME.BAF | 4640768 | 43272
+model | Password Letters | GAME.BAF | 5507072 | 28260 | The whole alphabet, a move each.
+model | Arrow | GAME.BAF | 286720 | 7016
+model | Map Pin | GAME.BAF | 5797888 | 3388
+model | Postcard | GAME.BAF | 5795840 | 1744
+
+@ Places | Every painted backdrop, from every camera. The numbers pick out the pieces that stand in front.
+# Kenya: Savannah Snarl
+view | Part 1, view 1 | GAME.BAF | 35719168 | 28196 | 512x240
+layer | 35623124 | 1076 | 35747376 | 5781 | 35612728
+layer | 35624712 | 1076 | 35753168 | 3996 | 35612728
+layer | 35626300 | 1076 | 35757168 | 2067 | 35612728
+layer | 35627888 | 1076 | 35759248 | 5020 | 35612728
+layer | 35629476 | 1076 | 35764272 | 8278 | 35612728
+layer | 35631064 | 1076 | 35772560 | 4235 | 35612728
+view | Part 1, view 2 | GAME.BAF | 35776800 | 28088 | 512x240
+layer | 35632652 | 1076 | 35804896 | 16880 | 35614480
+layer | 35634240 | 1076 | 35821792 | 6227 | 35614480
+layer | 35635828 | 1076 | 35828032 | 995 | 35614480
+layer | 35637416 | 1076 | 35829040 | 4446 | 35614480
+layer | 35639004 | 1076 | 35833488 | 6970 | 35614480
+layer | 35640592 | 1076 | 35840464 | 1455 | 35614480
+view | Part 1, view 3 | GAME.BAF | 35841920 | 29292 | 512x240
+layer | 35642180 | 1076 | 35871216 | 11659 | 35613912
+layer | 35643768 | 1076 | 35882880 | 1196 | 35613912
+layer | 35645356 | 1076 | 35884080 | 2312 | 35613912
+layer | 35646944 | 1076 | 35886400 | 8938 | 35613912
+layer | 35648532 | 1076 | 35895344 | 8882 | 35613912
+layer | 35701588 | 1076 | 35904240 | 8455 | 35613912
+view | Part 1, view 4 | GAME.BAF | 35912704 | 27800 | 512x240
+layer | 35650120 | 1076 | 35940512 | 9121 | 35613320
+layer | 35651708 | 1076 | 35949648 | 11962 | 35613320
+layer | 35653296 | 1076 | 35961616 | 16452 | 35613320
+layer | 35654884 | 1076 | 35978080 | 6023 | 35613320
+layer | 35656472 | 1076 | 35984112 | 2664 | 35613320
+view | Part 2, view 1 | GAME.BAF | 36529552 | 29168 | 512x240
+layer | 36476776 | 1076 | 36558736 | 12373 | 36419640
+layer | 36478364 | 1076 | 36571120 | 8230 | 36419640
+layer | 36479952 | 1076 | 36579360 | 7691 | 36419640
+layer | 36481540 | 1076 | 36587056 | 3802 | 36419640
+layer | 36483128 | 1076 | 36590864 | 1349 | 36419640
+layer | 36484716 | 1076 | 36592224 | 1384 | 36419640
+view | Part 2, view 2 | GAME.BAF | 36593616 | 29016 | 512x240
+layer | 36486304 | 1076 | 36622640 | 13191 | 36421392
+layer | 36487892 | 1076 | 36635840 | 1335 | 36421392
+layer | 36489480 | 1076 | 36637184 | 3878 | 36421392
+layer | 36491068 | 1076 | 36641072 | 5832 | 36421392
+layer | 36492656 | 1076 | 36646912 | 9835 | 36421392
+layer | 36494244 | 1076 | 36656752 | 1141 | 36421392
+view | Part 2, view 3 | GAME.BAF | 36657904 | 29680 | 512x240
+layer | 36495832 | 1076 | 36687600 | 17863 | 36420232
+layer | 36497420 | 1076 | 36705472 | 3017 | 36420232
+layer | 36499008 | 1076 | 36708496 | 3745 | 36420232
+layer | 36500596 | 1076 | 36712256 | 3158 | 36420232
+layer | 36502184 | 1076 | 36715424 | 4501 | 36420232
+layer | 36511712 | 1076 | 36719936 | 5207 | 36420232
+view | Part 2, view 4 | GAME.BAF | 36725152 | 28736 | 512x240
+layer | 36503772 | 1076 | 36753904 | 16484 | 36420824
+layer | 36505360 | 1076 | 36770400 | 6159 | 36420824
+layer | 36506948 | 1076 | 36776560 | 3584 | 36420824
+layer | 36508536 | 1076 | 36780160 | 1697 | 36420824
+layer | 36510124 | 1076 | 36781872 | 3873 | 36420824
+view | Part 3, view 1 | GAME.BAF | 37341376 | 24732 | 512x240
+layer | 37283404 | 1076 | 37366112 | 10822 | 37281092
+layer | 37284992 | 1076 | 37376944 | 1834 | 37281092
+layer | 37286580 | 1076 | 37378784 | 3389 | 37281092
+layer | 37288168 | 1076 | 37382176 | 1611 | 37281092
+layer | 37289756 | 1076 | 37383792 | 2592 | 37281092
+view | Part 3, view 2 | GAME.BAF | 37386400 | 24900 | 512x240
+layer | 37291344 | 1076 | 37411312 | 2333 | 37281684
+layer | 37292932 | 1076 | 37413648 | 1048 | 37281684
+layer | 37294520 | 1076 | 37414704 | 1334 | 37281684
+layer | 37296108 | 1076 | 37416048 | 903 | 37281684
+layer | 37297696 | 1076 | 37416960 | 680 | 37281684
+view | Part 3, view 3 | GAME.BAF | 37417648 | 22736 | 512x240
+layer | 37299284 | 1076 | 37440400 | 12077 | 37282276
+layer | 37300872 | 1076 | 37452480 | 4590 | 37282276
+layer | 37302460 | 1076 | 37457072 | 4818 | 37282276
+layer | 37304048 | 1076 | 37461904 | 2524 | 37282276
+layer | 37305636 | 1076 | 37464432 | 1147 | 37282276
+view | Part 3, view 4 | GAME.BAF | 37465584 | 23044 | 512x240
+layer | 37307224 | 1076 | 37488640 | 10329 | 37282868
+layer | 37308812 | 1076 | 37498976 | 5103 | 37282868
+layer | 37310400 | 1076 | 37504080 | 3027 | 37282868
+layer | 37311988 | 1076 | 37507120 | 3635 | 37282868
+# Kenya: Bamboo Baffle
+view | Part 1, view 1 | GAME.BAF | 17435216 | 28020 | 512x240
+layer | 17404824 | 1076 | 17463248 | 33558 | 17396196
+layer | 17406412 | 1076 | 17496816 | 10444 | 17396196
+view | Part 1, view 2 | GAME.BAF | 17507264 | 26992 | 512x240
+layer | 17411176 | 1076 | 17545328 | 31812 | 17332280
+layer | 17409588 | 1076 | 17542080 | 3234 | 17332280
+layer | 17408000 | 1076 | 17534272 | 7801 | 17332280
+view | Part 1, view 3 | GAME.BAF | 17577152 | 29692 | 512x240
+layer | 17412764 | 1076 | 17606848 | 26412 | 17332872
+layer | 17414352 | 1076 | 17633264 | 6358 | 17332872
+view | Part 1, view 4 | GAME.BAF | 17639632 | 27860 | 512x240
+layer | 17415940 | 1076 | 17667504 | 34649 | 17333464
+layer | 17417528 | 1076 | 17702160 | 10953 | 17333464
+view | Part 2, view 1 | GAME.BAF | 18286384 | 28220 | 512x240
+layer | 18183920 | 1076 | 18314608 | 19201 | 18183384
+layer | 18185508 | 1076 | 18333824 | 2205 | 18183384
+layer | 18187096 | 1076 | 18336032 | 15199 | 18183384
+view | Part 2, view 2 | GAME.BAF | 18351232 | 28652 | 512x240
+layer | 18188684 | 1076 | 18379888 | 6705 | 18182200
+view | Part 2, view 3 | GAME.BAF | 18386608 | 26932 | 512x240
+layer | 18190272 | 1076 | 18413552 | 28321 | 18182792
+layer | 18191860 | 1076 | 18441888 | 8615 | 18182792
+view | Part 2, view 4 | GAME.BAF | 18450512 | 27084 | 512x240
+layer | 18193448 | 1076 | 18477600 | 16274 | 18275796
+# Tasmania: In a Stalactite Spot
+view | View 1 | GAME.BAF | 38140224 | 26824 | 512x240
+layer | 38111300 | 1076 | 38167056 | 10153 | 38066232
+view | View 2 | GAME.BAF | 38177216 | 29248 | 512x240
+layer | 38112888 | 1076 | 38206480 | 36909 | 38080940
+view | View 3 | GAME.BAF | 38243392 | 25688 | 512x240
+layer | 38114476 | 1076 | 38269088 | 19545 | 38081532
+view | View 4 | GAME.BAF | 38288640 | 27952 | 512x240
+layer | 38116064 | 1076 | 38316608 | 21497 | 38082124
+view | View 5 | GAME.BAF | 38338112 | 29204 | 512x240
+layer | 38117652 | 1076 | 38367328 | 31448 | 38082716
+view | View 6 | GAME.BAF | 38398784 | 26692 | 512x240
+layer | 38119240 | 1076 | 38425488 | 35100 | 38087104
+view | View 7 | GAME.BAF | 38460592 | 27600 | 512x240
+layer | 38120828 | 1076 | 38488208 | 35434 | 38098936
+view | View 8 | GAME.BAF | 38523648 | 25708 | 512x240
+layer | 38122416 | 1076 | 38549360 | 24904 | 38099528
+view | View 9 | GAME.BAF | 38574272 | 29308 | 512x240
+layer | 38124004 | 1076 | 38603584 | 16466 | 38100120
+view | View 10 | GAME.BAF | 38620064 | 25844 | 512x240
+layer | 38125592 | 1076 | 38645920 | 13937 | 38100712
+# Tasmania: Cover Your Tracks
+view | Part 1, view 1 | GAME.BAF | 20814320 | 30940 | 512x240
+layer | 20774044 | 1076 | 20845264 | 1178 | 20802392
+layer | 20802928 | 1076 | 20847776 | 533 | 20802392
+layer | 20775632 | 1076 | 20846448 | 623 | 20802392
+layer | 20777220 | 1076 | 20847072 | 695 | 20802392
+view | Part 1, view 2 | GAME.BAF | 20848320 | 33548 | 512x240
+layer | 20778808 | 1076 | 20881872 | 3749 | 20696816
+layer | 20780396 | 1076 | 20885632 | 2186 | 20696816
+layer | 20781984 | 1076 | 20887824 | 2265 | 20696816
+layer | 20783572 | 1076 | 20890096 | 1309 | 20696816
+layer | 20785160 | 1076 | 20891408 | 1233 | 20696816
+view | Part 1, view 3 | GAME.BAF | 20892656 | 32368 | 512x240
+layer | 20786748 | 1076 | 20925040 | 910 | 20697408
+layer | 20788336 | 1076 | 20925952 | 1201 | 20697408
+layer | 20789924 | 1076 | 20927168 | 446 | 20697408
+layer | 20791512 | 1076 | 20927616 | 376 | 20697408
+view | Part 1, view 4 | GAME.BAF | 20928000 | 36448 | 512x240
+layer | 20793100 | 1076 | 20964464 | 11525 | 20698000
+layer | 20794688 | 1076 | 20976000 | 854 | 20698000
+layer | 20796276 | 1076 | 20976864 | 3262 | 20698000
+layer | 20797864 | 1076 | 20980128 | 2494 | 20698000
+layer | 20799452 | 1076 | 20982624 | 1923 | 20698000
+view | Part 2, view 1 | GAME.BAF | 21525856 | 35256 | 512x240
+layer | 21490784 | 1076 | 21561120 | 3612 | 21437228
+layer | 21492372 | 1076 | 21564736 | 632 | 21437228
+layer | 21493960 | 1076 | 21565376 | 665 | 21437228
+layer | 21495548 | 1076 | 21566048 | 343 | 21437228
+view | Part 2, view 2 | GAME.BAF | 21566400 | 33604 | 512x240
+layer | 21497136 | 1076 | 21600016 | 1744 | 21437820
+layer | 21498724 | 1076 | 21601776 | 299 | 21437820
+layer | 21500312 | 1076 | 21602080 | 1482 | 21437820
+view | Part 2, view 3 | GAME.BAF | 21603568 | 34188 | 512x240
+layer | 21501900 | 1076 | 21637760 | 4407 | 21438500
+layer | 21503488 | 1076 | 21642176 | 1590 | 21438500
+layer | 21505076 | 1076 | 21643776 | 1160 | 21438500
+layer | 21506664 | 1076 | 21644944 | 308 | 21438500
+view | Part 2, view 4 | GAME.BAF | 21645264 | 32468 | 512x240
+layer | 21508252 | 1076 | 21677744 | 812 | 21439092
+layer | 21509840 | 1076 | 21678560 | 636 | 21439092
+layer | 21511428 | 1076 | 21679200 | 773 | 21439092
+layer | 21513016 | 1076 | 21679984 | 300 | 21439092
+# Iceland: Don't Be Gull-able
+view | View 1 | GAME.BAF | 29722128 | 27792 | 512x240
+view | View 2 | GAME.BAF | 29749936 | 25712 | 512x240
+view | View 3 | GAME.BAF | 29775664 | 25312 | 512x240
+view | View 4 | GAME.BAF | 29800992 | 27136 | 512x240
+view | View 5 | GAME.BAF | 29828144 | 25572 | 512x240
+view | View 6 | GAME.BAF | 29853728 | 26800 | 512x240
+# Iceland: Geyser Golf
+view | Hole 1, view 1 | GAME.BAF | 23459312 | 26532 | 512x240
+view | Hole 1, view 2 | GAME.BAF | 23485856 | 25524 | 512x240
+view | Hole 1, view 3 | GAME.BAF | 23511392 | 28036 | 512x240
+view | Hole 1, view 4 | GAME.BAF | 23539440 | 28612 | 512x240
+view | Hole 1, view 5 | GAME.BAF | 23568064 | 28116 | 512x240
+view | Hole 2, view 1 | GAME.BAF | 23985104 | 25156 | 512x240
+view | Hole 2, view 2 | GAME.BAF | 24010272 | 25636 | 512x240
+view | Hole 2, view 3 | GAME.BAF | 24035920 | 26604 | 512x240
+view | Hole 2, view 4 | GAME.BAF | 24062528 | 27240 | 512x240
+view | Hole 2, view 5 | GAME.BAF | 24089776 | 28280 | 512x240
+view | Hole 2, view 6 | GAME.BAF | 24118064 | 28592 | 512x240
+view | Hole 2, view 7 | GAME.BAF | 24146672 | 27272 | 512x240
+view | Hole 3, view 1 | GAME.BAF | 24554384 | 26512 | 512x240
+view | Hole 3, view 2 | GAME.BAF | 24580912 | 28156 | 512x240
+view | Hole 3, view 3 | GAME.BAF | 24609072 | 27892 | 512x240
+view | Hole 3, view 4 | GAME.BAF | 24636976 | 29748 | 512x240
+view | Hole 3, view 5 | GAME.BAF | 24666736 | 28936 | 512x240
+view | Hole 3, view 6 | GAME.BAF | 24695680 | 26720 | 512x240
+view | Hole 3, view 7 | GAME.BAF | 24722416 | 28820 | 512x240
+view | Hole 4, view 1 | GAME.BAF | 25110944 | 29508 | 512x240
+view | Hole 4, view 2 | GAME.BAF | 25140464 | 25260 | 512x240
+view | Hole 4, view 3 | GAME.BAF | 25165728 | 29872 | 512x240
+view | Hole 4, view 4 | GAME.BAF | 25195616 | 26272 | 512x240
+view | Hole 4, view 5 | GAME.BAF | 25221904 | 27660 | 512x240
+view | Hole 5, view 1 | GAME.BAF | 25632256 | 25828 | 512x240
+view | Hole 5, view 2 | GAME.BAF | 25658096 | 25492 | 512x240
+view | Hole 5, view 3 | GAME.BAF | 25683600 | 25604 | 512x240
+view | Hole 5, view 4 | GAME.BAF | 25709216 | 29932 | 512x240
+view | Hole 5, view 5 | GAME.BAF | 25739152 | 25776 | 512x240
+view | Hole 5, view 6 | GAME.BAF | 25764944 | 27940 | 512x240
+view | Hole 5, view 7 | GAME.BAF | 25792896 | 25552 | 512x240
+view | Hole 6, view 1 | GAME.BAF | 26222528 | 29188 | 512x240
+view | Hole 6, view 2 | GAME.BAF | 26251728 | 28596 | 512x240
+view | Hole 6, view 3 | GAME.BAF | 26280336 | 27524 | 512x240
+view | Hole 6, view 4 | GAME.BAF | 26307872 | 28116 | 512x240
+view | Hole 6, view 5 | GAME.BAF | 26336000 | 26756 | 512x240
+view | Hole 6, view 6 | GAME.BAF | 26362768 | 29996 | 512x240
+view | Hole 7, view 1 | GAME.BAF | 26798240 | 29336 | 512x240
+view | Hole 7, view 2 | GAME.BAF | 26827584 | 28568 | 512x240
+view | Hole 7, view 3 | GAME.BAF | 26856160 | 27460 | 512x240
+view | Hole 7, view 4 | GAME.BAF | 26883632 | 25552 | 512x240
+view | Hole 7, view 5 | GAME.BAF | 26909200 | 27836 | 512x240
+view | Hole 7, view 6 | GAME.BAF | 26937040 | 26384 | 512x240
+view | Hole 8, view 1 | GAME.BAF | 27357936 | 24832 | 512x240
+view | Hole 8, view 2 | GAME.BAF | 27382784 | 25704 | 512x240
+view | Hole 8, view 3 | GAME.BAF | 27408496 | 29828 | 512x240
+view | Hole 8, view 4 | GAME.BAF | 27438336 | 26612 | 512x240
+view | Hole 9, view 1 | GAME.BAF | 27852496 | 28188 | 512x240
+view | Hole 9, view 2 | GAME.BAF | 27880688 | 26904 | 512x240
+view | Hole 9, view 3 | GAME.BAF | 27907600 | 28452 | 512x240
+view | Hole 9, view 4 | GAME.BAF | 27936064 | 24940 | 512x240
+view | Hole 9, view 5 | GAME.BAF | 27961008 | 26896 | 512x240
+# Egypt: After the Nile Crocodile
+view | View 1 | GAME.BAF | 34688752 | 28568 | 512x240
+view | View 2 | GAME.BAF | 34717328 | 27156 | 512x240
+view | View 3 | GAME.BAF | 34744496 | 24828 | 512x240
+view | View 4 | GAME.BAF | 34769328 | 26856 | 512x240
+# Egypt: Sphinx Jinx
+view | Room 1 | GAME.BAF | 30471648 | 26548 | 512x240
+layer | 30448296 | 1076 | 30498208 | 655 | 30447672
+layer | 30458740 | 1076 | 30511280 | 6315 | 30447672
+layer | 30460328 | 1076 | 30517600 | 9805 | 30447672
+layer | 30457152 | 1076 | 30498864 | 12406 | 30447672
+view | Room 2, view 1 | GAME.BAF | 30821120 | 29052 | 512x240
+layer | 30800596 | 1076 | 30850176 | 737 | 30789688
+layer | 30804448 | 1076 | 30858016 | 10564 | 30789688
+layer | 30806036 | 1076 | 30868592 | 9701 | 30789688
+layer | 30802860 | 1076 | 30850928 | 7084 | 30789688
+view | Room 2, view 2 | GAME.BAF | 30878304 | 29020 | 512x240
+layer | 30807624 | 1076 | 30907328 | 20604 | 30790280
+view | Room 3, view 1 | GAME.BAF | 31241072 | 28156 | 512x240
+layer | 31212944 | 1076 | 31269232 | 8580 | 31226780
+view | Room 3, view 2 | GAME.BAF | 31277824 | 25816 | 512x240
+layer | 31214532 | 1076 | 31303648 | 3985 | 31227372
+layer | 31227908 | 1076 | 31307648 | 17952 | 31227372
+view | Room 4, view 1 | GAME.BAF | 31657488 | 22832 | 512x240
+layer | 31638628 | 1076 | 31680336 | 9209 | 31644040
+view | Room 4, view 2 | GAME.BAF | 31689552 | 29672 | 512x240
+layer | 31641804 | 1076 | 31742816 | 3919 | 31643448
+layer | 31640216 | 1076 | 31719232 | 23581 | 31643448
+layer | 31644664 | 1076 | 31746736 | 2637 | 31643448
+view | Room 5, view 1 | GAME.BAF | 32069120 | 26208 | 512x240
+layer | 32053628 | 1076 | 32095344 | 5877 | 32043064
+layer | 32055216 | 1076 | 32101232 | 3124 | 32043064
+layer | 32056804 | 1076 | 32104368 | 4672 | 32043064
+view | Room 5, view 2 | GAME.BAF | 32109056 | 26096 | 512x240
+view | Room 6, view 1 | GAME.BAF | 32456192 | 27816 | 512x240
+layer | 32443288 | 1076 | 32484016 | 4724 | 32439336
+layer | 32444876 | 1076 | 32488752 | 6400 | 32439336
+view | Room 6, view 2 | GAME.BAF | 32495168 | 22876 | 512x240
+view | Room 7, view 1 | GAME.BAF | 32824928 | 29400 | 512x240
+layer | 32812136 | 1076 | 32854336 | 7234 | 32813780
+view | Room 7, view 2 | GAME.BAF | 32861584 | 26572 | 512x240
+layer | 32810548 | 1076 | 32888160 | 1963 | 32808708
+view | Room 7, view 3 | GAME.BAF | 32890128 | 27900 | 512x240
+view | Room 7, view 4 | GAME.BAF | 32918032 | 27180 | 512x240
+# Colombia: Another Vine Mess
+view | View 1 | GAME.BAF | 39051328 | 27308 | 512x240
+layer | 39031752 | 1076 | 39078640 | 29994 | 39028256
+view | View 2 | GAME.BAF | 39108640 | 28644 | 512x240
+layer | 39033340 | 1076 | 39137296 | 7739 | 39028824
+view | View 3 | GAME.BAF | 39145040 | 26100 | 512x240
+layer | 39034928 | 1076 | 39171152 | 13407 | 39029416
+view | View 4 | GAME.BAF | 39184560 | 26124 | 512x240
+layer | 39036516 | 1076 | 39210688 | 10134 | 39030008
+view | View 5 | GAME.BAF | 39220832 | 29648 | 512x240
+layer | 39038104 | 1076 | 39250496 | 4940 | 39030600
+view | View 6 | GAME.BAF | 39255440 | 26104 | 512x240
+layer | 39039692 | 1076 | 39281552 | 6822 | 39031192
+# Colombia: Grin and Capybara It
+view | View 1 | GAME.BAF | 29162720 | 27948 | 512x240
+layer | 29094800 | 1076 | 29190672 | 14704 | 29065272
+layer | 29096388 | 1076 | 29205392 | 6097 | 29065272
+layer | 29097976 | 1076 | 29211504 | 2986 | 29065272
+layer | 29099564 | 1076 | 29214496 | 1793 | 29065272
+layer | 29101152 | 1076 | 29216304 | 2716 | 29065272
+layer | 29102740 | 1076 | 29219024 | 1760 | 29065272
+view | View 2 | GAME.BAF | 29220800 | 27952 | 512x240
+layer | 29109248 | 1076 | 29248768 | 21072 | 29082916
+layer | 29110836 | 1076 | 29269856 | 1454 | 29082916
+layer | 29112424 | 1076 | 29271312 | 2300 | 29082916
+layer | 29114012 | 1076 | 29273616 | 1807 | 29082916
+layer | 29115600 | 1076 | 29275424 | 822 | 29082916
+layer | 29117188 | 1076 | 29276256 | 921 | 29082916
+layer | 29118776 | 1076 | 29277184 | 1549 | 29082916
+layer | 29143464 | 1076 | 29278736 | 1330 | 29082916
+layer | 29148228 | 1076 | 29280080 | 637 | 29082916
+layer | 29151404 | 1076 | 29280720 | 1723 | 29082916
+view | View 3 | GAME.BAF | 29282448 | 27836 | 512x240
+layer | 29120364 | 1076 | 29310288 | 10644 | 29083508
+layer | 29121952 | 1076 | 29320944 | 5703 | 29083508
+layer | 29123540 | 1076 | 29326656 | 2316 | 29083508
+layer | 29125128 | 1076 | 29328976 | 1613 | 29083508
+layer | 29126716 | 1076 | 29330592 | 1197 | 29083508
+layer | 29146640 | 1076 | 29335504 | 1134 | 29083508
+layer | 29145052 | 1076 | 29331792 | 3710 | 29083508
+view | View 4 | GAME.BAF | 29336640 | 27024 | 512x240
+layer | 29128304 | 1076 | 29363680 | 20835 | 29084100
+layer | 29129892 | 1076 | 29384528 | 6621 | 29084100
+layer | 29131480 | 1076 | 29391152 | 1488 | 29084100
+layer | 29133068 | 1076 | 29392656 | 3099 | 29084100
+layer | 29134656 | 1076 | 29395760 | 904 | 29084100
+layer | 29136244 | 1076 | 29396672 | 2529 | 29084100
+layer | 29149816 | 1076 | 29399216 | 3419 | 29084100
+# Belize: The Nightwalkers
+view | Part 1, view 1 | GAME.BAF | 39824992 | 21088 | 512x240
+view | Part 1, view 2 | GAME.BAF | 39846096 | 21584 | 512x240
+view | Part 1, view 3 | GAME.BAF | 39867696 | 21016 | 512x240
+view | Part 1, view 4 | GAME.BAF | 39888720 | 21340 | 512x240
+view | Part 1, view 5 | GAME.BAF | 39910064 | 23612 | 512x240
+view | Part 1, view 6 | GAME.BAF | 39933680 | 24940 | 512x240
+view | Part 1, view 7 | GAME.BAF | 39958624 | 24364 | 512x240
+view | Part 1, view 8 | GAME.BAF | 39982992 | 23336 | 512x240
+view | Part 2, view 1 | GAME.BAF | 40468864 | 21088 | 512x240
+view | Part 2, view 2 | GAME.BAF | 40489968 | 23336 | 512x240
+view | Part 2, view 3 | GAME.BAF | 40513312 | 26248 | 512x240
+view | Part 2, view 4 | GAME.BAF | 40539568 | 26684 | 512x240
+view | Part 2, view 5 | GAME.BAF | 40566256 | 29460 | 512x240
+view | Part 2, view 6 | GAME.BAF | 40595728 | 27800 | 512x240
+# Belize: Monkey Tales
+view | View 1 | GAME.BAF | 34012688 | 26940 | 512x240
+layer | 33977468 | 1076 | 34039632 | 16044 | 33931320
+layer | 33979056 | 1076 | 34055680 | 4327 | 33931320
+layer | 33991760 | 1076 | 34060016 | 1361 | 33931320
+layer | 33993348 | 1076 | 34061392 | 5842 | 33931320
+layer | 33994936 | 1076 | 34067248 | 3829 | 33931320
+layer | 33996524 | 1076 | 34071088 | 2742 | 33931320
+view | View 2 | GAME.BAF | 34073840 | 26992 | 512x240
+layer | 33980644 | 1076 | 34100848 | 14161 | 33938440
+layer | 33982232 | 1076 | 34115024 | 5092 | 33938440
+layer | 33983820 | 1076 | 34120128 | 4411 | 33938440
+layer | 33985408 | 1076 | 34124544 | 1587 | 33938440
+layer | 33998112 | 1076 | 34126144 | 1422 | 33938440
+view | View 3 | GAME.BAF | 34127568 | 25868 | 512x240
+layer | 33986996 | 1076 | 34153440 | 13446 | 33949124
+layer | 33988584 | 1076 | 34166896 | 1914 | 33949124
+layer | 33990172 | 1076 | 34168816 | 2018 | 33949124
+layer | 33999700 | 1076 | 34170848 | 3671 | 33949124
+layer | 34001288 | 1076 | 34174528 | 168 | 33949124
+view | View 4 | GAME.BAF | 34174704 | 27340 | 512x240
+layer | 33973940 | 1076 | 34202048 | 13707 | 33972812
+layer | 33975528 | 1076 | 34215760 | 13676 | 33972812
+view | View 5 | GAME.BAF | 34229440 | 27340 | 512x240
+# Vancouver Island: Wild Things
+view | View 1 | GAME.BAF | 22116128 | 19928 | 512x240
+# Vancouver Island: Raven Lunatics
+view | View 1 | GAME.BAF | 35151536 | 29124 | 512x240
+layer | 35140148 | 1076 | 35180672 | 16188 | 35113740
+view | View 2 | GAME.BAF | 35196864 | 24708 | 512x240
+view | View 3 | GAME.BAF | 35221584 | 23288 | 512x240
+view | View 4 | GAME.BAF | 35244880 | 20064 | 512x240
+# The crossroads nobody visits
+view | View 1 | GAME.BAF | 33630928 | 18496 | 512x240
+view | View 2 | GAME.BAF | 33649440 | 17992 | 512x240
+view | View 3 | GAME.BAF | 33667440 | 19928 | 512x240
+view | View 4 | GAME.BAF | 33687376 | 18996 | 512x240
+# Golf test levels
+view | Test grid | GAME.BAF | 28433840 | 28924 | 512x240
+view | Rough hole, view 1 | GAME.BAF | 28746304 | 27972 | 512x240
+view | Rough hole, view 2 | GAME.BAF | 28774288 | 26800 | 512x240
+view | Rough hole, view 3 | GAME.BAF | 28801104 | 26636 | 512x240
+view | Rough hole, view 4 | GAME.BAF | 28827744 | 26312 | 512x240
+view | Rough hole, view 5 | GAME.BAF | 28854064 | 29668 | 512x240
+view | Rough hole, view 6 | GAME.BAF | 28883744 | 27724 | 512x240
+# Country maps
+view | Kenya | GAME.BAF | 33275072 | 19892 | 512x240
+layer | 33253724 | 1076 | 33294976 | 2928 | 33250100
+layer | 33255312 | 1076 | 33297920 | 6620 | 33250100
+layer | 33256900 | 1076 | 33304544 | 6181 | 33250100
+layer | 33258488 | 1076 | 33310736 | 1287 | 33250100
+layer | 33260076 | 1076 | 33312032 | 7130 | 33250100
+layer | 33262164 | 1076 | 33319168 | 298 | 33250100
+layer | 33263752 | 1076 | 33319472 | 286 | 33250100
+view | Tasmania | GAME.BAF | 17016512 | 19204 | 512x240
+layer | 16995168 | 1076 | 17035728 | 3577 | 16991352
+layer | 16996756 | 1076 | 17039312 | 7221 | 16991352
+layer | 16998344 | 1076 | 17046544 | 6450 | 16991352
+layer | 16999932 | 1076 | 17053008 | 1401 | 16991352
+layer | 17001520 | 1076 | 17054416 | 5684 | 16991352
+layer | 17003608 | 1076 | 17060112 | 371 | 16991352
+layer | 17005196 | 1076 | 17060496 | 399 | 16991352
+view | Iceland | GAME.BAF | 30127472 | 18624 | 512x240
+layer | 30106120 | 1076 | 30146112 | 3554 | 30102324
+layer | 30107708 | 1076 | 30149680 | 7786 | 30102324
+layer | 30109296 | 1076 | 30157472 | 6204 | 30102324
+layer | 30110884 | 1076 | 30163680 | 1362 | 30102324
+layer | 30112472 | 1076 | 30165056 | 5666 | 30102324
+layer | 30114560 | 1076 | 30170736 | 338 | 30102324
+layer | 30116148 | 1076 | 30171088 | 309 | 30102324
+view | Egypt | GAME.BAF | 22930800 | 18156 | 512x240
+layer | 22909448 | 1076 | 22948960 | 3504 | 22908936
+layer | 22911036 | 1076 | 22952480 | 8726 | 22908936
+layer | 22912624 | 1076 | 22961216 | 4893 | 22908936
+layer | 22914212 | 1076 | 22966112 | 1293 | 22908936
+layer | 22915800 | 1076 | 22967408 | 5393 | 22908936
+layer | 22917888 | 1076 | 22972816 | 324 | 22908936
+layer | 22919476 | 1076 | 22973152 | 302 | 22908936
+view | Colombia | GAME.BAF | 19679312 | 18776 | 512x240
+layer | 19657224 | 1076 | 19698096 | 4665 | 19653428
+layer | 19658812 | 1076 | 19702768 | 7524 | 19653428
+layer | 19660400 | 1076 | 19710304 | 8669 | 19653428
+layer | 19661988 | 1076 | 19718976 | 1202 | 19653428
+layer | 19663576 | 1076 | 19720192 | 5543 | 19653428
+layer | 19665664 | 1076 | 19725744 | 333 | 19653428
+layer | 19667252 | 1076 | 19726080 | 339 | 19653428
+view | Belize | GAME.BAF | 19044096 | 18404 | 512x240
+layer | 19022344 | 1076 | 19062512 | 3556 | 19018548
+layer | 19023932 | 1076 | 19066080 | 7725 | 19018548
+layer | 19025520 | 1076 | 19073808 | 6209 | 19018548
+layer | 19027108 | 1076 | 19080032 | 1333 | 19018548
+layer | 19028696 | 1076 | 19081376 | 6528 | 19018548
+layer | 19030784 | 1076 | 19087920 | 395 | 19018548
+layer | 19032372 | 1076 | 19088320 | 353 | 19018548
+view | Vancouver Island | GAME.BAF | 19367920 | 19856 | 512x240
+layer | 19345928 | 1076 | 19387792 | 7800 | 19341956
+layer | 19347516 | 1076 | 19395600 | 6498 | 19341956
+layer | 19349104 | 1076 | 19402112 | 6483 | 19341956
+layer | 19350692 | 1076 | 19408608 | 1368 | 19341956
+layer | 19352280 | 1076 | 19409984 | 6124 | 19341956
+layer | 19354044 | 1076 | 19416112 | 350 | 19341956
+layer | 19355632 | 1076 | 19416464 | 352 | 19341956
+# The Comvee and the menus
+view | Game Select | GAME.BAF | 20092992 | 17604 | 512x240
+layer | 20045268 | 1076 | 20110608 | 2194 | 20021160
+layer | 20066560 | 1076 | 20112816 | 428 | 20021160
+layer | 20068148 | 1076 | 20113248 | 450 | 20021160
+view | The Comvee | GAME.BAF | 20113712 | 17988 | 512x240
+layer | 20030652 | 1076 | 20131712 | 2995 | 20019976
+layer | 20032240 | 1076 | 20134720 | 3792 | 20019976
+layer | 20046856 | 1076 | 20138528 | 2318 | 20019976
+layer | 20069736 | 1076 | 20140848 | 449 | 20019976
+layer | 20071324 | 1076 | 20141312 | 414 | 20019976
+view | Postcard Wall | GAME.BAF | 20141728 | 18480 | 512x240
+layer | 20048444 | 1076 | 20160224 | 2351 | 20020568
+layer | 20072912 | 1076 | 20162576 | 394 | 20020568
+layer | 20074500 | 1076 | 20162976 | 294 | 20020568
+layer | 20081028 | 1076 | 20163280 | 5448 | 20020568
+view | World Map | GAME.BAF | 20168736 | 19832 | 512x240
+layer | 20033828 | 1076 | 20188576 | 2952 | 20021752
+layer | 20035416 | 1076 | 20191536 | 4632 | 20021752
+layer | 20037004 | 1076 | 20196176 | 3335 | 20021752
+layer | 20038592 | 1076 | 20199520 | 3394 | 20021752
+layer | 20040180 | 1076 | 20202928 | 2918 | 20021752
+layer | 20041768 | 1076 | 20205856 | 4365 | 20021752
+layer | 20043356 | 1076 | 20210224 | 6976 | 20021752
+layer | 20077676 | 1076 | 20217216 | 331 | 20021752
+layer | 20079264 | 1076 | 20217552 | 331 | 20021752
+view | Options | GAME.BAF | 20217888 | 18560 | 512x240
+layer | 20076088 | 1076 | 20236464 | 441 | 20025228
+view | Title, New Game | GAME.BAF | 23234704 | 28496 | 512x240
+layer | 23217040 | 1076 | 23263216 | 687 | 23207992
+view | Title, Load Game | GAME.BAF | 23263904 | 28268 | 512x240
+layer | 23218628 | 1076 | 23292176 | 664 | 23208584
+view | Title, Password | GAME.BAF | 23292848 | 28452 | 512x240
+layer | 23220216 | 1076 | 23321312 | 643 | 23209176
+view | Password | GAME.BAF | 23321968 | 27592 | 512x240
+layer | 23211864 | 1076 | 23349568 | 1167 | 23210092
+layer | 23213452 | 1076 | 23350736 | 1381 | 23210092
+layer | 23215452 | 1076 | 23352128 | 1168 | 23210092
+layer | 23221804 | 1076 | 23353312 | 329 | 23210092
+layer | 23223392 | 1076 | 23353648 | 255 | 23210092
+view | Legal Screen | GAME.BAF | 38913360 | 28832 | 512x240
+view | The End | GAME.BAF | 38942208 | 29528 | 512x240
+# Postcards
+view | The Nightwalkers | GAME.BAF | 20236912 | 19816 | 512x240
+view | Another Vine Mess | GAME.BAF | 20256736 | 18536 | 512x240
+view | After the Nile Crocodile | GAME.BAF | 20275280 | 18736 | 512x240
+view | Don't Be Gull-able | GAME.BAF | 20294032 | 19624 | 512x240
+view | Savannah Snarl | GAME.BAF | 20313664 | 19200 | 512x240
+view | In a Stalactite Spot | GAME.BAF | 20332880 | 18556 | 512x240
+view | Wild Things | GAME.BAF | 20351440 | 18612 | 512x240
+view | Monkey Tales | GAME.BAF | 20370064 | 19860 | 512x240
+view | Grin and Capybara It | GAME.BAF | 20389936 | 18872 | 512x240
+view | Sphinx Jinx | GAME.BAF | 20408816 | 18604 | 512x240
+view | Geyser Golf | GAME.BAF | 20427424 | 19096 | 512x240
+view | Bamboo Baffle | GAME.BAF | 20446528 | 19564 | 512x240
+view | Cover Your Tracks | GAME.BAF | 20466096 | 18948 | 512x240
+view | Raven Lunatics | GAME.BAF | 20485056 | 19400 | 512x240
+# Cards for winning and losing
+view | We Win! (Donnie) | GAME.BAF | 32945216 | 27680 | 512x240
+view | We Win! (Eliza) | GAME.BAF | 34823344 | 27012 | 512x240
+view | Start Over! (Nile) | GAME.BAF | 34796192 | 27148 | 512x240
+view | Start Over! (Raven) | GAME.BAF | 35264960 | 27148 | 512x240
+view | Start Over! (Savannah) | GAME.BAF | 35986784 | 27724 | 512x240
+
+@ Music | Played here from the notes and instruments on your disc. The game adds an echo to some of it.
+# Kenya
+tune | Savannah Snarl | GAME.BAF | 13717504 | 13821952 | 13727744
+tune | Bamboo Baffle | GAME.BAF | 7501824 | 7620608 | 7510016
+# Tasmania
+tune | In a Stalactite Spot | GAME.BAF | 14190592 | 14292992 | 14196736
+tune | Cover Your Tracks | GAME.BAF | 8998912 | 9101312 | 9003008
+# Iceland
+tune | Don't Be Gull-able | GAME.BAF | 10848256 | 10938368 | 10854400
+tune | Geyser Golf | GAME.BAF | 9973760 | 10061824 | 9986048
+# Egypt
+tune | After the Nile Crocodile | GAME.BAF | 12779520 | 12851200 | 12789760
+tune | Sphinx Jinx | GAME.BAF | 11472896 | 11819008 | 11716608
+# Colombia
+tune | Another Vine Mess | GAME.BAF | 15677440 | 15730688 | 15685632
+tune | Grin and Capybara It | GAME.BAF | 10489856 | 10559488 | 10502144
+# Belize
+tune | The Nightwalkers | GAME.BAF | 16003072 | 16062464 | 16017408
+tune | The Nightwalkers, Take Two | GAME.BAF | 16009216 | 16062464 | 16017408 | Filed as WALB, on the same instruments.
+tune | Monkey Tales | GAME.BAF | 12560384 | 12640256 | 12568576
+# Vancouver Island
+tune | Wild Things | GAME.BAF | 16461824 | 16566272 | 16467968 | The disc files it as WT120.
+tune | Raven Lunatics | GAME.BAF | 13244416 | 13711360 | 13647872
+# Menus
+tune | The Comvee | GAME.BAF | 8669184 | 8773632 | 8679424
+tune | Title Tune | GAME.BAF | 15589376 | 15659008 | 15591424 | Filed with the title screen. We found nothing that plays it there.
+# Seven animals, one drum
+tune | Bongo | GAME.BAF | 8138752 | 8192000 | 8142848 | All seven are the same bongo drums, filed under the seven animals who wait for you.
+tune | Tasmanian Tiger | GAME.BAF | 15323136 | 15376384 | 15327232
+tune | Arctic Fox | GAME.BAF | 9707520 | 9760768 | 9711616
+tune | Lion | GAME.BAF | 12027904 | 12081152 | 12032000
+tune | Tamarin | GAME.BAF | 14657536 | 14710784 | 14661632
+tune | Tapir | GAME.BAF | 14923776 | 14977024 | 14927872
+tune | Marmot | GAME.BAF | 12294144 | 12347392 | 12298240
+
+@ Sounds | Every sound effect on the disc, a pad each.
+# Levels
+kit | Savannah Snarl | GAME.BAF | 14186496 | 13828096
+kit | Bamboo Baffle | GAME.BAF | 8007680 | 7626752
+kit | In a Stalactite Spot | GAME.BAF | 14653440 | 14299136
+kit | Cover Your Tracks | GAME.BAF | 9498624 | 9105408
+kit | Don't Be Gull-able | GAME.BAF | 11325440 | 10944512
+kit | Geyser Golf | GAME.BAF | 10483712 | 10067968
+kit | After the Nile Crocodile | GAME.BAF | 13240320 | 12857344
+kit | Sphinx Jinx | GAME.BAF | 11712512 | 11481088
+kit | Another Vine Mess | GAME.BAF | 15998976 | 15736832
+kit | Grin and Capybara It | GAME.BAF | 10844160 | 10565632
+kit | The Nightwalkers | GAME.BAF | 16455680 | 16068608
+kit | Monkey Tales | GAME.BAF | 12775424 | 12646400
+kit | Wild Things | GAME.BAF | 16803840 | 16572416
+kit | Raven Lunatics | GAME.BAF | 13643776 | 13252608
+# Country maps
+kit | Kenya | GAME.BAF | 12023808 | 11825152
+kit | Tasmania | GAME.BAF | 15319040 | 15190016
+kit | Iceland | GAME.BAF | 11468800 | 11329536
+kit | Egypt | GAME.BAF | 9703424 | 9502720
+kit | Colombia | GAME.BAF | 8665088 | 8507392
+kit | Belize | GAME.BAF | 8134656 | 8011776
+kit | Vancouver Island | GAME.BAF | 8503296 | 8411136
+# Menus
+kit | The Comvee | GAME.BAF | 8994816 | 8779776
+kit | Title Screen | GAME.BAF | 15673344 | 15665152
+# Filed under the animals
+kit | Bongo | GAME.BAF | 8407040 | 8196096
+kit | Tasmanian Tiger | GAME.BAF | 15583232 | 15380480
+kit | Arctic Fox | GAME.BAF | 9967616 | 9764864
+kit | Lion | GAME.BAF | 12288000 | 12085248
+kit | Tamarin | GAME.BAF | 14917632 | 14714880
+kit | Tapir | GAME.BAF | 15183872 | 14981120
+kit | Marmot | GAME.BAF | 12554240 | 12351488
+
+@ Voices | All 128 voice lines. A (?) means we are not sure of the words.
+# Eliza on the savannah
+voice | Don't let them get any closer! | XA/XA1.XA | 0
+voice | I wish I had bamboo to hide in. | XA/XA1.XA | 1
+voice | Those are wild dogs. I hear they're... | XA/XA1.XA | 2 | Those are wild dogs. I hear they're kind of dangerous.
+voice | Go as fast as you can, Kitala! | XA/XA1.XA | 3
+voice | I'll never let you put my friend in a... | XA/XA1.XA | 4 | I'll never let you put my friend in a cage!
+voice | It looks like I'll blend in around here. | XA/XA1.XA | 5
+voice | Hey, this is cool! | XA/XA1.XA | 6
+voice | You can't see me, you can't see me. | XA/XA1.XA | 7
+voice | Oh no! There's the main poacher! | XA/XA1.XA | 8
+voice | There's Kip, he's mean! | XA/XA1.XA | 9
+voice | Oh no, there's Kip's henchman... | XA/XA1.XA | 10 | Oh no, there's Kip's henchman, Biederman!
+voice | There's Biederman! I better stay away... | XA/XA1.XA | 11 | There's Biederman! I better stay away from him.
+voice | I'm going to have to pick up all this... | XA/XA1.XA | 12 | I'm going to have to pick up all this charcoal or we'll be stuck here.
+voice | Do I have to pick up every piece? | XA/XA1.XA | 13
+voice | I hope those poachers aren't nearby. | XA/XA1.XA | 14
+voice | Come on, Kitala! The charcoal is gone! | XA/XA1.XA | 15
+voice | Better charcoal up here, Kitala! | XA/XA1.XA | 16
+voice | Don't look back, Kitala! | XA/XA2.XA | 8
+voice | Oh no, now I have to start over! | XA/XA2.XA | 9
+# Poachers
+voice | You can't outrun me for long, kiddie... | XA/XA1.XA | 17 | You can't outrun me for long, kiddie! (?)
+voice | That kid has most of the charcoal... | XA/XA1.XA | 18 | That kid has most of the charcoal. I'd better move on.
+voice | Tell me where that bongo is! | XA/XA1.XA | 19
+voice | Hey, little girl! Come back here! | XA/XA1.XA | 20
+voice | You're fast for a kid! | XA/XA1.XA | 21
+voice | She can carry a lot. I should move... | XA/XA1.XA | 22 | She can carry a lot. I should move on, I guess. (?)
+voice | Kip would want me to bait another... | XA/XA1.XA | 23 | Kip would want me to bait another trail now!
+voice | You're that little Thornberry! Stop! | XA/XA3.XA | 22
+voice | Come back, I only want to talk. | XA/XA3.XA | 23
+voice | Curse that girl! I'd better go bait... | XA/XA3.XA | 24 | Curse that girl! I'd better go bait another trail! (?)
+voice | Hey! I've got some bongo chow for ya... | XA/XA3.XA | 29 | Hey! I've got some bongo chow for ya! Yum yum!
+voice | Hey, where'd she go? | XA/XA3.XA | 31
+# Wild dogs
+voice | (Growling) | XA/XA1.XA | 24
+voice | We know a trick. Come here, we'll... | XA/XA1.XA | 25 | We know a trick. Come here, we'll show it to you.
+voice | Where are you? Come back and take us... | XA/XA1.XA | 26 | Where are you? Come back and take us for a walk!
+voice | She disappeared like she was a zebra... | XA/XA1.XA | 27 | She disappeared like she was a zebra or something.
+voice | Is somebody's stomach growling? Nah... | XA/XA1.XA | 28 | Is somebody's stomach growling? Nah, that's me.
+voice | Let's play fetch! | XA/XA1.XA | 29
+voice | You look hungry. Care for a bite? | XA/XA1.XA | 30
+voice | Better slow down, you might trip. | XA/XA1.XA | 31
+# Near water
+voice | Wait for me! | XA/XA2.XA | 0
+voice | Here I come! | XA/XA2.XA | 1
+voice | Up we go! | XA/XA2.XA | 3
+voice | Phew! Made it! | XA/XA2.XA | 5
+voice | That was close. | XA/XA2.XA | 6
+voice | I'd better be careful. I don't want... | XA/XA2.XA | 7 | I'd better be careful. I don't want to fall in.
+voice | Oh no! I fell in! | XA/XA2.XA | 10
+voice | Oops, I'm in the Nile for a while! | XA/XA2.XA | 11
+voice | This is no time for a dip! | XA/XA2.XA | 12
+voice | Oh no! A croc got us! | XA/XA2.XA | 13
+voice | Oh, he put the bite on us that time! | XA/XA2.XA | 14
+voice | That was close. (Another take) | XA/XA2.XA | 15
+voice | I don't want them to get too close. | XA/XA2.XA | 16
+voice | Those crocodiles could be trouble! | XA/XA2.XA | 17
+voice | I have to get to the sandbar! | XA/XA2.XA | 18
+voice | Where's a turtle when you need one? | XA/XA2.XA | 19
+voice | Hey, stop it! | XA/XA2.XA | 20
+# Playing golf
+voice | I hope I can do that every time! | XA/XA2.XA | 21
+voice | Not many left! | XA/XA2.XA | 22
+voice | I almost have them all. | XA/XA2.XA | 23
+voice | Hey, the ice is rumbling! | XA/XA2.XA | 24
+voice | I feel a geyser coming. | XA/XA2.XA | 25
+voice | I can feel a geyser coming beneath my... | XA/XA2.XA | 26 | I can feel a geyser coming beneath my feet!
+voice | No ifs, ands or putts about that hole! | XA/XA3.XA | 15
+voice | I think there's a really big mole... | XA/XA3.XA | 16 | I think there's a really big mole under the ice, or the geyser is about to erupt!
+# Teasing at the river
+voice | How's the water? | XA/XA2.XA | 27
+voice | Sure you're going the right way? | XA/XA2.XA | 28
+voice | Enjoy jumping puddles? | XA/XA2.XA | 29
+voice | You're gonna make a big splash around... | XA/XA2.XA | 30 | You're gonna make a big splash around here.
+voice | Bombs away! | XA/XA2.XA | 31
+# Whistles and vines
+voice | Your whistle sounds like it's wearing... | XA/XA2.XA | 4 | Your whistle sounds like it's wearing out.
+voice | Where did you learn to whistle like... | XA/XA3.XA | 1 | Where did you learn to whistle like that? It's fascinating!
+voice | Let's go up here, where I can hear... | XA/XA3.XA | 2 | Let's go up here, where I can hear your whistle better.
+voice | Oh no, I slipped! | XA/XA3.XA | 3
+voice | Yikes, I'm going to fall! | XA/XA3.XA | 4
+# Eliza in the dark
+voice | It's so dark in here. | XA/XA3.XA | 5
+voice | This is like being in a cave! | XA/XA3.XA | 6
+voice | I hope I don't trip over anything! | XA/XA3.XA | 7
+voice | I can barely see my hand in front of... | XA/XA3.XA | 8 | I can barely see my hand in front of my face! At least I hope that's my hand.
+voice | Hello? My name is Eliza. Who are you? | XA/XA3.XA | 9
+voice | Who are you? Where are you? | XA/XA3.XA | 10
+voice | Just a few more and I'll be through. | XA/XA3.XA | 11
+voice | I'm down to just a few more of these... | XA/XA3.XA | 12 | I'm down to just a few more of these practical jokers.
+voice | One more, and I'm done. | XA/XA3.XA | 13
+voice | Phew, I'm down to the last one. | XA/XA3.XA | 14
+# Voices in the dark
+voice | (A scream) | XA/XA3.XA | 17
+voice | (Laughing) | XA/XA3.XA | 18
+voice | You might as well give up. You'll... | XA/XA3.XA | 19 | You might as well give up. You'll never find the gemstones.
+voice | You'll learn to like the darkness in... | XA/XA3.XA | 20 | You'll learn to like the darkness in a couple of months or so.
+voice | Careful you don't stub your toe in... | XA/XA3.XA | 21 | Careful you don't stub your toe in the dark.
+voice | You might as well give up. You'll... | XA/XA3.XA | 25 | You might as well give up. You'll never find the gemstones. (Another voice)
+voice | If you had one of the gems you could... | XA/XA3.XA | 26 | If you had one of the gems you could see in here. But you don't!
+voice | You'll learn to like the darkness in... | XA/XA3.XA | 27 | You'll learn to like the darkness in a couple of months or so. (Another voice)
+voice | Careful you don't stub your toe in... | XA/XA3.XA | 28 | Careful you don't stub your toe in the dark. (Another voice)
+voice | We were just kidding! | XA/LONGXA.XA | 6
+voice | Can't you take a joke? | XA/LONGXA.XA | 7
+voice | Can't you take a joke? (Another voice) | XA/LONGXA.XA | 8
+# Darwin
+voice | Goodness! They don't look very clean... | XA/XA2.XA | 2 | Goodness! They don't look very clean, do they?
+voice | I just know I'll be a mess before... | XA/XA3.XA | 0 | I just know I'll be a mess before this is over!
+voice | How will I ever get across now? There... | XA/LONGXA.XA | 5 | How will I ever get across now? There are more swamp hogs all the time! They do seem to be following a pattern, though. If I learn it and watch my timing, perhaps I can get past them.
+voice | Meet you on the other side, Eliza! | XA/LONGXA.XA | 14
+voice | Well, we monkeys don't usually let... | XA/LONGXA.XA | 30 | Well, we monkeys don't usually let this get around, but you could put tree sap on your hands. Then you'd have a better grip when you swing through branches. We call it... monkey gloves.
+# Looking for tracks
+voice | There's still some tracks left! | XA/LONGXA.XA | 1
+voice | As soon as I get these last tracks... | XA/LONGXA.XA | 2 | As soon as I get these last tracks, it'll be a clean sweep!
+voice | I hope the devils don't find the... | XA/LONGXA.XA | 3 | I hope the devils don't find the tiger before I do!
+voice | If the devils get to the tiger first... | XA/LONGXA.XA | 4 | If the devils get to the tiger first, he may really become extinct.
+# The devils, backward
+voice | Bye! (?) | XA/LONGXA.XA | 19
+voice | (A yell) | XA/LONGXA.XA | 20
+voice | Here now, come back you! | XA/LONGXA.XA | 21
+voice | Run you can, but hide you cannot! | XA/LONGXA.XA | 22
+voice | Cover you forever we knew the eagle... | XA/LONGXA.XA | 23 | Cover you forever we knew the eagle could not. (?)
+voice | Up what goes, down must come. | XA/LONGXA.XA | 24
+voice | Forever up there you can't stay! | XA/LONGXA.XA | 25
+voice | Fly if you were meant to, wings you... | XA/LONGXA.XA | 26 | Fly if you were meant to, wings you would have had. (?)
+voice | In range, back you are now. | XA/LONGXA.XA | 27
+voice | Back down to Earth, what brought you... | XA/LONGXA.XA | 28 | Back down to Earth, what brought you? (?)
+voice | To our level, back down you are. | XA/LONGXA.XA | 29
+# The Nile lion
+voice | We can't swim across here, we have to... | XA/LONGXA.XA | 9 | We can't swim across here, we have to jump across on the logs and turtles. Don't worry, the logs won't mind.
+voice | Those vultures are sneaky, they'll... | XA/LONGXA.XA | 10 | Those vultures are sneaky, they'll try to knock us into the water where the crocs are!
+voice | Those crocs are the most dangerous... | XA/LONGXA.XA | 11 | Those crocs are the most dangerous things around here! At least since I retired.
+voice | We have to stay away from those... | XA/LONGXA.XA | 12 | We have to stay away from those crocs! They look slow on land but they're speedy in the water.
+voice | Those softshell turtles are tougher... | XA/LONGXA.XA | 13 | Those softshell turtles are tougher than they look. Their shells are thick and leathery and give 'em a lot of protection, most anything will bounce off them.
+# Conversations
+voice | Excuse me, but aren't you a bongo... | XA/LONGXA.XA | 17 | Excuse me, but aren't you a bongo? Yes, I am. But who are you? My name's Eliza. My name's Kitala. And I'm lost. (And on from there.)
+voice | Charcoal, my favorite! No, Kitala! We... | XA/LONGXA.XA | 15 | Charcoal, my favorite! No, Kitala! We can't stay here, the poachers will find us!
+voice | Time to set out the charcoal in a... | XA/LONGXA.XA | 16 | Time to set out the charcoal in a line down the trail. Why are we doing this? It's because the bongos like to eat charcoal.
+voice | Hi, my name's Eliza. Hello. You're... | XA/LONGXA.XA | 18 | Hi, my name's Eliza. Hello. You're very well spoken for someone without stripes. (Eliza meets the zebra.)
+voice | Excuse me! Hello? What's this? A... | XA/LONGXA.XA | 0 | Excuse me! Hello? What's this? A chimp in the bamboo forest? (Darwin finds Kitala's herd.)
+voice | Had you fooled! You should've seen... | XA/LONGXA.XA | 31 | Had you fooled! You should've seen yourself. That wasn't funny, you were scaring me.
+voice | Welcome to the grasslands. Not much... | XA/XA3.XA | 30 | Welcome to the grasslands. Not much chance for camouflage out here.
+
+@ Pictures | The small ones: icons, puffs of steam, and the pieces of the menus.
+# Icons and effects
+tim | Acacia Branch | GAME.BAF | 48 | 976 | What Eliza hides behind on the savannah.
+tim | Banana | GAME.BAF | 409648 | 704
+tim | Fish | GAME.BAF | 3891248 | 832
+tim | Fruit | GAME.BAF | 4069424 | 320
+tim | Gem | GAME.BAF | 4141104 | 320
+tim | Whistle | GAME.BAF | 7225392 | 320
+tim | Golf Score | GAME.BAF | 5497056 x12 | 9088 | The numbers and the word for your golf score.
+tim | Geyser | GAME.BAF | 4163712 x6 | 12408 | Six frames of water.
+tim | Steam | GAME.BAF | 6471808 x6 | 3192 | Six frames of steam.
+# The loading screen
+view | Loading | GAME.BAF | 16892300 | 18340 | 512x240
+tim | Continue | GAME.BAF | 16910640 | 2112
+# A menu that is never drawn
+tim | Green Panel | GAME.BAF | 16875380 4bit 0 0 32 32 192 0 | 16916 | The game gets 28 of these pieces ready, but we found nothing that draws them.
+tim | Gold Frame 1 | GAME.BAF | 16875380 4bit 64 0 4 16 224 1 | 16916
+tim | Gold Frame 2 | GAME.BAF | 16875380 4bit 52 0 4 16 192 1 | 16916
+tim | Gold Frame 3 | GAME.BAF | 16875380 4bit 40 0 4 16 208 0 | 16916
+tim | Gold Frame 4 | GAME.BAF | 16875380 4bit 76 0 4 16 208 2 | 16916
+tim | Gold Frame 5 | GAME.BAF | 16875380 4bit 80 0 4 16 224 2 | 16916
+tim | Gold Frame 6 | GAME.BAF | 16875380 4bit 56 0 4 16 208 1 | 16916
+tim | Gold Frame 7 | GAME.BAF | 16875380 4bit 116 0 4 16 224 3 | 16916
+tim | Gold Frame 8 | GAME.BAF | 16875380 4bit 120 0 4 16 160 4 | 16916
+tim | Gold Line | GAME.BAF | 16875380 4bit 156 0 4 4 160 5 | 16916
+tim | Thin Frame 1 | GAME.BAF | 16875380 4bit 160 0 2 3 208 5 | 16916
+tim | Thin Frame 2 | GAME.BAF | 16875380 4bit 176 0 1 3 192 6 | 16916
+tim | Thin Frame 3 | GAME.BAF | 16875380 4bit 168 0 2 3 160 6 | 16916
+tim | Thin Frame 4 | GAME.BAF | 16875380 4bit 60 0 2 4 176 5 | 16916
+tim | Thin Frame 5 | GAME.BAF | 16875380 4bit 124 0 2 4 192 5 | 16916
+tim | Thin Frame 6 | GAME.BAF | 16875380 4bit 164 0 2 3 224 5 | 16916
+tim | Thin Frame 7 | GAME.BAF | 16875380 4bit 180 0 1 3 208 6 | 16916
+tim | Thin Frame 8 | GAME.BAF | 16875380 4bit 172 0 2 3 176 6 | 16916
+tim | Left Arrow | GAME.BAF | 16875380 4bit 136 0 5 10 192 4 | 16916
+tim | Right Arrow | GAME.BAF | 16875380 4bit 144 0 5 10 208 4 | 16916
+tim | Down Arrow | GAME.BAF | 16875380 4bit 100 0 5 13 192 3 | 16916
+tim | Up Arrow | GAME.BAF | 16875380 4bit 44 0 5 14 224 0 | 16916
+tim | Square | GAME.BAF | 16875380 4bit 92 0 5 13 176 3 | 16916
+tim | Circle | GAME.BAF | 16875380 4bit 108 0 5 13 208 3 | 16916
+tim | Cross | GAME.BAF | 16875380 4bit 68 0 5 13 192 2 | 16916
+tim | Triangle | GAME.BAF | 16875380 4bit 84 0 5 13 160 3 | 16916
+tim | Grey Block | GAME.BAF | 16875380 4bit 152 0 4 9 224 4 | 16916
+tim | Pointer | GAME.BAF | 16875380 4bit 128 0 5 11 176 4 | 16916
+tim | Letters | GAME.BAF | 16875380 8bit 32 0 8 16 0 32 | 16916
+
+@ Files | What the disc is made of, and what this page has no way to show.
+# On the disc
+file | SYSTEM.CNF | 70 bytes | Tells the PlayStation which file is the game.
+file | SLUS_011.28 | 506 KB | The game itself: the code every level shares. The letters it writes with are drawn from MAIN.WDL, in GAME.BAF.
+file | GAME.BAF | 39.5 MB | 322 files in one. 130 with models and small pictures, 46 levels, 24 tunes, 53 banks of sounds, 15 pieces of code and one list of names.
+file | BIN | 14 files | The code of each level, a second time. GAME.BAF has it too.
+file | FMV | 27 files | The movies. They are most of the disc.
+file | XA | 4 files | The voice lines, 32 at once in each file, a slice of each in turn.
+file | ZZZ.ZZZ | 25 MB | A second copy of the first Kenya movie. It seems to be there only to take up room at the end of the disc.
+# Inside GAME.BAF
+file | Level layouts | 46 levels | Where everything stands, where you can walk, where the cameras are and what sets things off. The Places come out of these files, but the rest is numbers.
+file | Level code | 15 files | What makes each level do what it does.
+file | The letters | in MAIN.WDL | The font the game writes with, packed in a way of its own. It isn't shown here yet.
+file | SLUS_01128.XMAP | 293 KB | The developers' own list of names for the game's code, from an older build. They probably never meant to leave it on the disc.

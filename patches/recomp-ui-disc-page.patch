@@ -1,0 +1,2687 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 73e5da1..f65d335 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -248,6 +248,20 @@ if(BUILD_TESTING)
+     endif()
+     add_test(NAME recomp-ui-psx-xa COMMAND $<TARGET_FILE:recomp-ui-psx-xa-test>)
+ 
++    # The index of what is where on a title's disc.
++    add_executable(recomp-ui-disc-index-test tests/launcher_disc_index_test.cpp src/common/launcher_disc_index.cpp)
++    target_include_directories(recomp-ui-disc-index-test PRIVATE src/common)
++    add_test(NAME recomp-ui-disc-index COMMAND $<TARGET_FILE:recomp-ui-disc-index-test>)
++
++    # Movies and small pictures off a PS1 disc: all made up here, no game data.
++    add_executable(recomp-ui-psx-str-test tests/psx_str_test.c src/consoles/psx/psx_str.c
++        src/consoles/psx/psx_tim.c src/consoles/psx/psx_disc_art.c)
++    target_include_directories(recomp-ui-psx-str-test PRIVATE src/consoles/psx)
++    if(NOT WIN32)
++        target_link_libraries(recomp-ui-psx-str-test PRIVATE m)
++    endif()
++    add_test(NAME recomp-ui-psx-str COMMAND $<TARGET_FILE:recomp-ui-psx-str-test>)
++
+     # A PS1 sound bank and a tune, both made up here.
+     add_executable(recomp-ui-psx-vab-test tests/psx_vab_test.c src/consoles/psx/psx_vab.c
+         src/consoles/psx/psx_xa.c src/consoles/psx/psx_disc_art.c)
+diff --git a/recomp_ui.cmake b/recomp_ui.cmake
+index 6be8563..af40e28 100644
+--- a/recomp_ui.cmake
++++ b/recomp_ui.cmake
+@@ -234,6 +234,7 @@ function(recomp_target_launcher_ui TGT)
+         ${RUI_SRC}/common/launcher_launch_options.c
+         ${RUI_SRC}/common/launcher_mod_text_path.c
+         ${RUI_SRC}/common/launcher_i18n.cpp
++        ${RUI_SRC}/common/launcher_disc_index.cpp  # what is where on the title's disc ([disc])
+         ${RUI_SRC}/common/launcher_mod_visibility.c # which mod features/packages the player sees
+         # color emoji for chat: scanner + per-platform rasterizers (each
+         # provider compiles to nothing where its platform/deps are absent)
+@@ -250,6 +251,8 @@ function(recomp_target_launcher_ui TGT)
+         ${RUI_SRC}/consoles/psx/psx_model_3dactor.c # ...one file for each game's model format
+         ${RUI_SRC}/consoles/psx/psx_xa.c           # sounds read from the player's disc ([finds] sound)
+         ${RUI_SRC}/consoles/psx/psx_vab.c          # ...and its sound banks and sequenced music
++        ${RUI_SRC}/consoles/psx/psx_str.c          # movies read from the player's disc ([disc])
++        ${RUI_SRC}/consoles/psx/psx_tim.c          # ...and small pictures and cut-out layers
+         ${RUI_SRC}/consoles/psx/psx_start_from.cpp # "Start from": a title's save states
+         ${RUI_SRC}/consoles/psx/psx_binds.c        # PSX-native keybind persistence bridge
+         ${RUI_SRC}/consoles/psx/psx_kb_profiles.c  # PSX adapter of the named keyboard profiles
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 2d76fc8..866a4bc 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -42,6 +42,9 @@
+ #include "consoles/psx/psx_disc_art.h" // pictures read from the player's disc ([map] card)
+ #include "consoles/psx/psx_model.h"    // 3D models read from the player's disc ([finds] model)
+ #include "consoles/psx/psx_vab.h"      // ...and its music and sound banks (tune, kit)
++#include "consoles/psx/psx_str.h"      // ...and movies, for the page with all of the disc ([disc])
++#include "consoles/psx/psx_tim.h"
++#include "launcher_disc_index.h"
+ #include "consoles/psx/psx_xa.h"       // sounds read from the player's disc ([finds] sound)
+ 
+ #include "launcher_sdlcompat.h"   // pulls the right SDL header + event shim
+@@ -134,6 +137,9 @@ extern "C" void recomp_launcher_set_host_frame_hook(RecompLauncherCHostFrame hoo
+ #include <ctime>
+ #include <string>
+ #include <system_error>
++#include <condition_variable>
++#include <deque>
++#include <mutex>
+ #include <thread>
+ #include <unordered_map>
+ #include <vector>
+@@ -18453,6 +18459,7 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     draw_crt_background(vp->Pos, vp->Size);
+     if (shell_on()) shell_draw_scene(m, th, vp->Pos, vp->Size);
+     shell_finds_tick();
++    shell_disc_tick();
+     {   // Sound: the title's palette (theme_game.ini [sound]), opened once.
+         static bool sound_ready = false;
+         if (!sound_ready) {
+@@ -19879,6 +19886,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     launcher_input_shutdown();
+     launcher_boot_timing_mark("rui:input_closed");
+     g_artwork.clear();
++    shell_disc_release();
+     shell_finds_release();
+     launcher_texture_free(&g_boxart);
+     launcher_texture_free(&g_source_boxart);
+diff --git a/src/common/backends/imgui/launcher_shell.inc b/src/common/backends/imgui/launcher_shell.inc
+index 559b1f3..c05aec5 100644
+--- a/src/common/backends/imgui/launcher_shell.inc
++++ b/src/common/backends/imgui/launcher_shell.inc
+@@ -214,11 +214,12 @@ enum ShellTab {
+     SHELL_TAB_ASSIST,
+     SHELL_TAB_NETPLAY,
+     SHELL_TAB_CREDITS,
++    SHELL_TAB_DISC,    // [disc]
+     SHELL_TAB_FINDS,   // [finds]; last, so the narrowest window gives it up first
+     SHELL_TAB__COUNT,
+ };
+ 
+-// The dashboard is split: Play, Controls, Memory Cards and the title's finds
++// The dashboard is split: Play, Controls, Memory Cards, the disc and the finds
+ // all draw in the dashboard view, and this says which.
+ int g_shell_dash_tab = SHELL_TAB_PLAY;
+ 
+@@ -239,12 +240,13 @@ int shell_active_tab(const LauncherModel* m) {
+     }
+ }
+ 
+-// Every page but Play and the finds, which are pictures themselves.
++// Every page but Play, the disc and the finds, which are pictures themselves.
+ bool shell_scene_calm(const LauncherModel* m) {
+     const int tab = shell_active_tab(m);
+-    return tab != SHELL_TAB_PLAY && tab != SHELL_TAB_FINDS;
++    return tab != SHELL_TAB_PLAY && tab != SHELL_TAB_FINDS && tab != SHELL_TAB_DISC;
+ }
+ 
++bool shell_disc_offered();   // launcher_shell_disc.inc
+ bool shell_tab_offered(const LauncherModel* m, int tab) {
+     const SystemProfile* prof = (const SystemProfile*)m->profile;
+     switch (tab) {
+@@ -255,6 +257,7 @@ bool shell_tab_offered(const LauncherModel* m, int tab) {
+         case SHELL_TAB_ASSIST: return m->has_assist_tools;
+         case SHELL_TAB_NETPLAY: return m->netplay_supported;
+         case SHELL_TAB_CREDITS: return m->credits_text && m->credits_text[0];
++        case SHELL_TAB_DISC: return shell_disc_offered();
+         case SHELL_TAB_FINDS: return launcher_theme_game_finds()->count + launcher_theme_game_finds()->pictures + launcher_theme_game_finds()->sounds + launcher_theme_game_finds()->notes > 0;
+         default: return true;
+     }
+@@ -271,6 +274,7 @@ const char* shell_tab_label(int tab) {
+         case SHELL_TAB_ASSIST: return "Assist Tools";
+         case SHELL_TAB_NETPLAY: return "Netplay";
+         case SHELL_TAB_CREDITS: return "Credits";
++        case SHELL_TAB_DISC: return launcher_theme_game_disc()->title[0] ? launcher_theme_game_disc()->title : "On the Disc";
+         case SHELL_TAB_FINDS: return launcher_theme_game_finds()->title[0] ? launcher_theme_game_finds()->title : "Hidden Finds";
+         default: return "";
+     }
+@@ -281,6 +285,7 @@ void shell_open_tab(LauncherModel* m, int tab) {
+         case SHELL_TAB_PLAY:
+         case SHELL_TAB_CONTROLS:
+         case SHELL_TAB_CARDS:
++        case SHELL_TAB_DISC:
+         case SHELL_TAB_FINDS:
+             g_shell_dash_tab = tab;
+             launcher_model_set_view(m, LNG_VIEW_DASHBOARD);
+@@ -310,6 +315,8 @@ static void psx_open_controls_page(LauncherModel* m) { shell_open_tab(m, SHELL_T
+ //   Up           into a row of tabs: the open one, not the nearest
+ //   Play page    two columns: Up and Down run down the left one, Right goes to
+ //                the map's chips and Left comes back to PLAY
++//   A long list  (everything on the disc) Right from its right edge goes to the
++//                stage, and Left from there back to what is chosen
+ // and a page opened with the pad starts on its main item. The arrow keys share
+ // all of it but the shoulder buttons.
+ struct ShellNavSpot {
+@@ -320,6 +327,8 @@ struct ShellNavSpot {
+     bool live() const { return id && frame >= ImGui::GetFrameCount() - 1; }
+ };
+ ShellNavSpot g_nav_tab, g_nav_sub, g_nav_play, g_nav_list;   // the open tab, the page's own open tab, PLAY, the find on show
++ShellNavSpot g_nav_stage;                           // the stage's first control
++std::vector<ImGuiID> g_nav_edge;                    // a long list's right edge
+ std::vector<ImGuiID> g_nav_strip, g_nav_subs;       // everything in the title strip, and in the page's own row
+ std::vector<ShellNavSpot> g_nav_column, g_nav_chips, g_nav_foot;   // the Play page: its left column from PLAY down, the chips, the preset under them
+ bool g_nav_home = false;                            // go to the page's main item once it is drawn
+@@ -350,6 +359,7 @@ bool shell_nav_go(const ShellNavSpot& s) {
+     if (!s.live()) return false;
+     ImGui::FocusWindow(s.window);
+     ImGui::SetNavID(s.id, ImGuiNavLayer_Main, s.scope, s.rel);
++    ImGui::ScrollToRectEx(s.window, ImGui::WindowRectRelToAbs(s.window, s.rel));   // Dear ImGui lets go of a focus out of view
+     return true;
+ }
+ bool shell_nav_has(const std::vector<ImGuiID>& ids, ImGuiID id) { return id && std::find(ids.begin(), ids.end(), id) != ids.end(); }
+@@ -452,6 +462,8 @@ void shell_nav_begin(LauncherModel* m) {
+         const ShellNavSpot* to = nullptr;
+         if (dir == ImGuiDir_Down && shell_nav_has(g_nav_strip, now)) g_nav_home = true;
+         else if (dir == ImGuiDir_Down && shell_nav_has(g_nav_subs, now)) to = &g_nav_list;
++        else if (dir == ImGuiDir_Right && shell_nav_has(g_nav_edge, now)) to = &g_nav_stage;
++        else if (dir == ImGuiDir_Left && g_nav_stage.live() && now == g_nav_stage.id) to = &g_nav_list;
+         else if (dir != ImGuiDir_None && shell_play_page(m)) to = shell_nav_play_page(dir, now);
+         if (dir != ImGuiDir_None && !was_visible) {   // the first press only shows where the focus is
+             to = nullptr;
+@@ -474,6 +486,7 @@ void shell_nav_begin(LauncherModel* m) {
+     g_nav_foot.clear();
+     g_nav_strip.clear();
+     g_nav_subs.clear();
++    g_nav_edge.clear();
+ }
+ // Under the title strip. A page that was drawn whole and named no main item
+ // gets its first one.
+@@ -2670,8 +2683,10 @@ bool shell_find_due(double now, double drawn_at) {
+ }
+ 
+ // The chosen model in [a, b]: drag turns it, right-drag slides it up and
+-// down, the wheel zooms, a double-click puts it back.
+-void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* actor, ImVec2 a, ImVec2 b) {
++// down, the wheel zooms, a double-click puts it back. With `steps` it goes
++// through those poses; first and last are then the ones among them.
++void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* actor, ImVec2 a, ImVec2 b,
++                     const PsxModelStep* steps = nullptr, int step_count = 0) {
+     ShellFinds& f = g_shell_finds;
+     ImDrawList* dl = ImGui::GetWindowDrawList();
+     const ImGuiIO& io = ImGui::GetIO();
+@@ -2700,14 +2715,15 @@ void shell_draw_find(const LauncherTheme& th, const LauncherFind& e, PsxModel* a
+     PsxModelView v{};
+     v.first = e.first;
+     v.last = e.last;
+-    const int poses = e.last - e.first + 1;
++    const int poses = steps ? step_count : e.last - e.first + 1;
+     const int looks = e.texture_last - e.texture_first + 1;
+     if (f.play && poses > 1) f.pose += io.DeltaTime * kShellFindPosesPerSecond;
+     if (f.play && looks > 1) f.worn = std::fmod(f.worn + io.DeltaTime, looks * kShellFindLookSeconds);
+     f.pose = std::fmod(f.pose, (float)poses);   // the last pose runs on into the first
+     const int at = std::min((int)f.pose, poses - 1);
+-    v.from = e.first + at;
+-    v.to = e.first + (at + 1) % poses;
++    v.from = steps ? steps[at].pose : e.first + at;
++    v.to = steps ? steps[(at + 1) % poses].pose : e.first + (at + 1) % poses;
++    if (steps) v.skin = steps[at].skin;
+     v.blend = f.console ? 0.0f : f.pose - (float)at;   // the console held each pose
+     v.yaw = f.yaw;
+     v.pitch = f.pitch;
+@@ -3011,66 +3027,32 @@ float shell_draw_find_models(const LauncherTheme& th, ImVec2 o, float w, float l
+     return h;
+ }
+ 
+-float shell_draw_find_sounds(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad) {
+-    ShellFinds& f = g_shell_finds;
+-    const LauncherFinds* finds = launcher_theme_game_finds();
+-    ImDrawList* dl = ImGui::GetWindowDrawList();
+-    const float line = ImGui::GetTextLineHeight(), tile_gap = px(6.0f);
+-    const float words = finds->sounds_about[0] ? line * 3.0f + px(8.0f) : 0.0f;
+-    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
+-    const int across = f.clips > 12 ? 3 : 2, rows = (f.clips + across - 1) / across;
+-    const float row = std::clamp((room - words) / rows - tile_gap, line * 2.0f + px(3.0f), px(62.0f));
+-    const float h = std::max({px(340.0f), rows * (row + tile_gap) + words, room});
+-    double at = f.clip_playing >= 0 ? ui_sound::engine().clip_position() : -1.0;
+-    if (at < 0.0) f.clip_playing = -1;   // it ran out
+-    else ui_motion::mark_busy();
+-
+-    const auto mark = [&](ImVec2 c, float r, bool playing, ImU32 col) {   // play or stop
+-        if (playing) dl->AddRectFilled(ImVec2(c.x - r * 0.75f, c.y - r * 0.75f), ImVec2(c.x + r * 0.75f, c.y + r * 0.75f), col, px(2.0f));
+-        else dl->AddTriangleFilled(ImVec2(c.x - r * 0.6f, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x - r * 0.6f, c.y + r), col);
+-    };
+-    const float tile_w = (list_w - tile_gap * (across - 1)) / across;
+-    const float mark_x = across > 2 ? px(16.0f) : px(24.0f), text_x = across > 2 ? px(29.0f) : px(44.0f);
+-    int n = 0;
+-    for (int i = 0; i < finds->sounds; ++i) {
+-        ShellFindClip& c = f.clip[i];
+-        if (!c.on_stage().samples) continue;
+-        const ImVec2 a(o.x + (n % across) * (tile_w + tile_gap), o.y + (n / across) * (row + tile_gap));
+-        const ShellFindSpot s = shell_find_button(th, LAUNCHER_FINDS + i, f.clip_open == i, a, ImVec2(a.x + tile_w, a.y + row));
+-        if (f.clip_open == i) shell_nav_note(g_nav_list);
+-        const bool playing = f.clip_playing == i;
+-        if (s.pressed) {
+-            f.clip_open = i;
+-            if (playing) shell_finds_hush();
+-            else shell_finds_play(i);
+-        }
+-        if (s.hovered) ImGui::SetTooltip("%s", finds->sound[i].name);
+-        mark(ImVec2(a.x + mark_x, a.y + row * 0.5f), px(7.0f), playing, imcol(playing || s.hovered ? th.accent2 : th.text_muted));
+-        const float tx = a.x + text_x, ty = a.y + (row - line * 2.0f - px(2.0f)) * 0.5f;
+-        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(finds->sound[i].name, s.b.x - px(8.0f) - tx).c_str());
+-        const std::string meta = c.pads.empty() ? shell_find_time(c.seconds) : std::to_string(c.pads.size()) + " " + ui_text("sounds");
+-        dl->AddText(ImVec2(tx, ty + line + px(2.0f)), imcol(th.text_muted), shell_fit_text(meta.c_str(), s.b.x - px(6.0f) - tx).c_str());
+-        ++n;
+-    }
+-    if (finds->sounds_about[0])
+-        shell_finds_words(th, finds->sounds_about, ImVec2(o.x + px(4.0f), o.y + rows * (row + tile_gap) + px(6.0f)), list_w - px(8.0f), o.y + h);
++// Play, or stop.
++void shell_find_mark(ImDrawList* dl, ImVec2 c, float r, bool playing, ImU32 col) {
++    if (playing) dl->AddRectFilled(ImVec2(c.x - r * 0.75f, c.y - r * 0.75f), ImVec2(c.x + r * 0.75f, c.y + r * 0.75f), col, px(2.0f));
++    else dl->AddTriangleFilled(ImVec2(c.x - r * 0.6f, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x - r * 0.6f, c.y + r), col);
++}
+ 
+-    // The stage: the sound's shape, filling as it plays. A press plays it from there.
+-    const LauncherFindSound& e = finds->sound[f.clip_open];
+-    ShellFindClip& entry = f.clip[f.clip_open];
++// What was asked for on a sound's stage.
++struct ShellFindSoundAsk {
++    double from = -1.0;   // play it from here
++    int pad = -1;         // play this one of a kit's
++    bool stop = false;
++};
++// A sound's stage: its shape, filling as it plays, `at` seconds in. A press on
++// it plays it from there. `about` is its words, `where` the small print.
++ShellFindSoundAsk shell_find_sound_stage(const LauncherTheme& th, ImVec2 sa, ImVec2 sb, float pad, const char* name, const char* about,
++                                         const char* where, const ShellFindClip& entry, bool playing, double at, bool silent) {
++    ShellFindSoundAsk ask;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight();
+     const ShellFindClip& c = entry.on_stage();
+-    const bool playing = f.clip_playing == f.clip_open;
+-    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
+-    char where[128];
+-    if (e.kind == LAUNCHER_FIND_CHANNEL) snprintf(where, sizeof where, "%s, %s %d", e.file, ui_text("channel"), e.channel);
+-    else snprintf(where, sizeof where, "%s", e.file);
+-    const float top = shell_find_stage(th, sa, sb, pad, e.name, e.about[0] ? e.about : where) + px(16.0f);
++    const float top = shell_find_stage(th, sa, sb, pad, name, about[0] ? about : where) + px(16.0f);
+     const float button = px(40.0f), foot = sb.y - pad - button;
+     const float left = sa.x + pad * 1.5f, right = sb.x - pad * 1.5f;
+ 
+     // A kit's pads, over the play button. Each press plays one.
+     float low = foot;
+-    int press = -1;
+     if (const int pads = (int)entry.pads.size()) {
+         const float pad_gap = px(8.0f), wide = sb.x - sa.x - pad * 2.0f;
+         const int in_row = std::clamp((int)((wide + pad_gap) / (px(64.0f) + pad_gap)), 1, 8), pad_rows = (pads + in_row - 1) / in_row;
+@@ -3080,11 +3062,12 @@ float shell_draw_find_sounds(const LauncherTheme& th, ImVec2 o, float w, float l
+         for (int i = 0; i < pads; ++i) {
+             const ImVec2 a(sa.x + pad + (i % in_row) * (pad_w + pad_gap), low + (i / in_row) * (pad_h + pad_gap));
+             const ShellFindSpot s = shell_find_button(th, 2000 + i, entry.pad == i, a, ImVec2(a.x + pad_w, a.y + pad_h));
++            if (!i) shell_nav_note(g_nav_stage);
+             const std::string label = std::to_string(i + 1);
+             const float lw = shell_text_size(g_shell_bold, label.c_str()).x;
+             shell_text(dl, g_shell_bold, ImVec2(a.x + (pad_w - lw) * 0.5f, a.y + (pad_h - line) * 0.5f),
+                        imcol(playing && entry.pad == i ? th.accent2 : th.text), label.c_str());
+-            if (s.pressed) press = i;
++            if (s.pressed) ask.pad = i;
+         }
+     }
+ 
+@@ -3093,7 +3076,7 @@ float shell_draw_find_sounds(const LauncherTheme& th, ImVec2 o, float w, float l
+     ImGui::SetCursorScreenPos(ImVec2(left, mid - tall));
+     // For the mouse alone: it plays from where it is pressed. Play, below, is the pad's.
+     if (ImGui::InvisibleButton("##shell_find_shape", ImVec2(right - left, tall * 2.0f)))
+-        shell_finds_play(f.clip_open, c.seconds * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.0f, 0.99f));
++        ask.from = c.seconds * std::clamp((ImGui::GetIO().MousePos.x - left) / (right - left), 0.0f, 0.99f);
+     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+     const float done = playing && at >= 0.0 ? (float)(at / c.seconds) : 0.0f;
+     const float pitch = (right - left) / kShellFindBars;
+@@ -3106,24 +3089,76 @@ float shell_draw_find_sounds(const LauncherTheme& th, ImVec2 o, float w, float l
+     if (playing) shell_firefly(dl, ImVec2(left + (right - left) * done, mid), th, 1.0f);
+ 
+     const ShellFindSpot p = shell_find_button(th, LAUNCHER_FINDS + LAUNCHER_FIND_SOUNDS, playing, ImVec2(sa.x + pad, foot), ImVec2(sa.x + pad + px(110.0f), foot + button));
++    if (entry.pads.empty()) shell_nav_note(g_nav_stage);
+     if (p.pressed) {
+-        if (playing) shell_finds_hush();
+-        else shell_finds_play(f.clip_open);
++        if (playing) ask.stop = true;
++        else ask.from = 0.0;
+     }
+-    mark(ImVec2(p.a.x + px(26.0f), foot + button * 0.5f), px(7.0f), playing, imcol(th.accent));
++    shell_find_mark(dl, ImVec2(p.a.x + px(26.0f), foot + button * 0.5f), px(7.0f), playing, imcol(th.accent));
+     shell_text(dl, g_shell_bold, ImVec2(p.a.x + px(46.0f), foot + (button - line) * 0.5f), imcol(th.text), ui_text(playing ? "Stop" : "Play"));
+-    const std::string time = f.silent ? std::string(ui_text("No sound device was found"))
++    const std::string time = silent ? std::string(ui_text("No sound device was found"))
+                                       : shell_find_time(playing ? (float)at : 0.0f) + " / " + shell_find_time(c.seconds);
+     dl->AddText(ImVec2(p.b.x + px(18.0f), foot + (button - line) * 0.5f), imcol(th.text_muted), time.c_str());
+-    if (e.about[0]) {
++    if (about[0]) {
+         const float ww = ImGui::CalcTextSize(where).x;
+         if (p.b.x + px(18.0f) + ImGui::CalcTextSize(time.c_str()).x + px(24.0f) + ww <= sb.x - pad)
+             dl->AddText(ImVec2(sb.x - pad - ww, foot + (button - line) * 0.5f), imcol(th.text_muted, 0.8f), where);
+     }
+-    if (press >= 0) {   // last, so this frame keeps to one sound
+-        entry.pad = press;
+-        shell_finds_play(f.clip_open);
++    return ask;
++}
++
++float shell_draw_find_sounds(const LauncherTheme& th, ImVec2 o, float w, float list_w, float gap, float pad) {
++    ShellFinds& f = g_shell_finds;
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight(), tile_gap = px(6.0f);
++    const float words = finds->sounds_about[0] ? line * 3.0f + px(8.0f) : 0.0f;
++    const float room = ImGui::GetContentRegionAvail().y - px(8.0f);
++    const int across = f.clips > 12 ? 3 : 2, rows = (f.clips + across - 1) / across;
++    const float row = std::clamp((room - words) / rows - tile_gap, line * 2.0f + px(3.0f), px(62.0f));
++    const float h = std::max({px(340.0f), rows * (row + tile_gap) + words, room});
++    double at = f.clip_playing >= 0 ? ui_sound::engine().clip_position() : -1.0;
++    if (at < 0.0) f.clip_playing = -1;   // it ran out
++    else ui_motion::mark_busy();
++
++    const float tile_w = (list_w - tile_gap * (across - 1)) / across;
++    const float mark_x = across > 2 ? px(16.0f) : px(24.0f), text_x = across > 2 ? px(29.0f) : px(44.0f);
++    int n = 0;
++    for (int i = 0; i < finds->sounds; ++i) {
++        ShellFindClip& c = f.clip[i];
++        if (!c.on_stage().samples) continue;
++        const ImVec2 a(o.x + (n % across) * (tile_w + tile_gap), o.y + (n / across) * (row + tile_gap));
++        const ShellFindSpot s = shell_find_button(th, LAUNCHER_FINDS + i, f.clip_open == i, a, ImVec2(a.x + tile_w, a.y + row));
++        if (f.clip_open == i) shell_nav_note(g_nav_list);
++        const bool playing = f.clip_playing == i;
++        if (s.pressed) {
++            f.clip_open = i;
++            if (playing) shell_finds_hush();
++            else shell_finds_play(i);
++        }
++        if (s.hovered) ImGui::SetTooltip("%s", finds->sound[i].name);
++        shell_find_mark(dl, ImVec2(a.x + mark_x, a.y + row * 0.5f), px(7.0f), playing, imcol(playing || s.hovered ? th.accent2 : th.text_muted));
++        const float tx = a.x + text_x, ty = a.y + (row - line * 2.0f - px(2.0f)) * 0.5f;
++        shell_text(dl, g_shell_bold, ImVec2(tx, ty), imcol(th.text), shell_fit_text(finds->sound[i].name, s.b.x - px(8.0f) - tx).c_str());
++        const std::string meta = c.pads.empty() ? shell_find_time(c.seconds) : std::to_string(c.pads.size()) + " " + ui_text("sounds");
++        dl->AddText(ImVec2(tx, ty + line + px(2.0f)), imcol(th.text_muted), shell_fit_text(meta.c_str(), s.b.x - px(6.0f) - tx).c_str());
++        ++n;
+     }
++    if (finds->sounds_about[0])
++        shell_finds_words(th, finds->sounds_about, ImVec2(o.x + px(4.0f), o.y + rows * (row + tile_gap) + px(6.0f)), list_w - px(8.0f), o.y + h);
++
++    // The stage.
++    const LauncherFindSound& e = finds->sound[f.clip_open];
++    ShellFindClip& entry = f.clip[f.clip_open];
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
++    char where[128];
++    if (e.kind == LAUNCHER_FIND_CHANNEL) snprintf(where, sizeof where, "%s, %s %d", e.file, ui_text("channel"), e.channel);
++    else snprintf(where, sizeof where, "%s", e.file);
++    const ShellFindSoundAsk ask = shell_find_sound_stage(th, sa, sb, pad, e.name, e.about, where, entry, f.clip_playing == f.clip_open, at, f.silent);
++    if (ask.pad >= 0) entry.pad = ask.pad;
++    if (ask.stop) shell_finds_hush();
++    else if (ask.pad >= 0) shell_finds_play(f.clip_open);
++    else if (ask.from >= 0.0) shell_finds_play(f.clip_open, ask.from);
+     return h;
+ }
+ 
+@@ -3197,6 +3232,21 @@ float shell_draw_find_notes(const LauncherTheme& th, ImVec2 o, float w, float li
+     return h;
+ }
+ 
++// Instead of what is read from the disc: there is none, or `why` it can't be.
++void shell_draw_no_disc(LauncherModel* m, const LauncherTheme& th, ImVec2 o, float w, bool none, const char* why) {
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float h = px(150.0f), pad = px(24.0f), line = ImGui::GetTextLineHeight();
++    shell_card_rect(dl, th, o, ImVec2(o.x + w, o.y + h));
++    shell_text(dl, g_shell_bold, ImVec2(o.x + pad, o.y + pad), imcol(th.text),
++               ui_text(none ? "These live on your disc" : "Nothing could be read from this disc"));
++    dl->AddText(ImVec2(o.x + pad, o.y + pad + line + px(8.0f)), imcol(th.text_muted),
++                ui_text(none ? "Choose your disc on the Play page and they show up here." : why));
++    ImGui::SetCursorScreenPos(ImVec2(o.x + pad, o.y + h - pad - px(36.0f)));
++    if (ImGui::Button(ui_text("Go to Play"), ImVec2(px(130.0f), px(36.0f)))) shell_open_tab(m, SHELL_TAB_PLAY);
++    ImGui::SetCursorScreenPos(o);
++    ImGui::Dummy(ImVec2(w, h));
++}
++
+ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+     shell_finds_poll(m);
+     ShellFinds& f = g_shell_finds;
+@@ -3249,19 +3299,9 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+ 
+     if ((f.list <= SHELL_FINDS_MOVES && !f.loaded[f.list]) || (f.list == SHELL_FINDS_PICTURES && !f.pictures) ||
+         (f.list == SHELL_FINDS_SOUNDS && !f.clips)) {   // no disc, or one these can't be read from
+-        const bool none = f.disc.empty();
+-        const float h = px(150.0f), pad = px(24.0f);
+-        shell_card_rect(dl, th, o, ImVec2(o.x + w, o.y + h));
+-        shell_text(dl, g_shell_bold, ImVec2(o.x + pad, o.y + pad), imcol(th.text),
+-                   ui_text(none ? "These live on your disc" : "Nothing could be read from this disc"));
+-        dl->AddText(ImVec2(o.x + pad, o.y + pad + line + px(8.0f)), imcol(th.text_muted),
+-                    ui_text(none ? "Choose your disc on the Play page and they show up here."
+-                                 : f.list == SHELL_FINDS_SOUNDS ? "Sounds need a .cue with its .bin, or a .chd. An .iso leaves them out."
+-                                 : "Try choosing it again on the Play page."));
+-        ImGui::SetCursorScreenPos(ImVec2(o.x + pad, o.y + h - pad - px(36.0f)));
+-        if (ImGui::Button(ui_text("Go to Play"), ImVec2(px(130.0f), px(36.0f)))) shell_open_tab(m, SHELL_TAB_PLAY);
+-        ImGui::SetCursorScreenPos(o);
+-        ImGui::Dummy(ImVec2(w, h));
++        shell_draw_no_disc(m, th, o, w, f.disc.empty(),
++                           f.list == SHELL_FINDS_SOUNDS ? "Sounds need a .cue with its .bin, or a .chd. An .iso leaves them out."
++                                                        : "Try choosing it again on the Play page.");
+         return;
+     }
+ 
+@@ -3275,6 +3315,8 @@ void shell_draw_finds_page(LauncherModel* m, const LauncherTheme& th) {
+     ImGui::Dummy(ImVec2(w, h));
+ }
+ 
++#include "launcher_shell_disc.inc"
++
+ // Controls and Memory Cards: the dashboard's own panels under a page title.
+ void shell_draw_dash_tab(LauncherModel* m, const LauncherTheme& th, int tab) {
+     const SystemProfile* prof = (const SystemProfile*)m->profile;
+@@ -3282,6 +3324,8 @@ void shell_draw_dash_tab(LauncherModel* m, const LauncherTheme& th, int tab) {
+     const float gap = px(th.spacing_md);
+     if (tab == SHELL_TAB_FINDS) {
+         shell_draw_finds_page(m, th);
++    } else if (tab == SHELL_TAB_DISC) {
++        shell_draw_disc_page(m, th);
+     } else if (tab == SHELL_TAB_CONTROLS) {
+         shell_page_title(th, ui_text("Who's playing"), ui_text("Controls"));
+         if (const LauncherPanel* p = find_composed(prof->panels_dashboard, "controller", m)) {
+diff --git a/src/common/backends/imgui/launcher_shell_disc.inc b/src/common/backends/imgui/launcher_shell_disc.inc
+new file mode 100644
+index 0000000..6abf874
+--- /dev/null
++++ b/src/common/backends/imgui/launcher_shell_disc.inc
+@@ -0,0 +1,900 @@
++/* launcher_shell_disc.inc -- the shell page with everything on the game's disc
++ * ([disc] in theme_game.ini), for launcher_shell.inc. The index the title ships
++ * (launcher_disc_index.h) says what is where. All of it is read from the disc the
++ * player chose, as it is looked at, and kept only in memory. */
++
++constexpr int kShellDiscThumb = 192;       // a model's, square; the rest are this wide
++constexpr double kShellDiscPatience = 0.3; // seconds before it says it is reading
++
++struct ShellDiscPicture {
++    std::vector<uint8_t> rgba;
++    int w = 0, h = 0;
++};
++
++// Something read, on its way to the page.
++struct ShellDiscRead {
++    enum What { Thumb, Stage, Sound, Frame };
++    What what = Thumb;
++    int item = -1;
++    unsigned look = 0;   // which choice of the page's it answers; not for a thumb
++    bool ok = false;
++    std::vector<ShellDiscPicture> pictures;   // a view's own, then its layers
++    PsxModel* model = nullptr;
++    PsxStr movie{};
++    ShellFindClip clip;
++};
++
++// Reads the disc on a thread of its own, so a slow one never holds the page
++// up. In order: the movie frame due now, what was just chosen, then pictures
++// for the list, which it is given anew every frame.
++class ShellDiscReader {
++public:
++    ~ShellDiscReader() { stop(); }
++    void start(const std::string& disc, std::vector<const LauncherDiscItem*> items) {
++        stop();
++        items_ = std::move(items);
++        quit_ = failed_ = false;
++        chosen_ = thumbing_ = frame_ = -1;
++        try {
++            thread_ = std::thread([this, disc] { run(disc); });
++        } catch (const std::system_error&) {
++            failed_ = true;
++        }
++    }
++    void stop() {
++        {
++            std::lock_guard<std::mutex> lk(mu_);
++            quit_ = true;
++        }
++        wake_.notify_all();
++        if (thread_.joinable()) thread_.join();
++        for (ShellDiscRead& r : done_) psx_model_free(r.model);
++        done_.clear();
++        thumbs_.clear();
++        movie_ = PsxStr();
++    }
++    bool failed() {
++        std::lock_guard<std::mutex> lk(mu_);
++        return failed_;
++    }
++    unsigned choose(int item) {
++        std::lock_guard<std::mutex> lk(mu_);
++        chosen_ = item;
++        frame_ = -1;
++        wake_.notify_all();
++        return ++look_;
++    }
++    void frame(int n) {
++        std::lock_guard<std::mutex> lk(mu_);
++        frame_ = n;
++        wake_.notify_all();
++    }
++    void thumbs(std::vector<int> items) {
++        std::lock_guard<std::mutex> lk(mu_);
++        items.erase(std::remove(items.begin(), items.end(), thumbing_), items.end());
++        thumbs_ = std::move(items);
++        if (!thumbs_.empty()) wake_.notify_all();
++    }
++    bool take(ShellDiscRead& out) {
++        std::lock_guard<std::mutex> lk(mu_);
++        if (done_.empty()) return false;
++        out = std::move(done_.front());
++        done_.pop_front();
++        return true;
++    }
++
++private:
++    void run(const std::string& path) {
++        PsxDisc* d = psx_disc_open(path.c_str());
++        std::unique_lock<std::mutex> lk(mu_);
++        failed_ = !d;
++        while (d && !quit_) {
++            ShellDiscRead r;
++            r.look = look_;
++            if (frame_ >= 0 && chosen_ < 0) {
++                const int n = frame_;
++                frame_ = -1;
++                lk.unlock();
++                r.what = ShellDiscRead::Frame;
++                r.pictures.push_back(movie_frame(d, n));
++                r.ok = !r.pictures[0].rgba.empty();
++                lk.lock();
++                if (r.ok && r.look == look_) done_.push_back(std::move(r));
++            } else if (chosen_ >= 0) {
++                r.item = chosen_;
++                chosen_ = -1;
++                const LauncherDiscItem& it = *items_[r.item];
++                lk.unlock();
++                r.what = ShellDiscRead::Stage;
++                const bool sound = stage(d, it, r);
++                ShellDiscRead s;
++                s.what = ShellDiscRead::Sound;
++                s.item = r.item;
++                s.look = r.look;
++                lk.lock();
++                done_.push_back(std::move(r));   // a movie's first picture doesn't wait for its sound
++                if (!sound) continue;
++                lk.unlock();
++                PsxXaSound x{};
++                s.ok = psx_xa_read(d, it.file.c_str(), movie_.channel, &x) != 0;
++                if (s.ok) s.clip = shell_find_clip(x);
++                lk.lock();
++                done_.push_back(std::move(s));
++            } else if (!thumbs_.empty()) {
++                thumbing_ = r.item = thumbs_.front();
++                thumbs_.erase(thumbs_.begin());
++                lk.unlock();
++                r.pictures.push_back(thumb(d, *items_[r.item]));
++                r.ok = !r.pictures[0].rgba.empty();
++                lk.lock();
++                done_.push_back(std::move(r));
++                thumbing_ = -1;
++            } else {
++                wake_.wait(lk);
++            }
++        }
++        lk.unlock();
++        psx_disc_close(d);
++    }
++
++    static std::vector<uint8_t> bytes(PsxDisc* d, const LauncherDiscItem& it, uint32_t offset, size_t size) {
++        std::vector<uint8_t> b(size);
++        if (psx_disc_read_file(d, it.file.c_str(), offset, b.data(), size) != size) b.clear();
++        return b;
++    }
++    ShellDiscPicture movie_frame(PsxDisc* d, int n) const {
++        ShellDiscPicture p;
++        p.rgba.resize((size_t)movie_.w * movie_.h * 4u);
++        p.w = movie_.w;
++        p.h = movie_.h;
++        if (p.rgba.empty() || !psx_str_frame(d, &movie_, n, p.rgba.data())) p.rgba.clear();
++        return p;
++    }
++    static ShellDiscPicture view(PsxDisc* d, const LauncherDiscItem& it) {
++        ShellDiscPicture p;
++        const std::vector<uint8_t> b = bytes(d, it, it.offset, it.size);
++        p.rgba.resize((size_t)it.w * it.h * 4u);
++        p.w = it.w;
++        p.h = it.h;
++        if (b.empty() || !psx_bs_decode(b.data(), b.size(), it.w, it.h, p.rgba.data())) p.rgba.clear();
++        return p;
++    }
++    // All of a TIM's pictures side by side, each pixel a square of them so it
++    // stays sharp however large it is shown.
++    static ShellDiscPicture tim(PsxDisc* d, const LauncherDiscItem& it) {
++        std::vector<ShellDiscPicture> each;
++        int w = 0, h = 0;
++        const PsxTimPart part = {it.part[0], it.part[1], it.part[2], it.part[3], it.part[4], it.part[5], it.part[6]};
++        const std::vector<uint8_t> b = bytes(d, it, it.offset, it.size);
++        size_t at = 0;
++        for (int i = 0; i < it.count; ++i, at += psx_tim_size(b.data() + at, b.size() - at)) {
++            ShellDiscPicture p;
++            uint8_t* px = b.empty() ? nullptr : psx_tim_decode(b.data() + at, b.size() - at, it.part[0] ? &part : nullptr, &p.w, &p.h);
++            if (!px) return {};
++            p.rgba.assign(px, px + (size_t)p.w * p.h * 4u);
++            free(px);
++            w += p.w + (i ? 4 : 0);
++            h = std::max(h, p.h);
++            each.push_back(std::move(p));
++        }
++        const int by = std::clamp(768 / std::max(w, h), 1, 16);
++        ShellDiscPicture out;
++        out.w = w * by;
++        out.h = h * by;
++        out.rgba.assign((size_t)out.w * out.h * 4u, 0);
++        int x0 = 0;
++        for (const ShellDiscPicture& p : each) {
++            for (int y = 0; y < p.h * by; ++y)
++                for (int x = 0; x < p.w * by; ++x)
++                    memcpy(&out.rgba[((size_t)y * out.w + x0 + x) * 4u], &p.rgba[((size_t)(y / by) * p.w + x / by) * 4u], 4);
++            x0 += (p.w + 4) * by;
++        }
++        return out;
++    }
++    // Returns whether it is a movie with sound still to come.
++    bool stage(PsxDisc* d, const LauncherDiscItem& it, ShellDiscRead& r) {
++        switch (it.kind) {
++            case LauncherDiscItem::Movie:
++                if (!psx_str_open(d, it.file.c_str(), &movie_)) return false;
++                r.movie = movie_;
++                r.pictures.push_back(movie_frame(d, 0));
++                r.ok = !r.pictures[0].rgba.empty();
++                return r.ok && movie_.channel >= 0;
++            case LauncherDiscItem::Model: {
++                const std::vector<uint8_t> b = bytes(d, it, it.offset, it.size);
++                r.model = b.empty() ? nullptr : psx_model_parse(b.data(), b.size());
++                r.ok = r.model != nullptr;
++                break;
++            }
++            case LauncherDiscItem::View:
++                r.pictures.push_back(view(d, it));
++                r.ok = !r.pictures[0].rgba.empty();
++                for (const LauncherDiscLayer& l : it.layers) {
++                    ShellDiscPicture p;
++                    p.w = it.w;
++                    p.h = it.h;
++                    p.rgba.assign((size_t)it.w * it.h * 4u, 0);
++                    const std::vector<uint8_t> b = bytes(d, it, l.offset, l.size), tiles = bytes(d, it, l.tiles, l.tiles_size), colours = bytes(d, it, l.palette, 512);
++                    if (!b.empty() && !tiles.empty() && !colours.empty() && psx_layer_draw(b.data(), b.size(), tiles.data(), tiles.size(), colours.data(), p.rgba.data(), it.w, it.h))
++                        r.pictures.push_back(std::move(p));
++                }
++                break;
++            case LauncherDiscItem::Tim:
++                r.pictures.push_back(tim(d, it));
++                r.ok = !r.pictures[0].rgba.empty();
++                break;
++            case LauncherDiscItem::Voice: {
++                PsxXaSound s{};
++                r.ok = psx_xa_read(d, it.file.c_str(), it.channel, &s) != 0;
++                if (r.ok) r.clip = shell_find_clip(s);
++                break;
++            }
++            case LauncherDiscItem::Tune:
++            case LauncherDiscItem::Kit: {
++                PsxVab* bank = psx_vab_open(d, it.file.c_str(), it.vh, it.vb);
++                if (!bank) break;
++                PsxXaSound s{};
++                if (it.kind == LauncherDiscItem::Tune) {
++                    if (psx_vab_tune(bank, d, it.file.c_str(), it.seq, 0, 0, &s)) r.clip = shell_find_clip(s);
++                } else {
++                    for (int k = 0; k < psx_vab_sounds(bank); ++k)
++                        if (psx_vab_sound(bank, k, &s)) r.clip.pads.push_back(shell_find_clip(s));
++                }
++                psx_vab_free(bank);
++                r.ok = r.clip.on_stage().samples != nullptr;
++                break;
++            }
++            case LauncherDiscItem::File: r.ok = true; break;
++        }
++        return false;
++    }
++    // As small as the list shows it: a wide picture squeezed to a TV's shape.
++    static ShellDiscPicture small(const ShellDiscPicture& p) {
++        ShellDiscPicture out;
++        if (p.rgba.empty()) return out;
++        out.w = kShellDiscThumb;
++        out.h = kShellDiscThumb * 3 / 4;
++        out.rgba.resize((size_t)out.w * out.h * 4u);
++        for (int y = 0; y < out.h; ++y)
++            for (int x = 0; x < out.w; ++x) {
++                const int x0 = x * p.w / out.w, x1 = std::max(x0 + 1, (x + 1) * p.w / out.w);
++                const int y0 = y * p.h / out.h, y1 = std::max(y0 + 1, (y + 1) * p.h / out.h);
++                int sum[3] = {0, 0, 0};
++                for (int j = y0; j < y1; ++j)
++                    for (int i = x0; i < x1; ++i)
++                        for (int k = 0; k < 3; ++k) sum[k] += p.rgba[((size_t)j * p.w + i) * 4u + k];
++                uint8_t* o = &out.rgba[((size_t)y * out.w + x) * 4u];
++                for (int k = 0; k < 3; ++k) o[k] = (uint8_t)(sum[k] / ((x1 - x0) * (y1 - y0)));
++                o[3] = 255;
++            }
++        return out;
++    }
++    static ShellDiscPicture thumb(PsxDisc* d, const LauncherDiscItem& it) {
++        if (it.kind == LauncherDiscItem::View) return small(view(d, it));
++        if (it.kind == LauncherDiscItem::Tim) return tim(d, it);
++        ShellDiscPicture p;
++        if (it.kind == LauncherDiscItem::Movie) {
++            PsxStr s;
++            if (!psx_str_open(d, it.file.c_str(), &s)) return p;
++            p.w = s.w;
++            p.h = s.h;
++            p.rgba.resize((size_t)s.w * s.h * 4u);
++            if (!psx_str_frame(d, &s, std::min((int)(it.at * s.fps), s.frames - 1), p.rgba.data())) p.rgba.clear();
++            return small(p);
++        }
++        if (it.kind != LauncherDiscItem::Model) return p;
++        const std::vector<uint8_t> b = bytes(d, it, it.offset, it.size);
++        PsxModel* m = b.empty() ? nullptr : psx_model_parse(b.data(), b.size());
++        if (!m) return p;
++        PsxModelView v{};
++        const PsxModelStep* steps = nullptr;
++        if (psx_model_move(m, 0, &steps)) {
++            v.first = v.last = v.from = v.to = steps[0].pose;
++            v.skin = steps[0].skin;
++        }
++        const bool flat = psx_model_aspect(m, v.first, v.last, 0) > 8.0f;
++        v.yaw = flat ? kShellFindYawFlat : -0.45f;
++        v.pitch = flat ? kShellFindPitchFlat : kShellFindPitch;
++        v.zoom = 1.0f;
++        p.w = p.h = kShellDiscThumb;
++        p.rgba.resize((size_t)p.w * p.h * 4u);
++        if (!psx_model_render(m, &v, p.rgba.data(), p.w, p.h)) p.rgba.clear();
++        psx_model_free(m);
++        return p;
++    }
++
++    std::thread thread_;
++    std::mutex mu_;   // over everything below but items_ and movie_
++    std::condition_variable wake_;
++    std::vector<const LauncherDiscItem*> items_;   // set before the thread starts
++    PsxStr movie_{};                               // the thread's
++    bool quit_ = true, failed_ = false;
++    int chosen_ = -1, frame_ = -1, thumbing_ = -1;
++    unsigned look_ = 0;
++    std::vector<int> thumbs_;
++    std::deque<ShellDiscRead> done_;
++};
++
++struct ShellDisc {
++    bool loaded = false;         // the index
++    LauncherDiscIndex index;
++    std::vector<const LauncherDiscItem*> items;   // all tabs', one after the other
++    std::vector<int> first, open;                 // each tab's first, and the one it has open
++    std::vector<char> hidden;                     // whether it is one of the finds
++    int tab = 0;
++    std::string disc;            // what is being read; empty = none
++    ShellDiscReader reader;
++    struct Thumb { LauncherTexture t{}; bool asked = false; };
++    std::vector<Thumb> thumbs;
++
++    // The stage.
++    int item = -1;
++    unsigned look = 0;
++    double since = 0.0;          // when it was chosen
++    bool ready = false, ok = false;
++    std::vector<LauncherTexture> pictures;   // a movie's frame, or a view and its layers
++    std::vector<char> front;     // the layers switched on
++    PsxModel* model = nullptr;
++    int move = 0;                // past the last: every pose
++    bool in_place = false;
++    std::vector<PsxModelStep> every;
++    PsxStr movie{};
++    ShellFindClip clip;
++    bool heard = false;          // the movie's sound is in, or it has none
++    bool playing = false, start = false, silent = false;   // `start`: once it can
++    double at = 0.0;             // seconds in
++    int frame = -1;              // the last asked for
++    int seen = 0;                // the last frame the page was drawn in
++};
++ShellDisc g_shell_disc;
++
++void shell_disc_fill(LauncherDiscIndex index) {
++    ShellDisc& s = g_shell_disc;
++    s.loaded = true;
++    s.index = std::move(index);
++    s.index.tabs.erase(std::remove_if(s.index.tabs.begin(), s.index.tabs.end(), [](const LauncherDiscTab& t) { return t.items.empty(); }),
++                       s.index.tabs.end());
++    const LauncherFinds* finds = launcher_theme_game_finds();
++    for (const LauncherDiscTab& t : s.index.tabs) {
++        s.first.push_back((int)s.items.size());
++        s.open.push_back((int)s.items.size());
++        for (const LauncherDiscItem& it : t.items) {
++            bool hidden = false;
++            const auto same = [&](const char* file) { return it.file == file; };
++            if (it.kind == LauncherDiscItem::Model)
++                for (int i = 0; i < finds->count; ++i)
++                    hidden |= !finds->model[i].move && finds->model[i].offset == it.offset && same(finds->model[i].file);
++            if (it.kind == LauncherDiscItem::View)
++                for (int i = 0; i < finds->pictures; ++i) hidden |= finds->picture[i].offset == it.offset && same(finds->picture[i].file);
++            for (int i = 0; i < finds->sounds; ++i) {
++                const LauncherFindSound& f = finds->sound[i];
++                if (f.only || !same(f.file)) continue;
++                hidden |= it.kind == LauncherDiscItem::Voice && f.kind == LAUNCHER_FIND_CHANNEL && f.channel == it.channel;
++                hidden |= it.kind == LauncherDiscItem::Tune && f.kind == LAUNCHER_FIND_TUNE && f.seq == it.seq;
++                hidden |= it.kind == LauncherDiscItem::Kit && f.kind == LAUNCHER_FIND_KIT && f.vh == it.vh;
++            }
++            s.items.push_back(&it);
++            s.hidden.push_back(hidden);
++        }
++    }
++    s.thumbs.resize(s.items.size());
++}
++
++bool shell_disc_offered() {
++    const char* index = launcher_theme_game_disc()->index;
++    if (!g_shell_disc.loaded) shell_disc_fill(index[0] ? launcher_disc_index_load(shell_asset(index)) : LauncherDiscIndex());
++    return !g_shell_disc.items.empty();
++}
++
++void shell_disc_hush() {
++    ShellDisc& s = g_shell_disc;
++    if (s.playing) ui_sound::engine().stop_clip();
++    s.playing = s.start = false;
++}
++
++void shell_disc_clear_stage() {
++    ShellDisc& s = g_shell_disc;
++    shell_disc_hush();
++    for (LauncherTexture& t : s.pictures) launcher_texture_free(&t);
++    s.pictures.clear();
++    s.front.clear();
++    psx_model_free(s.model);
++    s.model = nullptr;
++    s.clip = ShellFindClip();
++    s.movie = PsxStr();
++    s.ready = s.ok = s.heard = s.silent = false;
++    s.at = 0.0;
++    s.frame = -1;
++    s.move = 0;
++    s.item = -1;
++}
++
++// Every frame, whatever page is up: a movie or a sound stops with its page.
++void shell_disc_tick() {
++    if (g_shell_disc.playing && ImGui::GetFrameCount() > g_shell_disc.seen + 1) shell_disc_hush();
++}
++
++void shell_disc_forget_disc() {
++    ShellDisc& s = g_shell_disc;
++    shell_disc_clear_stage();
++    s.reader.stop();
++    for (ShellDisc::Thumb& t : s.thumbs) {
++        launcher_texture_free(&t.t);
++        t = ShellDisc::Thumb();
++    }
++    s.disc.clear();
++}
++
++void shell_disc_release() {
++    ShellDisc& s = g_shell_disc;
++    shell_disc_forget_disc();
++    s.items.clear();
++    s.first.clear();
++    s.open.clear();
++    s.hidden.clear();
++    s.thumbs.clear();
++    s.index = LauncherDiscIndex();
++    s.tab = 0;
++    s.loaded = false;
++}
++
++void shell_disc_play(double at = 0.0) {
++    ShellDisc& s = g_shell_disc;
++    const ShellFindClip& c = s.clip.on_stage();
++    s.at = at;
++    s.start = false;
++    s.silent = c.samples && at < c.seconds && !ui_sound::engine().play_clip(c.samples, c.sides, c.rate, at);
++    s.playing = s.movie.frames > 0 || (c.samples && !s.silent);   // a movie plays on without
++}
++
++// Puts one on the stage; `start` plays it as soon as it is read.
++void shell_disc_show(int item, bool start) {
++    ShellDisc& s = g_shell_disc;
++    shell_disc_clear_stage();
++    s.item = s.open[s.tab] = item;
++    s.start = start;
++    s.since = ImGui::GetTime();
++    s.look = s.reader.choose(item);
++    // The models' stage is the finds' own: how it is turned, and its switches.
++    ShellFinds& f = g_shell_finds;
++    f.pose = f.worn = 0.0f;
++    f.drawn_at = -1.0;
++    shell_finds_face_front(f);
++}
++
++void shell_disc_poll(LauncherModel* m) {
++    ShellDisc& s = g_shell_disc;
++    const std::string disc = shell_disc_needed(m) ? std::string() : std::string(m->rom_full);
++    if (disc != s.disc) {
++        shell_disc_forget_disc();
++        s.disc = disc;
++        if (!disc.empty()) s.reader.start(disc, s.items);
++    }
++    for (ShellDiscRead r; s.reader.take(r); r = ShellDiscRead()) {
++        if (r.what == ShellDiscRead::Thumb) {
++            ShellDisc::Thumb& t = s.thumbs[r.item];
++            if (!t.asked && r.ok) t.t = launcher_texture_from_rgba(r.pictures[0].rgba.data(), r.pictures[0].w, r.pictures[0].h);
++            t.asked = true;   // one that can't be read isn't tried again
++            continue;
++        }
++        if (r.look != s.look || s.item < 0) {   // of something no longer on the stage
++            psx_model_free(r.model);
++            continue;
++        }
++        if (r.what == ShellDiscRead::Frame) {
++            launcher_texture_update(&s.pictures[0], r.pictures[0].rgba.data(), r.pictures[0].w, r.pictures[0].h);
++            continue;
++        }
++        if (r.what == ShellDiscRead::Sound) {
++            s.clip = std::move(r.clip);
++            s.heard = true;
++        } else {
++            s.ready = true;
++            s.ok = r.ok;
++            s.model = r.model;
++            s.movie = r.movie;
++            s.clip = std::move(r.clip);
++            s.heard = s.movie.channel < 0;
++            if (r.ok) for (const ShellDiscPicture& p : r.pictures) s.pictures.push_back(launcher_texture_from_rgba(p.rgba.data(), p.w, p.h));
++            s.front.assign(s.pictures.empty() ? 0 : s.pictures.size() - 1, 0);
++            if (s.model) {
++                s.every.resize((size_t)psx_model_frames(s.model));
++                for (size_t i = 0; i < s.every.size(); ++i) s.every[i] = {(int)i, 0};
++                shell_finds_face_front(g_shell_finds, psx_model_aspect(s.model, 0, 0, 0) > 8.0f);
++            }
++        }
++        if (s.start && s.ok && (s.movie.frames ? s.heard : s.clip.on_stage().samples != nullptr)) shell_disc_play();
++    }
++}
++
++// Where the picture for a movie or a view goes in [a, b]: as a TV showed it.
++std::pair<ImVec2, ImVec2> shell_disc_screen(ImVec2 a, ImVec2 b) {
++    const float tall = std::max(px(8.0f), std::min(b.y - a.y, (b.x - a.x) * 0.75f)), wide = tall * 4.0f / 3.0f;
++    const ImVec2 at((a.x + b.x - wide) * 0.5f, (a.y + b.y - tall) * 0.5f);
++    return {at, ImVec2(at.x + wide, at.y + tall)};
++}
++
++void shell_disc_movie(const LauncherTheme& th, ImVec2 a, ImVec2 b) {
++    ShellDisc& s = g_shell_disc;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight(), button = px(40.0f), foot = b.y - button;
++    const double seconds = s.movie.frames / s.movie.fps;
++    if (s.playing) {
++        // Its sound keeps the time; past its end, or without one, the clock does.
++        const double heard = ui_sound::engine().clip_position();
++        s.at = heard >= 0.0 && !s.silent ? heard : s.at + ImGui::GetIO().DeltaTime;
++        if (s.at >= seconds) {
++            shell_disc_hush();
++            s.at = seconds;
++        }
++        ui_motion::mark_busy();
++    }
++    const int due = std::min((int)(s.at * s.movie.fps), s.movie.frames - 1);
++    if (due != s.frame) s.reader.frame(s.frame = due);
++
++    const auto toggle = [&] {
++        if (s.playing) shell_disc_hush();
++        else shell_disc_play(s.at >= seconds ? 0.0 : s.at);
++    };
++    const auto [pa, pb] = shell_disc_screen(a, ImVec2(b.x, foot - px(14.0f)));
++    dl->AddImageRounded(tid(s.pictures[0]), pa, pb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, px(6.0f));
++    ImGui::SetCursorScreenPos(pa);
++    if (ImGui::InvisibleButton("##shell_disc_screen", ImVec2(pb.x - pa.x, pb.y - pa.y))) toggle();   // the mouse's; Play is the pad's
++    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
++
++    const ShellFindSpot p = shell_find_button(th, 2600, s.playing, ImVec2(a.x, foot), ImVec2(a.x + px(118.0f), foot + button));
++    shell_nav_note(g_nav_stage);
++    if (p.pressed) toggle();
++    const ImVec2 c(p.a.x + px(26.0f), foot + button * 0.5f);
++    if (s.playing) for (const float x : {-6.0f, 1.5f}) dl->AddRectFilled(ImVec2(c.x + px(x), c.y - px(7.0f)), ImVec2(c.x + px(x + 4.5f), c.y + px(7.0f)), imcol(th.accent), px(1.0f));
++    else shell_find_mark(dl, c, px(7.0f), false, imcol(th.accent));
++    shell_text(dl, g_shell_bold, ImVec2(p.a.x + px(46.0f), foot + (button - line) * 0.5f), imcol(th.text), ui_text(s.playing ? "Pause" : "Play"));
++
++    // How far in, and a line to press to go anywhere in it.
++    const std::string time = shell_find_time((float)s.at) + " / " + shell_find_time((float)seconds);
++    const float tx = p.b.x + px(18.0f), from = tx + ImGui::CalcTextSize("0:00 / 0:00").x + px(20.0f), to = b.x - px(4.0f), y = foot + button * 0.5f;
++    dl->AddText(ImVec2(tx, foot + (button - line) * 0.5f), imcol(th.text_muted), time.c_str());
++    if (to - from < px(40.0f)) return;
++    ImGui::SetCursorScreenPos(ImVec2(from, foot));
++    ImGui::InvisibleButton("##shell_disc_time", ImVec2(to - from, button));
++    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
++    if (ImGui::IsItemActive()) {   // the picture follows the mouse; the sound comes in when it lets go
++        const bool was = s.playing || s.start;
++        shell_disc_hush();
++        s.at = std::clamp((ImGui::GetIO().MousePos.x - from) / (to - from), 0.0f, 1.0f) * seconds;
++        s.start = was;
++    } else if (ImGui::IsItemDeactivated() && s.start) {
++        shell_disc_play(std::min(s.at, seconds - 0.1));
++    }
++    const float done = from + (to - from) * (float)(s.at / seconds);
++    dl->AddRectFilled(ImVec2(from, y - px(2.0f)), ImVec2(to, y + px(2.0f)), imcol(th.text_muted, 0.45f), px(2.0f));
++    dl->AddRectFilled(ImVec2(from, y - px(2.0f)), ImVec2(done, y + px(2.0f)), imcol(th.accent2, 0.95f), px(2.0f));
++    shell_firefly(dl, ImVec2(done, y), th, 1.0f);
++}
++
++void shell_disc_view(const LauncherTheme& th, ImVec2 a, ImVec2 b) {
++    ShellDisc& s = g_shell_disc;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight(), tall = px(32.0f);
++    if (s.items[s.item]->kind == LauncherDiscItem::Tim) {
++        const float mx = (b.x - a.x) * 0.08f, my = (b.y - a.y) * 0.08f;
++        shell_image_fit(dl, s.pictures[0], ImVec2(a.x + mx, a.y + my), ImVec2(b.x - mx, b.y - my));
++        return;
++    }
++    if (!s.front.empty()) b.y -= tall + px(12.0f);   // what stands in front of it, a switch each
++    const auto [pa, pb] = shell_disc_screen(a, b);
++    // They sit where the backdrop has the same thing painted, so it steps back for them.
++    const bool dim = std::find(s.front.begin(), s.front.end(), 1) != s.front.end();
++    dl->AddImageRounded(tid(s.pictures[0]), pa, pb, ImVec2(0, 0), ImVec2(1, 1), dim ? IM_COL32(56, 56, 56, 255) : IM_COL32_WHITE, px(6.0f));
++    for (size_t i = 0; i < s.front.size(); ++i)
++        if (s.front[i]) dl->AddImageRounded(tid(s.pictures[i + 1]), pa, pb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, px(6.0f));
++    if (s.front.empty()) return;
++    const float y = b.y + px(12.0f);
++    float x = a.x;
++    const char* label = ui_text("Pieces in front");
++    dl->AddText(ImVec2(x, y + (tall - line) * 0.5f), imcol(th.text_muted), label);
++    x += ImGui::CalcTextSize(label).x + px(14.0f);
++    for (size_t i = 0; i < s.front.size(); ++i) {
++        const ShellFindSpot p = shell_find_button(th, 2620 + (int)i, s.front[i] != 0, ImVec2(x, y), ImVec2(x + px(40.0f), y + tall));
++        if (!i) shell_nav_note(g_nav_stage);
++        const std::string n = std::to_string(i + 1);
++        shell_text(dl, g_shell_bold, ImVec2(x + (px(40.0f) - shell_text_size(g_shell_bold, n.c_str()).x) * 0.5f, y + (tall - line) * 0.5f),
++                   imcol(s.front[i] || p.hovered ? th.text : th.text_muted), n.c_str());
++        if (p.pressed) s.front[i] = !s.front[i];
++        x += px(46.0f);
++    }
++}
++
++void shell_disc_model(const LauncherTheme& th, ImVec2 a, ImVec2 b) {
++    ShellDisc& s = g_shell_disc;
++    ShellFinds& f = g_shell_finds;
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight(), foot = b.y - px(22.0f);
++    const int moves = psx_model_moves(s.model), poses = psx_model_frames(s.model);
++    const int choices = poses > 1 ? moves + 1 : moves;   // every move, then every pose
++    const PsxModelStep* steps = s.every.data();
++    int count = (int)s.every.size();
++    if (s.move < moves) count = psx_model_move(s.model, s.move, &steps);
++    LauncherFind e{};
++    e.texture_first = e.texture_last = -1;
++    e.first = e.last = steps[0].pose;
++    for (int i = 1; i < count; ++i) {
++        e.first = std::min(e.first, steps[i].pose);
++        e.last = std::max(e.last, steps[i].pose);
++    }
++    e.in_place = s.in_place;
++    float low = foot - px(16.0f);
++    if (choices > 1) {   // which move, over the switches
++        const float tall = px(34.0f), y = low - tall, side = px(44.0f);
++        char label[64];
++        if (s.move < moves) snprintf(label, sizeof label, "%s %d / %d", ui_text("Move"), s.move + 1, moves);
++        else snprintf(label, sizeof label, "%s, %d", ui_text("Every pose"), poses);
++        const float room = std::max(px(190.0f), shell_text_size(g_shell_bold, label).x + px(24.0f)), x = (a.x + b.x - room) * 0.5f - side;
++        const ShellFindSpot back = shell_find_button(th, 2700, false, ImVec2(x, y), ImVec2(x + side, y + tall));
++        shell_nav_note(g_nav_stage);
++        const ShellFindSpot on = shell_find_button(th, 2701, false, ImVec2(x + side + room, y), ImVec2(x + room + side * 2.0f, y + tall));
++        for (const ShellFindSpot& p : {back, on}) {
++            const float r = px(6.0f), dir = p.a.x < (a.x + b.x) * 0.5f ? -1.0f : 1.0f;
++            const ImVec2 c((p.a.x + p.b.x) * 0.5f, (p.a.y + p.b.y) * 0.5f);
++            const ImVec2 tip(c.x + r * dir, c.y), top(c.x - r * 0.6f * dir, c.y - r), under(c.x - r * 0.6f * dir, c.y + r);
++            dl->AddTriangleFilled(tip, dir > 0 ? under : top, dir > 0 ? top : under, imcol(p.hovered ? th.accent2 : th.text));
++        }
++        shell_text(dl, g_shell_bold, ImVec2((a.x + b.x - shell_text_size(g_shell_bold, label).x) * 0.5f, y + (tall - line) * 0.5f), imcol(th.text), label);
++        if (back.pressed || on.pressed) {
++            s.move = (s.move + (on.pressed ? 1 : choices - 1)) % choices;
++            f.pose = 0.0f;
++            f.drawn_at = -1.0;
++        }
++        low = y - px(8.0f);
++    }
++    shell_draw_find(th, e, s.model, a, ImVec2(b.x, low), steps, count);
++    ImGui::SetCursorScreenPos(ImVec2(a.x, foot));
++    bool redraw = shell_checkbox(th, ui_text("Turn slowly"), &f.spin);
++    if (choices < 2) shell_nav_note(g_nav_stage);
++    if (poses > 1) {
++        ImGui::SameLine(0, px(22.0f));
++        redraw |= shell_checkbox(th, ui_text("Animate"), &f.play);
++        ImGui::SameLine(0, px(22.0f));
++        redraw |= shell_checkbox(th, ui_text("Stay put"), &s.in_place);
++    }
++    ImGui::SameLine(0, px(22.0f));
++    redraw |= shell_checkbox(th, ui_text("PlayStation look"), &f.console);
++    if (redraw) f.drawn_at = -1.0;
++}
++
++// What is chosen, in the page's right-hand side.
++void shell_disc_stage(const LauncherTheme& th, ImVec2 sa, ImVec2 sb, float pad) {
++    ShellDisc& s = g_shell_disc;
++    const LauncherDiscItem& it = *s.items[s.item];
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const float line = ImGui::GetTextLineHeight();
++    if (it.kind == LauncherDiscItem::File) {   // words are all there is
++        const float size = 1.2f;
++        float y = shell_find_stage(th, sa, sb, pad, it.name.c_str(), it.file.c_str()) + px(14.0f);
++        for (const std::string& t : shell_wrap_text(it.about.c_str(), std::min(sb.x - sa.x - pad * 2.0f, px(640.0f)) / size, 24)) {
++            shell_text(dl, nullptr, ImVec2(sa.x + pad, y), imcol(th.text), t.c_str(), nullptr, size);
++            y += line * size * 1.35f;
++        }
++        return;
++    }
++    char where[96];
++    if (it.kind == LauncherDiscItem::Voice) snprintf(where, sizeof where, "%s, %s %d", it.file.c_str(), ui_text("channel"), it.channel);
++    else snprintf(where, sizeof where, "%s", it.file.c_str());
++    if (s.ready && s.ok && it.sound()) {
++        double at = -1.0;
++        if (s.playing) {
++            at = ui_sound::engine().clip_position();
++            if (at < 0.0) s.playing = false;   // it ran out
++            else ui_motion::mark_busy();
++        }
++        const ShellFindSoundAsk ask = shell_find_sound_stage(th, sa, sb, pad, it.name.c_str(), it.about.c_str(), where, s.clip, s.playing, at, s.silent);
++        if (ask.pad >= 0) s.clip.pad = ask.pad;
++        if (ask.stop) shell_disc_hush();
++        else if (ask.pad >= 0) shell_disc_play();
++        else if (ask.from >= 0.0) shell_disc_play(ask.from);
++        return;
++    }
++    const float top = shell_find_stage(th, sa, sb, pad, it.name.c_str(), it.about.empty() ? where : it.about.c_str()) + px(12.0f);
++    const ImVec2 a(sa.x + pad, top), b(sb.x - pad, sb.y - pad);
++    if (!s.ready || !s.ok) {
++        const char* words = s.ready ? it.sound() || it.kind == LauncherDiscItem::Movie
++                                          ? "Movies and sounds need a .cue with its .bin, or a .chd. An .iso leaves part of them out."
++                                          : "This couldn't be read from your disc."
++                                    : ImGui::GetTime() - s.since > kShellDiscPatience ? "Reading your disc..." : "";
++        shell_finds_words(th, ui_text(words), a, b.x - a.x, b.y);
++        if (!s.ready) ui_motion::mark_busy();
++        return;
++    }
++    if (it.kind == LauncherDiscItem::Movie) shell_disc_movie(th, a, b);
++    else if (it.kind == LauncherDiscItem::Model) shell_disc_model(th, a, b);
++    else shell_disc_view(th, a, b);
++}
++
++// The open tab's list, in the window it is called in: pictures as tiles, the
++// rest as rows, under their headings.
++void shell_disc_list(const LauncherTheme& th, float w) {
++    ShellDisc& s = g_shell_disc;
++    const LauncherDiscTab& tab = s.index.tabs[s.tab];
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const ImVec2 o = ImGui::GetCursorScreenPos();
++    const float line = ImGui::GetTextLineHeight(), tile_gap = px(8.0f), row = line + px(16.0f);
++    float y = o.y + px(2.0f);
++    int group = -1, column = 0, line_of = 0;   // how many tiles the line has room for
++    float below = 0.0f;   // of the tiles in this line, still to be added
++    std::vector<int> wanted;
++    int chosen = -1;
++    for (size_t i = 0; i < tab.items.size(); ++i) {
++        const LauncherDiscItem& it = tab.items[i];
++        const int id = s.first[s.tab] + (int)i;
++        const bool on = s.item == id;
++        if (it.group != group) {
++            y += below;
++            below = 0.0f;
++            column = 0;
++            if (i) y += px(8.0f);
++            group = it.group;
++            const char* name = tab.groups[group].c_str();
++            y += shell_text(dl, g_shell_kicker_sm, ImVec2(o.x + px(4.0f), y), imcol(th.accent), name).y + px(2.0f);
++        }
++        const bool screen = it.kind == LauncherDiscItem::Movie || it.kind == LauncherDiscItem::View;
++        ImVec2 a(o.x, y), b(o.x + w, y + row);
++        bool edge = i + 1 == tab.items.size() || tab.items[i + 1].group != group;   // nothing right of it
++        if (it.pictured()) {
++            const int across = screen ? 2 : 3;
++            if (across != line_of) {   // the two shapes don't share a line
++                y += below;
++                below = 0.0f;
++                column = 0;
++                line_of = across;
++            }
++            const float tile_w = (w - tile_gap * (across - 1)) / across, tile_h = (screen ? tile_w * 0.75f + line : tile_w * 0.8f + line * 2.0f) + px(5.0f);
++            a = ImVec2(o.x + column * (tile_w + tile_gap), y);
++            b = ImVec2(a.x + tile_w, a.y + tile_h);
++            below = tile_h + tile_gap;
++            if (++column == across) {
++                edge = true;
++                y += below;
++                below = 0.0f;
++                column = 0;
++            }
++        } else {
++            y += below;
++            below = 0.0f;
++            column = 0;
++            a.y = y;
++            b.y = y + row;
++            y += row + px(5.0f);
++            edge = true;
++        }
++        const bool visible = ImGui::IsRectVisible(a, b);
++        if (!visible) {   // still there for the pad to move to
++            ImGui::SetCursorScreenPos(a);
++            ImGui::PushID(3000 + (int)i);
++            ImGui::InvisibleButton("##shell_find", ImVec2(b.x - a.x, b.y - a.y), ImGuiButtonFlags_EnableNav);
++            ImGui::PopID();
++            if (on) shell_nav_note(g_nav_list);
++            if (edge) g_nav_edge.push_back(ImGui::GetItemID());
++            continue;
++        }
++        const ShellFindSpot spot = shell_find_button(th, (int)i, on, a, b);
++        if (on) shell_nav_note(g_nav_list);
++        if (edge) g_nav_edge.push_back(ImGui::GetItemID());
++        if (spot.pressed) chosen = id;
++        const ImU32 ink = imcol(on || spot.hovered ? th.text : th.text_muted);
++        if (it.pictured()) {
++            const ShellDisc::Thumb& t = s.thumbs[id];
++            if (!t.asked) wanted.push_back(id);
++            const float in = px(4.0f), foot = b.y - line * (screen ? 1.0f : 2.0f) - px(5.0f);
++            if (t.t.id && screen)
++                dl->AddImageRounded(tid(t.t), ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, foot), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, px(10.0f), ImDrawFlags_RoundCornersTop);
++            else if (t.t.id)
++                shell_image_fit(dl, t.t, ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, foot));
++            const std::vector<std::string> name = shell_wrap_text(it.name.c_str(), b.x - a.x - px(10.0f), screen ? 1 : 2);
++            float ny = foot + px(1.0f);
++            for (const std::string& t : name) {
++                dl->AddText(ImVec2(std::floor((a.x + b.x - ImGui::CalcTextSize(t.c_str()).x) * 0.5f), ny), ink, t.c_str());
++                ny += line;
++            }
++        } else {
++            const bool sound = it.sound(), playing = on && s.playing;
++            float x = a.x + px(14.0f), end = b.x - px(12.0f);
++            if (sound) {
++                shell_find_mark(dl, ImVec2(a.x + px(20.0f), (a.y + b.y) * 0.5f), px(6.0f), playing, imcol(playing || spot.hovered ? th.accent2 : th.text_muted));
++                x = a.x + px(38.0f);
++            } else {
++                const float sw = ImGui::CalcTextSize(it.file.c_str()).x;
++                dl->AddText(ImVec2(end - sw, a.y + (row - line) * 0.5f), imcol(th.text_muted, 0.8f), it.file.c_str());
++                end -= sw + px(10.0f);
++            }
++            shell_text(dl, g_shell_bold, ImVec2(x, a.y + (row - line) * 0.5f), imcol(th.text), shell_fit_text(it.name.c_str(), end - x).c_str());
++        }
++        if (s.hidden[id]) dl->AddCircleFilled(ImVec2(b.x - px(9.0f), a.y + px(9.0f)), px(3.5f), imcol(th.accent2), 16);
++        if (spot.hovered) ImGui::SetTooltip("%s%s%s", it.name.c_str(), s.hidden[id] ? "\n" : "", s.hidden[id] ? ui_text("One of the Hidden Finds") : "");
++    }
++    y += below;
++    ImGui::SetCursorScreenPos(o);
++    ImGui::Dummy(ImVec2(w, y - o.y));
++    if (!wanted.empty()) ui_motion::mark_busy();
++    s.reader.thumbs(std::move(wanted));
++    if (chosen < 0) return;
++    if (chosen == s.item && s.items[chosen]->sound() && s.playing) shell_disc_hush();
++    else if (chosen == s.item && s.ready && s.ok && (s.movie.frames || s.items[chosen]->sound())) shell_disc_play();
++    else if (chosen != s.item) shell_disc_show(chosen, true);
++}
++
++void shell_draw_disc_page(LauncherModel* m, const LauncherTheme& th) {
++    shell_disc_poll(m);
++    ShellDisc& s = g_shell_disc;
++    s.seen = ImGui::GetFrameCount();
++    ImDrawList* dl = ImGui::GetWindowDrawList();
++    const char* title = shell_tab_label(SHELL_TAB_DISC);
++    const float top = ImGui::GetCursorScreenPos().y;
++    shell_page_title(th, launcher_theme_game_disc()->kicker, title);
++    ImVec2 o = ImGui::GetCursorScreenPos();
++    const float w = ImGui::GetContentRegionAvail().x, line = ImGui::GetTextLineHeight();
++
++    // The kinds, over the stage's right end; without their counts, then under
++    // the title, when there is no room.
++    const int tabs = (int)s.index.tabs.size();
++    const float tall = px(34.0f);
++    const auto label = [&](int i, bool counted) {
++        return std::string(ui_text(s.index.tabs[i].name.c_str())) + (counted ? "  " + std::to_string(s.index.tabs[i].items.size()) : "");
++    };
++    const auto width = [&](bool counted, float inner) {
++        float all = -px(8.0f);
++        for (int i = 0; i < tabs; ++i) all += shell_text_size(g_shell_bold, label(i, counted).c_str()).x + inner * 2.0f + px(8.0f);
++        return all;
++    };
++    const float room = w - px(6.0f) - shell_text_size(g_shell_display, title).x - px(60.0f);
++    bool counted = true;
++    float inner = px(14.0f), y = o.y - tall - px(12.0f);
++    if (width(counted, inner) > room) inner = px(10.0f);
++    if (width(counted, inner) > room) counted = false;
++    if (y < top) {   // a title smaller than they are
++        o.y += top - y;
++        y = top;
++    }
++    if (width(counted, inner) > room) {
++        counted = width(true, inner) <= w;
++        y = o.y;
++        o.y += tall + px(12.0f);
++    }
++    float x = o.x + w - px(6.0f) - width(counted, inner);
++    x = std::max(x, o.x);
++    if (shell_nav_hints() && x - px(26.0f) > o.x) shell_nav_key(dl, th.text_muted, ImVec2(x - px(22.0f), y + tall * 0.5f), "L2 R2");
++    int tab = shell_nav_sub_step(s.tab, tabs, [](int) { return true; });
++    for (int i = 0; i < tabs; ++i) {
++        const std::string t = label(i, counted);
++        const float tw = shell_text_size(g_shell_bold, t.c_str()).x + inner * 2.0f;
++        const ShellFindSpot p = shell_find_button(th, 900 + i, s.tab == i, ImVec2(x, y), ImVec2(x + tw, y + tall));
++        shell_text(dl, g_shell_bold, ImVec2(x + inner, y + (tall - line) * 0.5f), imcol(s.tab == i || p.hovered ? th.text : th.text_muted), t.c_str());
++        if (p.pressed) tab = i;
++        shell_nav_note_sub(tab == i);
++        x += tw + px(8.0f);
++    }
++    if (tab != s.tab) {
++        s.tab = tab;
++        shell_disc_clear_stage();
++    }
++    if (s.disc.empty() || s.reader.failed()) {
++        shell_draw_no_disc(m, th, o, w, s.disc.empty(), "Try choosing it again on the Play page.");
++        return;
++    }
++    if (s.item < 0) shell_disc_show(s.open[s.tab], false);
++
++    const float gap = px(24.0f), list_w = std::min(px(360.0f), w * 0.34f), pad = px(22.0f);
++    ImGui::SetCursorScreenPos(o);
++    const float h = std::max(px(340.0f), ImGui::GetContentRegionAvail().y - px(8.0f));
++    const LauncherDiscTab& t = s.index.tabs[s.tab];
++    const float words = t.about.empty() ? 0.0f : shell_wrap_text(t.about.c_str(), list_w - px(8.0f), 3).size() * line + px(10.0f);
++    ImGui::PushID(s.tab);   // each keeps its own place
++    ImGui::BeginChild("##shell_disc_list", ImVec2(list_w, h - words), 0, 0);
++    shell_disc_list(th, ImGui::GetContentRegionAvail().x - px(6.0f));
++    ImGui::EndChild();
++    ImGui::PopID();
++    if (words > 0.0f) shell_finds_words(th, t.about.c_str(), ImVec2(o.x + px(4.0f), o.y + h - words + px(8.0f)), list_w - px(8.0f), o.y + h);
++    const auto [sa, sb] = shell_find_box(o, w, h, list_w, gap);
++    if (s.item >= 0) shell_disc_stage(th, sa, sb, pad);
++    ImGui::SetCursorScreenPos(o);
++    ImGui::Dummy(ImVec2(w, h));
++}
+diff --git a/src/common/launcher_disc_index.cpp b/src/common/launcher_disc_index.cpp
+new file mode 100644
+index 0000000..cabd686
+--- /dev/null
++++ b/src/common/launcher_disc_index.cpp
+@@ -0,0 +1,142 @@
++// launcher_disc_index.cpp -- see launcher_disc_index.h.
++
++#include "launcher_disc_index.h"
++
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <sstream>
++
++namespace {
++
++std::string trimmed(const std::string& s) {
++    const char* blank = " \t\r";
++    const size_t a = s.find_first_not_of(blank);
++    return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(blank) - a + 1);
++}
++
++std::vector<std::string> split(const std::string& line) {
++    std::vector<std::string> out;
++    size_t from = 0;
++    for (size_t bar; (bar = line.find('|', from)) != std::string::npos; from = bar + 1) out.push_back(trimmed(line.substr(from, bar - from)));
++    out.push_back(trimmed(line.substr(from)));
++    return out;
++}
++
++// A whole field that is one number, 0x or not.
++bool number(const std::string& s, uint32_t& out) {
++    if (s.empty() || s[0] < '0' || s[0] > '9') return false;
++    char* end = nullptr;
++    const unsigned long long v = std::strtoull(s.c_str(), &end, 0);
++    if (*end || v > 0xFFFFFFFFull) return false;
++    out = (uint32_t)v;
++    return true;
++}
++
++// "0x100", "0x100 x12" or "0x100 4bit x y w h px py".
++bool tim_place(const std::string& s, LauncherDiscItem& it) {
++    std::istringstream in(s);
++    std::string at, how, extra;
++    in >> at >> how;
++    if (!number(at, it.offset)) return false;
++    if (how.empty()) return true;
++    if (how[0] == 'x') {
++        uint32_t n = 0;
++        if (!number(how.substr(1), n) || n < 1 || n > 64 || in >> extra) return false;
++        it.count = (int)n;
++        return true;
++    }
++    it.part[0] = how == "4bit" ? 4 : how == "8bit" ? 8 : 0;
++    for (int i = 1; i < 7; ++i)
++        if (!(in >> it.part[i]) || it.part[i] < 0) return false;
++    return it.part[0] && !(in >> extra);
++}
++
++bool item(const std::vector<std::string>& f, LauncherDiscItem& it) {
++    static const struct { const char* word; LauncherDiscItem::Kind kind; size_t fields; } kinds[] = {
++        {"movie", LauncherDiscItem::Movie, 4}, {"model", LauncherDiscItem::Model, 5}, {"view", LauncherDiscItem::View, 6},
++        {"tim", LauncherDiscItem::Tim, 5},     {"voice", LauncherDiscItem::Voice, 4}, {"tune", LauncherDiscItem::Tune, 6},
++        {"kit", LauncherDiscItem::Kit, 5},     {"file", LauncherDiscItem::File, 3},
++    };
++    for (const auto& k : kinds) {
++        if (f[0] != k.word) continue;
++        if (f.size() < k.fields || f.size() > k.fields + 1 || f[1].empty() || f[2].empty()) return false;
++        it.kind = k.kind;
++        it.name = f[1];
++        it.file = f[2];
++        if (f.size() > k.fields) it.about = f[k.fields];
++        uint32_t n = 0;
++        switch (k.kind) {
++            case LauncherDiscItem::Movie: {
++                char* end = nullptr;
++                it.at = std::strtod(f[3].c_str(), &end);
++                return end != f[3].c_str() && !*end && it.at >= 0.0;
++            }
++            case LauncherDiscItem::Voice:
++                if (!number(f[3], n) || n > 31) return false;
++                it.channel = (int)n;
++                return true;
++            case LauncherDiscItem::Tune: return number(f[3], it.seq) && number(f[4], it.vh) && number(f[5], it.vb);
++            case LauncherDiscItem::Kit: return number(f[3], it.vh) && number(f[4], it.vb);
++            case LauncherDiscItem::File: return true;
++            default: break;
++        }
++        constexpr uint32_t kMost = 16u << 20;   // no picture or model is near this
++        if (!(k.kind == LauncherDiscItem::Tim ? tim_place(f[3], it) : number(f[3], it.offset)) || !number(f[4], it.size) ||
++            !it.size || it.size > kMost) return false;
++        if (k.kind != LauncherDiscItem::View) return true;
++        const size_t x = f[5].find('x');
++        uint32_t w = 0, h = 0;
++        if (x == std::string::npos || !number(f[5].substr(0, x), w) || !number(f[5].substr(x + 1), h)) return false;
++        it.w = (int)w;
++        it.h = (int)h;
++        return w && h && w <= 1024 && h <= 1024 && w % 16 == 0 && h % 16 == 0;
++    }
++    return false;
++}
++
++}  // namespace
++
++LauncherDiscIndex launcher_disc_index_parse(const std::string& text) {
++    LauncherDiscIndex out;
++    std::istringstream in(text);
++    for (std::string raw; std::getline(in, raw);) {
++        const std::string line = trimmed(raw);
++        if (line.empty() || line[0] == ';') continue;
++        if (line[0] == '@') {
++            const std::vector<std::string> f = split(line.substr(1));
++            if (f[0].empty()) { ++out.skipped; continue; }
++            out.tabs.emplace_back();
++            out.tabs.back().name = f[0];
++            if (f.size() > 1) out.tabs.back().about = f[1];
++            continue;
++        }
++        if (out.tabs.empty()) { ++out.skipped; continue; }
++        LauncherDiscTab& tab = out.tabs.back();
++        if (line[0] == '#') {
++            tab.groups.push_back(trimmed(line.substr(1)));
++            continue;
++        }
++        const std::vector<std::string> f = split(line);
++        if (f[0] == "layer") {
++            LauncherDiscLayer l;
++            if (f.size() == 6 && !tab.items.empty() && tab.items.back().kind == LauncherDiscItem::View && number(f[1], l.offset) &&
++                number(f[2], l.size) && number(f[3], l.tiles) && number(f[4], l.tiles_size) && number(f[5], l.palette) &&
++                l.size && l.size <= 1u << 20 && l.tiles_size && l.tiles_size <= 1u << 20) tab.items.back().layers.push_back(l);
++            else ++out.skipped;
++            continue;
++        }
++        LauncherDiscItem it;
++        if (!item(f, it)) { ++out.skipped; continue; }
++        it.group = (int)tab.groups.size() - 1;
++        tab.items.push_back(std::move(it));
++    }
++    return out;
++}
++
++LauncherDiscIndex launcher_disc_index_load(const std::string& path) {
++    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
++    if (!in) return {};
++    return launcher_disc_index_parse(std::string(std::istreambuf_iterator<char>(in), {}));
++}
+diff --git a/src/common/launcher_disc_index.h b/src/common/launcher_disc_index.h
+new file mode 100644
+index 0000000..379a311
+--- /dev/null
++++ b/src/common/launcher_disc_index.h
+@@ -0,0 +1,70 @@
++// launcher_disc_index.h -- what is where on the game's disc, for the shell tab
++// that shows all of it ([disc] in theme_game.ini, launcher_theme_overrides.h).
++//
++// The index is a text file the title ships: names and places only, never a
++// byte of the game. Everything it lists is read from the player's own disc
++// when it is looked at. One line each, fields between bars:
++//
++//   @ Movies | Two lines beside the list.        a tab on the page
++//   # Kenya                                      a heading in its list
++//   movie | Name | FMV/A.STR | 12 | About it.
++//         | the seconds in that its picture comes from
++//   model | Name | GAME.BAF | 0x507800 | 62040 | About it.
++//   view  | Name | GAME.BAF | 33630928 | 18496 | 512x240 | About it.
++//         | an MDEC still, shown 4:3
++//   layer | 0x1000 | 1076 | 0x9000 | 8000 | 0x2000   on the view above it, in
++//         | the same file: where and how long it is, then its tiles, and its
++//         | palette (consoles/psx/psx_tim.h)
++//   tim   | Name | GAME.BAF | 0x100 | 8448 | About it.
++//         | "0x100 x12" is twelve one after the other, shown side by side;
++//         | "0x100 4bit 0 16 8 32 0 63" a part of one, as PsxTimPart has it
++//   voice | Name | XA/A.XA | 12 | About it.      a channel of a CD-XA file
++//   tune  | Name | GAME.BAF | 0x100 | 0x2000 | 0x1000 | About it.
++//         | a .SEQ, then its bank's header and sounds
++//   kit   | Name | GAME.BAF | 0x2000 | 0x1000 | About it.   a bank on its own
++//   file  | Name | How big, or what it is | About it.   nothing to show, but there
++//
++// `About it` can be left out. A line that doesn't fit is skipped and counted.
++
++#pragma once
++
++#include <cstdint>
++#include <string>
++#include <vector>
++
++struct LauncherDiscLayer {
++    uint32_t offset = 0, size = 0, tiles = 0, tiles_size = 0, palette = 0;
++};
++
++struct LauncherDiscItem {
++    enum Kind { Movie, Model, View, Tim, Voice, Tune, Kit, File };
++    Kind kind = File;
++    std::string name, file, about;   // `file` of a File is the words after its name
++    uint32_t offset = 0, size = 0;
++    int w = 0, h = 0;                // a view's
++    double at = 0.0;                 // a movie's
++    int channel = 0;                 // a voice's
++    uint32_t seq = 0, vh = 0, vb = 0;
++    int count = 1;                   // a TIM's
++    int part[7] = {};                // bits, x, y, w, h, palette x, y; bits 0 = all of it
++    std::vector<LauncherDiscLayer> layers;
++    int group = -1;                  // its heading, in the tab's
++
++    bool sound() const { return kind == Voice || kind == Tune || kind == Kit; }
++    bool pictured() const { return kind <= Tim; }   // has a picture for the list
++};
++
++struct LauncherDiscTab {
++    std::string name, about;
++    std::vector<std::string> groups;
++    std::vector<LauncherDiscItem> items;
++};
++
++struct LauncherDiscIndex {
++    std::vector<LauncherDiscTab> tabs;
++    int skipped = 0;
++};
++
++LauncherDiscIndex launcher_disc_index_parse(const std::string& text);
++// Empty when the file isn't there.
++LauncherDiscIndex launcher_disc_index_load(const std::string& path);
+diff --git a/src/common/launcher_theme_overrides.c b/src/common/launcher_theme_overrides.c
+index a1370a3..7771df6 100644
+--- a/src/common/launcher_theme_overrides.c
++++ b/src/common/launcher_theme_overrides.c
+@@ -49,6 +49,7 @@ static LauncherShell g_game_shell;
+ static LauncherUpdateSource g_game_update;
+ static LauncherMap g_game_map;
+ static LauncherFinds g_game_finds;
++static LauncherDisc g_game_disc;
+ static LauncherNews g_game_news;
+ static LauncherModPictures g_game_mod_pictures;
+ 
+@@ -961,6 +962,25 @@ static int key_is(const char* b, const char* e, const char* key) {
+     return (size_t)(e - b) == strlen(key) && strncmp(b, key, (size_t)(e - b)) == 0;
+ }
+ 
++// ---- [disc]
++static int disc_entry(const char* kb, const char* ke, const char* vb, const char* ve, void* to) {
++    LauncherDisc* d = (LauncherDisc*)to;
++    struct { const char* key; char* dst; size_t cap; } keys[] = {
++        {"title", d->title, sizeof d->title}, {"kicker", d->kicker, sizeof d->kicker}, {"index", d->index, sizeof d->index},
++    };
++    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
++        if (!key_is(kb, ke, keys[i].key) || (size_t)(ve - vb) >= keys[i].cap) continue;
++        copy_field(keys[i].dst, keys[i].cap, vb, ve);
++        return 1;
++    }
++    return 0;
++}
++int launcher_disc_parse(const char* text, LauncherDisc* out) {
++    memset(out, 0, sizeof *out);
++    return parse_section(text, "[disc]", disc_entry, out);
++}
++const LauncherDisc* launcher_theme_game_disc(void) { return &g_game_disc; }
++
+ // ---- [news]
+ static int news_entry(const char* kb, const char* ke, const char* vb, const char* ve, void* to) {
+     LauncherNews* n = (LauncherNews*)to;
+@@ -1042,6 +1062,7 @@ int launcher_theme_load_game_overrides(const char* path) {
+     launcher_update_source_parse(text, &g_game_update);
+     launcher_map_parse(text, &g_game_map);
+     launcher_finds_parse(text, &g_game_finds);
++    launcher_disc_parse(text, &g_game_disc);
+     launcher_news_parse(text, &g_game_news);
+     launcher_mod_pictures_parse(text, &g_game_mod_pictures);
+     free(text);
+diff --git a/src/common/launcher_theme_overrides.h b/src/common/launcher_theme_overrides.h
+index 2199911..6eedf77 100644
+--- a/src/common/launcher_theme_overrides.h
++++ b/src/common/launcher_theme_overrides.h
+@@ -323,6 +323,23 @@ typedef struct {
+     LauncherFindNote note[LAUNCHER_FIND_NOTES];
+ } LauncherFinds;
+ 
++// [disc]: a shell tab beside the finds with everything on the game's disc, by
++// kind: movies, models, places, music, sounds, voices, pictures. Read from the
++// player's own disc as each is looked at, and never stored. No index, no tab.
++//
++//   [disc]
++//   title  = Field Guide              ; the tab and its page
++//   kicker = Everything on your disc  ; the handwritten line over it
++//   index  = disc_index.txt           ; what is where, beside this file
++//                                     ; (launcher_disc_index.h has the format)
++//
++// What is on show sits in the [finds] frame, if there is one.
++typedef struct {
++    char title[24], kicker[64], index[96];
++} LauncherDisc;
++int launcher_disc_parse(const char* text, LauncherDisc* out);
++const LauncherDisc* launcher_theme_game_disc(void);
++
+ // [news]: a few short lines on the Play page about this version, and a link to
+ // the rest. Shipped with the title, so nothing is fetched to show them.
+ //
+diff --git a/src/consoles/psx/psx_model.c b/src/consoles/psx/psx_model.c
+index d5629c3..3e60ac7 100644
+--- a/src/consoles/psx/psx_model.c
++++ b/src/consoles/psx/psx_model.c
+@@ -58,6 +58,8 @@ void psx_model_free(PsxModel* a) {
+     if (a->textures)
+         for (int i = 0; i < a->texture_count; ++i) free(a->textures[i].rgba);
+     free(a->textures);
++    free(a->steps);
++    free(a->moves);
+     free(a->tris);
+     for (int i = 0; i < 2; ++i) { free(a->pos[i]); free(a->mats[i]); free(a->hidden[i]); }
+     free(a->depth);
+@@ -69,6 +71,12 @@ void psx_model_free(PsxModel* a) {
+ 
+ int psx_model_triangles(const PsxModel* a) { return a ? a->tri_count : 0; }
+ int psx_model_frames(const PsxModel* a) { return a ? a->poses : 0; }
++int psx_model_moves(const PsxModel* a) { return a ? a->move_count : 0; }
++int psx_model_move(const PsxModel* a, int move, const PsxModelStep** steps) {
++    if (!a || move < 0 || move >= a->move_count) return 0;
++    *steps = a->steps + a->moves[move];
++    return a->moves[move + 1] - a->moves[move];
++}
+ 
+ static void pose(PsxModel* a, int f, int slot) {
+     memset(a->hidden[slot], 0, (size_t)a->part_count);
+@@ -434,8 +442,8 @@ int psx_model_render_shared(PsxModel* a, const PsxModelView* view, uint8_t* rgba
+             c[j].v = t->t[j];
+         }
+         if (!ok) continue;
+-        const int sheet = view->texture > 0 && view->texture <= a->texture_count && a->textures[view->texture - 1].rgba
+-                              ? view->texture - 1 : t->texture;
++        const int put = view->texture > 0 ? view->texture : t->texture == 0 ? view->skin : 0;
++        const int sheet = put > 0 && put <= a->texture_count && a->textures[put - 1].rgba ? put - 1 : t->texture;
+         // One light per face, over the viewer's shoulder: it stays put as the model turns.
+         const PsxModelMat* m = &a->mats[0][t->part];
+         float n[3];
+diff --git a/src/consoles/psx/psx_model.h b/src/consoles/psx/psx_model.h
+index 32ef1fe..0809139 100644
+--- a/src/consoles/psx/psx_model.h
++++ b/src/consoles/psx/psx_model.h
+@@ -29,6 +29,15 @@ void psx_model_free(PsxModel* a);
+ int psx_model_triangles(const PsxModel* a);
+ int psx_model_frames(const PsxModel* a);   // poses in the file, at least 1
+ 
++// The moves the file itself lists: each is the poses to go through, one a
++// step at 15 a second. A file that lists none has 0.
++typedef struct {
++    int pose;
++    int skin;            // for PsxModelView.skin
++} PsxModelStep;
++int psx_model_moves(const PsxModel* a);
++int psx_model_move(const PsxModel* a, int move, const PsxModelStep** steps);   // how many steps
++
+ typedef struct {
+     int first, last;     // the poses that must all fit in the picture
+     int from, to;        // the pose drawn: between these two...
+@@ -39,6 +48,8 @@ typedef struct {
+     int in_place;        // for a walk or run that covers ground: keep it on the spot,
+                          // so that last runs on into first
+     int texture;         // 1 + the texture to put on every triangle; 0 = each its own
++    int skin;            // 1 + the texture to put in place of the model's first one,
++                         // which is how a face changes in mid-move; 0 = as it is
+     int console;         // draw it as the console would: coarse pixels, vertices
+                          // snapped to them, 15-bit colour, uncorrected textures
+     int raw;             // for a before and after: PSX_MODEL_RAW, one sample a pixel
+diff --git a/src/consoles/psx/psx_model_3dactor.c b/src/consoles/psx/psx_model_3dactor.c
+index 12e8ccf..d7dc603 100644
+--- a/src/consoles/psx/psx_model_3dactor.c
++++ b/src/consoles/psx/psx_model_3dactor.c
+@@ -1,10 +1,12 @@
+ // psx_model_3dactor.c — "3DACTOR_MAX" files: Wild Thornberrys: Animal
+ // Adventures' .WDL models. See psx_model_format.h.
+ //
+-// The file is a 0x30-byte header, then a body whose offsets are relative to
+-// the body or to one of its sections:
++// The file starts with 16 bytes, then its pieces: a name, room to 12 bytes, and
++// a length, up to one named TERMINATOR. The pieces follow in that order. A
++// model is one, "3DACTOR_MAX", or "3DA MODEL" with its textures in another,
++// "3DA TEXTURE". Its offsets are relative to the piece or to one of its sections:
+ //
+-//   body   +4 parts, +8 textures, +12 palettes, +16 root part
++//   body   +4 parts, +8 textures, +12 palettes, +16 root part, +24 moves
+ //          +32 matrix section, +40 vertex-motion section, +44 show/hide section
+ //          +52 palettes (48 bytes each: 16 colours, then padding), +56 meshes
+ //          +60 part offsets, then texture offsets
+@@ -15,6 +17,8 @@
+ //   mesh   vertices (s16 x, y, z, u8 flags, u8 weld), then triangles (20 bytes:
+ //          u8 vertex[3], u8 flags, s16 normal[3], colour, texture, uv[3])
+ //   matrix s16 rotation[9] (4096 = 1), pad, s32 translation[3]
++//   moves  +0 how many, +6 bytes a step (4 or 8), +16 each: steps, where they start
++//   step   +0 pose. With 8 bytes, +2 = 0 puts texture +4 in place of the first (0xFE: none)
+ //   texture +16 width, +18 height, +20 palette, +21 bits a pixel, +24 pixels
+ //
+ // Every read is bounds-checked: a damaged file draws wrong or not at all, but
+@@ -25,7 +29,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-enum { HEADER = 0x30, MAX_PARTS = 256, MAX_TEXTURES = 256, MAX_DEPTH = 32, MAX_POSES = 1024 };
++enum { MAX_PARTS = 256, MAX_TEXTURES = 256, MAX_DEPTH = 32, MAX_POSES = 1024, MAX_MOVES = 1024, MAX_STEPS = 1 << 16 };
+ 
+ typedef struct {
+     uint32_t at;          // the part, from the body
+@@ -39,6 +43,7 @@ typedef struct {
+ typedef struct {
+     uint8_t* body;
+     size_t len;
++    uint32_t textures;    // where their piece starts, from the body
+     Part* parts;
+ } File;
+ 
+@@ -152,7 +157,40 @@ static void read_tris(PsxModel* m, const File* a) {
+ }
+ 
+ static int is_3dactor(const uint8_t* data, size_t len) {
+-    return len >= HEADER + 64 && memcmp(data + 16, "3DACTOR_MAX", 12) == 0;
++    return len >= 128 && (memcmp(data + 16, "3DACTOR_MAX", 12) == 0 || memcmp(data + 16, "3DA MODEL", 10) == 0);
++}
++
++// A file with no moves, or damaged ones, is still a model: it just has none.
++// Every Eliza file has room for all her moves, and leaves most of them empty.
++static void read_moves(PsxModel* m, const File* a) {
++    const uint32_t at = rd32(a, 24), count = rd32(a, at);
++    const unsigned size = rd16(a, (uint64_t)at + 6);
++    if (!at || count == 0 || count > MAX_MOVES || (size != 4 && size != 8) || at + 16 + 8ull * count > a->len) return;
++    uint64_t total = 0;
++    for (uint32_t i = 0; i < count; ++i) {
++        const uint32_t steps = rd32(a, at + 16 + 8ull * i), from = rd32(a, at + 20 + 8ull * i);
++        if (steps > MAX_STEPS || (uint64_t)at + from + (uint64_t)steps * size > a->len) return;
++        total += steps;
++    }
++    if (!total || total > MAX_STEPS) return;
++    m->steps = (PsxModelStep*)malloc((size_t)total * sizeof *m->steps);
++    m->moves = (int*)malloc(((size_t)count + 1) * sizeof *m->moves);
++    if (!m->steps || !m->moves) return;
++    int n = 0, moves = 0;
++    for (uint32_t i = 0; i < count; ++i) {
++        const uint32_t steps = rd32(a, at + 16 + 8ull * i);
++        const uint64_t from = (uint64_t)at + rd32(a, at + 20 + 8ull * i);
++        if (!steps) continue;
++        m->moves[moves++] = n;
++        for (uint32_t k = 0; k < steps; ++k) {
++            const uint64_t s = from + (uint64_t)k * size;
++            const int pose = (int)rd16(a, s);
++            m->steps[n].pose = pose < m->poses ? pose : m->poses - 1;
++            m->steps[n++].skin = size == 8 && rd8(a, s + 2) == 0 ? 1 + (int)rd16(a, s + 4) : 0;
++        }
++    }
++    m->moves[moves] = n;
++    m->move_count = moves;
+ }
+ 
+ static void close_file(PsxModel* m) {
+@@ -166,11 +204,18 @@ static int open_file(PsxModel* m, const uint8_t* data, size_t len) {
+     File* a = (File*)calloc(1, sizeof *a);
+     if (!a) return 0;
+     m->file = a;
+-    a->len = len - HEADER;
++    // Its first piece starts after the list of them.
++    size_t head = 16;
++    while (head + 16 <= len && memcmp(data + head, "TERMINATOR", 10) != 0) head += 16;
++    head += 16;
++    if (head + 64 > len) return 0;
++    if (memcmp(data + 32, "3DA TEXTURE", 12) == 0)
++        a->textures = (uint32_t)data[28] | (uint32_t)data[29] << 8 | (uint32_t)data[30] << 16 | (uint32_t)data[31] << 24;
++    a->len = len - head;
+     a->body = (uint8_t*)malloc(a->len);
+     a->parts = (Part*)calloc(MAX_PARTS, sizeof *a->parts);
+     if (!a->body || !a->parts) return 0;
+-    memcpy(a->body, data + HEADER, a->len);
++    memcpy(a->body, data + head, a->len);
+     const uint32_t parts = rd32(a, 4), textures = rd32(a, 8), root = rd32(a, 16);
+     if (parts == 0 || parts > MAX_PARTS || textures > MAX_TEXTURES || root >= parts) return 0;
+     if (!walk(m, a, root, -1, 0) || !m->vert_count || !m->tri_count) return 0;
+@@ -178,8 +223,9 @@ static int open_file(PsxModel* m, const uint8_t* data, size_t len) {
+     m->textures = (PsxModelTexture*)calloc(textures ? textures : 1, sizeof *m->textures);
+     m->tris = (PsxModelTri*)calloc((size_t)m->tri_count, sizeof *m->tris);
+     if (!m->textures || !m->tris) return 0;
+-    for (uint32_t i = 0; i < textures; ++i) read_texture(a, rd32(a, 60 + 4ull * parts + 4ull * i), &m->textures[i]);
++    for (uint32_t i = 0; i < textures; ++i) read_texture(a, a->textures + rd32(a, 60 + 4ull * parts + 4ull * i), &m->textures[i]);
+     read_tris(m, a);
++    read_moves(m, a);
+     return 1;
+ }
+ 
+diff --git a/src/consoles/psx/psx_model_format.h b/src/consoles/psx/psx_model_format.h
+index 3fae955..9667497 100644
+--- a/src/consoles/psx/psx_model_format.h
++++ b/src/consoles/psx/psx_model_format.h
+@@ -26,7 +26,7 @@ typedef struct {
+     // Is this file one of its own? Only looks.
+     int (*is)(const uint8_t* data, size_t len);
+     // Sets file, poses, part_count, vert_count, and textures and tris (from
+-    // calloc) with their counts. 0 on a damaged file: what it had set so far
++    // calloc) with their counts, and moves and steps if it lists any. 0 on a damaged file: what it had set so far
+     // is freed for it. Never reads past `len`, whatever the file says.
+     int (*open)(PsxModel* m, const uint8_t* data, size_t len);
+     // Every vertex of pose f into pos[slot], y up, and its parts' matrices into mats[slot].
+@@ -43,6 +43,9 @@ struct PsxModel {
+     int texture_count;
+     PsxModelTri* tris;
+     int tri_count;
++    PsxModelStep* steps;  // every move's, one after the other; from malloc
++    int* moves;           // where each starts in steps, and one more for the end
++    int move_count;
+     // The rest is psx_model.c's.
+     float* pos[2];        // two poses' vertices, xyz
+     PsxModelMat* mats[2]; // and their part matrices
+diff --git a/src/consoles/psx/psx_str.c b/src/consoles/psx/psx_str.c
+new file mode 100644
+index 0000000..9dd04ec
+--- /dev/null
++++ b/src/consoles/psx/psx_str.c
+@@ -0,0 +1,103 @@
++// psx_str.c — see psx_str.h.
++//
++// A picture sector, from its 2048 data bytes: 0x0160, 0x8001, which piece of
++// the picture this is, how many there are, the picture's number, its size in
++// bytes, width, height, then 12 bytes this has no use for and 2016 of picture.
++
++#include "psx_str.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++enum { RAW = 2352, DATA = 24, PIECE = 2016, MAX_PIECES = 64, MAX_SIDE = 640, PER_SECOND = 150 };
++
++typedef struct {
++    unsigned piece, pieces, w, h;
++    uint32_t frame, size;
++} Head;
++
++static unsigned le16(const uint8_t* p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
++static uint32_t le32(const uint8_t* p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
++
++static int picture(const uint8_t* raw, Head* h) {
++    const uint8_t* p = raw + DATA;
++    if ((raw[18] & 4) || le16(p) != 0x0160 || le16(p + 2) != 0x8001) return 0;
++    h->piece = le16(p + 4);
++    h->pieces = le16(p + 6);
++    h->frame = le32(p + 8);
++    h->size = le32(p + 12);
++    h->w = le16(p + 16);
++    h->h = le16(p + 18);
++    return h->pieces > 0 && h->pieces <= MAX_PIECES && h->piece < h->pieces && h->size <= h->pieces * (uint32_t)PIECE;
++}
++
++int psx_str_open(PsxDisc* d, const char* name, PsxStr* out) {
++    uint8_t raw[RAW];
++    uint32_t size = 0;
++    Head head, last;
++    memset(out, 0, sizeof *out);
++    out->channel = -1;
++    if (!psx_disc_find_file(d, name, &out->lba, &size)) return 0;
++    out->sectors = (size + 2047) / 2048;
++    // The first picture and the sound are both within the first few sectors.
++    int found = 0;
++    for (uint32_t i = 0; i < out->sectors && i < 64 && (!found || out->channel < 0); ++i) {
++        if (!psx_disc_read_raw(d, out->lba + i, raw)) return 0;
++        if (raw[18] & 4) {
++            if (out->channel < 0) out->channel = raw[17];
++        } else if (!found && picture(raw, &head)) {
++            found = 1;
++        }
++    }
++    if (!found || !head.w || !head.h || head.w > MAX_SIDE || head.h > MAX_SIDE || head.w % 16 || head.h % 16) return 0;
++    // The last one can have anything after it.
++    uint32_t end = out->sectors;
++    int have = 0;
++    while (end > 0 && !have) have = psx_disc_read_raw(d, out->lba + --end, raw) && picture(raw, &last);
++    if (!have || last.frame < head.frame || last.frame - head.frame > 1000000u) return 0;
++    out->first = head.frame;
++    out->w = (int)head.w;
++    out->h = (int)head.h;
++    out->frames = (int)(last.frame - head.frame) + 1;
++    // A movie runs at 150 sectors a second, and its rate is a whole number.
++    out->fps = (double)(int)((double)out->frames * PER_SECOND / (end + 1) + 0.5);
++    if (out->fps < 1.0) out->fps = 1.0;
++    return 1;
++}
++
++int psx_str_frame(PsxDisc* d, const PsxStr* s, int frame, uint8_t* rgba) {
++    if (!d || !s || !rgba || frame < 0 || frame >= s->frames) return 0;
++    const uint32_t want = s->first + (uint32_t)frame;
++    uint8_t raw[RAW];
++    Head h;
++    // Pictures are evenly spaced, so this starts next to it: back until one
++    // before it, then on through its pieces.
++    uint32_t at = (uint32_t)((double)frame * PER_SECOND / s->fps);
++    if (at >= s->sectors) at = s->sectors - 1;
++    while (at > 0) {
++        if (!psx_disc_read_raw(d, s->lba + at, raw)) return 0;
++        if (picture(raw, &h) && h.frame < want) break;
++        --at;
++    }
++    uint8_t* bs = NULL;
++    uint32_t size = 0;
++    unsigned got = 0, pieces = 0;
++    int ok = 0;
++    for (; at < s->sectors; ++at) {
++        if (!psx_disc_read_raw(d, s->lba + at, raw)) break;
++        if (!picture(raw, &h) || h.frame < want) continue;
++        if (h.frame > want || (bs && h.pieces != pieces)) break;
++        if (!bs) {
++            pieces = h.pieces;
++            size = h.size;
++            bs = (uint8_t*)calloc(pieces, PIECE);
++            if (!bs) return 0;
++        }
++        memcpy(bs + (size_t)h.piece * PIECE, raw + DATA + 32, PIECE);
++        if (++got < pieces) continue;
++        ok = psx_bs_decode(bs, size, s->w, s->h, rgba);
++        break;
++    }
++    free(bs);
++    return ok;
++}
+diff --git a/src/consoles/psx/psx_str.h b/src/consoles/psx/psx_str.h
+new file mode 100644
+index 0000000..236d473
+--- /dev/null
++++ b/src/consoles/psx/psx_str.h
+@@ -0,0 +1,39 @@
++// psx_str.h — movies read straight from the player's own PS1 disc.
++//
++// A .STR file is Sony's movie stream: every picture an MDEC frame spread over
++// a few sectors, with CD-XA sound in between. The format is the console's
++// library's, so this reads any title that used it as it came. Like
++// psx_disc_art.h, nothing is copied, cached or written anywhere.
++//
++// Like CD-XA sound, it needs a .cue/.bin or a .chd.
++
++#ifndef RECOMPUI_PSX_STR_H
++#define RECOMPUI_PSX_STR_H
++
++#include "psx_disc_art.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct {
++    uint32_t lba, sectors;   // where the file is
++    uint32_t first;          // its first picture's number
++    int w, h;
++    int frames;
++    double fps;              // from how the pictures are spaced on the disc
++    int channel;             // of its sound, for psx_xa_read; -1 = silent
++} PsxStr;
++
++// Looks at both ends of the movie `name`. 1 on success, 0 if it isn't one.
++int psx_str_open(PsxDisc* d, const char* name, PsxStr* out);
++
++// Picture `frame`, from 0, into `rgba` (w*h*4 bytes, opaque). Reads only its
++// own sectors, so any frame is as quick as the next. 1 on success.
++int psx_str_frame(PsxDisc* d, const PsxStr* s, int frame, uint8_t* rgba);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/consoles/psx/psx_tim.c b/src/consoles/psx/psx_tim.c
+new file mode 100644
+index 0000000..cf0258f
+--- /dev/null
++++ b/src/consoles/psx/psx_tim.c
+@@ -0,0 +1,131 @@
++// psx_tim.c — see psx_tim.h.
++
++#include "psx_tim.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++static unsigned le16(const uint8_t* p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
++static uint32_t le32(const uint8_t* p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
++
++static void colour(unsigned c, uint8_t* o) {
++    for (int i = 0; i < 3; ++i) {
++        const unsigned v = c >> (5 * i) & 31;
++        o[i] = (uint8_t)(v << 3 | v >> 2);
++    }
++    o[3] = c ? 255 : 0;
++}
++
++size_t psx_tim_size(const uint8_t* tim, size_t len) {
++    if (!tim || len < 20 || le32(tim) != 0x10) return 0;
++    size_t at = 8;
++    for (int left = le32(tim + 4) & 8 ? 2 : 1; left; --left) {
++        if (len - at < 12) return 0;
++        const size_t size = le32(tim + at);
++        if (size < 12 || size > len - at) return 0;
++        at += size;
++    }
++    return at;
++}
++
++uint8_t* psx_tim_decode(const uint8_t* tim, size_t len, const PsxTimPart* part, int* w, int* h) {
++    if (!tim || len < 20 || le32(tim) != 0x10) return NULL;
++    const uint32_t flags = le32(tim + 4);
++    size_t at = 8;
++    const uint8_t* clut = NULL;
++    size_t colours = 0;
++    if (flags & 8) {   // a palette first
++        const size_t size = le32(tim + at);
++        if (size < 12 || size > len - at || len - at - size < 12) return NULL;
++        clut = tim + at + 12;
++        colours = (size - 12) / 2;
++        at += size;
++    }
++    const size_t wide = le16(tim + at + 8), tall = le16(tim + at + 10);
++    const uint8_t* px = tim + at + 12;
++    if (!wide || !tall || wide > 1024 || tall > 512 || wide * tall * 2 > len - at - 12) return NULL;
++    int bpp = (flags & 7) == 0 ? 4 : (flags & 7) == 1 ? 8 : (flags & 7) == 2 ? 16 : 0;
++    size_t x = 0, y = 0, pw = wide, ph = tall;
++    if (part) {
++        if (part->w > 0) {
++            if (part->x < 0 || part->y < 0 || part->h <= 0 || (size_t)part->x + (size_t)part->w > wide ||
++                (size_t)part->y + (size_t)part->h > tall) return NULL;
++            x = (size_t)part->x; y = (size_t)part->y; pw = (size_t)part->w; ph = (size_t)part->h;
++        }
++        if (part->bpp) {
++            bpp = part->bpp;
++            if ((bpp != 4 && bpp != 8) || part->clut_x < 0 || part->clut_y < 0 || (size_t)part->clut_x >= wide ||
++                (size_t)part->clut_y >= tall) return NULL;
++            const size_t from = (size_t)part->clut_y * wide + (size_t)part->clut_x;
++            clut = px + from * 2;
++            colours = wide * tall - from;
++        }
++    }
++    if (!bpp || (bpp < 16 && colours < (size_t)1 << bpp)) return NULL;
++    const size_t each = 16u / (unsigned)bpp, out_w = pw * each;
++    uint8_t* rgba = (uint8_t*)malloc(out_w * ph * 4);
++    if (!rgba) return NULL;
++    for (size_t j = 0; j < ph; ++j)
++        for (size_t i = 0; i < out_w; ++i) {
++            const uint8_t* cell = px + ((y + j) * wide + x + i / each) * 2;
++            unsigned c = le16(cell);
++            if (bpp < 16) c = le16(clut + 2 * (c >> (unsigned)bpp * (i % each) & ((1u << bpp) - 1)));
++            colour(c, rgba + (j * out_w + i) * 4);
++        }
++    *w = (int)out_w;
++    *h = (int)ph;
++    return rgba;
++}
++
++// A layer: +48 how many tiles, then room for 128 of each: +52 where each is
++// packed in the level's file, one after the other, +564 its x, +820 its y. Tiles are 1024 palette numbers, packed: a
++// count and that many bytes; 0x40 + a count and one byte to repeat; 0x80 and
++// 11 bits of how far back, 5 of how many to copy; 0 ends it.
++enum { TILE = 32, TILES = 128, LAYER_HEAD = 1076 };
++
++static int unpack(const uint8_t* p, const uint8_t* end, uint8_t out[TILE * TILE]) {
++    size_t n = 0;
++    while (p < end) {
++        const unsigned c = *p++;
++        if (!c) return n == TILE * TILE;
++        if (p >= end) return 0;
++        const size_t left = TILE * TILE - n;
++        if (c & 0x80) {
++            const size_t back = (size_t)(c & 127) << 3 | *p >> 5, count = *p & 31;
++            ++p;
++            if (!back || back > n || count > left) return 0;
++            for (size_t i = 0; i < count; ++i, ++n) out[n] = out[n - back];
++        } else if (c & 0x40) {
++            const size_t count = c & 63;
++            if (count > left) return 0;
++            memset(out + n, *p++, count);
++            n += count;
++        } else {
++            if (c > left || c > (size_t)(end - p)) return 0;
++            memcpy(out + n, p, c);
++            n += c;
++            p += c;
++        }
++    }
++    return 0;
++}
++
++int psx_layer_draw(const uint8_t* layer, size_t len, const uint8_t* tiles, size_t tiles_len, const uint8_t palette[512],
++                   uint8_t* rgba, int w, int h) {
++    if (!layer || !tiles || !palette || !rgba || len < LAYER_HEAD) return 0;
++    const unsigned count = le16(layer + 48);
++    if (!count || count > TILES) return 0;
++    uint8_t px[TILE * TILE];
++    for (unsigned k = 0; k < count; ++k) {
++        const uint32_t from = le32(layer + 52 + 4 * k) - le32(layer + 52);
++        if (from >= tiles_len || !unpack(tiles + from, tiles + tiles_len, px)) return 0;
++        const int x = (int16_t)le16(layer + 564 + 2 * k), y = (int16_t)le16(layer + 820 + 2 * k);
++        for (int j = 0; j < TILE; ++j)
++            for (int i = 0; i < TILE; ++i) {
++                const unsigned c = le16(palette + 2 * px[j * TILE + i]);
++                if (c && x + i >= 0 && x + i < w && y + j >= 0 && y + j < h)
++                    colour(c, rgba + ((size_t)(y + j) * (size_t)w + (size_t)(x + i)) * 4);
++            }
++    }
++    return 1;
++}
+diff --git a/src/consoles/psx/psx_tim.h b/src/consoles/psx/psx_tim.h
+new file mode 100644
+index 0000000..cb391fd
+--- /dev/null
++++ b/src/consoles/psx/psx_tim.h
+@@ -0,0 +1,41 @@
++// psx_tim.h — small pictures read from the player's own PS1 disc: a .TIM,
++// Sony's own picture format, and the cut-out layers one engine keeps apart
++// from its painted backdrops.
++
++#ifndef RECOMPUI_PSX_TIM_H
++#define RECOMPUI_PSX_TIM_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Part of a TIM, whose pixels games often pack several pictures in.
++typedef struct {
++    int bpp;             // 4 or 8 to read its pixels that way whatever it says; 0 = as it says
++    int x, y, w, h;      // in 16-bit pixels but for h, as on the console; w = 0: all of it
++    int clut_x, clut_y;  // the palette, when bpp is set: where it is in the same pixels
++} PsxTimPart;
++
++// How long the TIM `tim` starts with is, or 0 if it isn't one.
++size_t psx_tim_size(const uint8_t* tim, size_t len);
++
++// The picture as RGBA (straight alpha; colour 0 is see-through) from malloc,
++// or NULL. `part` may be NULL.
++uint8_t* psx_tim_decode(const uint8_t* tim, size_t len, const PsxTimPart* part, int* w, int* h);
++
++// A cut-out layer (Wild Thornberrys: Animal Adventures' levels): what stands
++// in front of a backdrop, in 32 x 32 tiles, with the backdrop's palette of 256
++// 16-bit colours. Draws it over `rgba`, w x h. `layer` says where they go;
++// `tiles` is their pixels, packed, from its first tile's on. 0 if it isn't one
++// or is damaged.
++int psx_layer_draw(const uint8_t* layer, size_t len, const uint8_t* tiles, size_t tiles_len, const uint8_t palette[512],
++                   uint8_t* rgba, int w, int h);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/tests/launcher_disc_index_test.cpp b/tests/launcher_disc_index_test.cpp
+new file mode 100644
+index 0000000..be2e105
+--- /dev/null
++++ b/tests/launcher_disc_index_test.cpp
+@@ -0,0 +1,53 @@
++// launcher_disc_index.cpp: the index of everything on a disc.
++#include "launcher_disc_index.h"
++
++#include <cstdio>
++
++static int failed;
++static void expect(bool ok, const char* what) {
++    if (!ok) { std::fprintf(stderr, "FAIL disc index: %s\n", what); failed = 1; }
++}
++
++int main() {
++    const LauncherDiscIndex x = launcher_disc_index_parse(
++        "; words\r\n"
++        "movie | Too early | A.STR | 1\n"
++        "@ Movies | All of them.\r\n"
++        "movie | The start | FMV/A.STR | 12.5 | How it begins, more or less.\r\n"
++        "# Kenya\n"
++        "movie | Arriving | FMV/B.STR | 3\n"
++        "movie | No time | FMV/B.STR |\n"
++        "@Places\n"
++        "view | A map | GAME.BAF | 0x100 | 900 | 512x240 | Where to?\n"
++        "layer | 0x500 | 2000 | 0x900 | 80 | 64\n"
++        "layer | 0x900 | 2000\n"
++        "view | Odd | GAME.BAF | 0x100 | 900 | 500x240\n"
++        "tim | Birds | GAME.BAF | 0x40 x12 | 704\n"
++        "layer | 0x500 | 2000 | 0x900 | 80 | 64\n"
++        "tim | Corner | GAME.BAF | 0x40 4bit 1 2 3 4 5 6 | 704 | One piece.\n"
++        "tim | Bad | GAME.BAF | 0x40 4bit 1 2 3 | 704\n"
++        "@ Sounds\n"
++        "voice | Hello | XA/A.XA | 31\n"
++        "voice | Hello | XA/A.XA | 32\n"
++        "tune | T | G | 1 | 2 | 3 | About\n"
++        "kit | K | G | 2 | 3\n"
++        "file | A.EXE | 2 MB | The game.\n"
++        "model | M | G | 0 | 0\n"
++        "model | M | G | 0x10 | 20\n"
++        "thing | M\n");
++    expect(x.tabs.size() == 3 && x.skipped == 9, "tabs, and what doesn't fit");
++    if (x.tabs.size() != 3) return 1;
++    const auto& movies = x.tabs[0].items;
++    expect(x.tabs[0].name == "Movies" && x.tabs[0].about == "All of them." && movies.size() == 2, "movies");
++    expect(movies[0].at == 12.5 && movies[0].about == "How it begins, more or less." && movies[0].group == -1, "the first");
++    expect(movies[1].group == 0 && x.tabs[0].groups[0] == "Kenya" && movies[1].about.empty(), "under a heading");
++    const auto& places = x.tabs[1].items;
++    expect(places.size() == 3 && places[0].offset == 256 && places[0].size == 900 && places[0].w == 512 && places[0].h == 240, "a view");
++    expect(places[0].layers.size() == 1 && places[0].layers[0].palette == 64 && places[0].layers[0].tiles == 0x900 && places[1].layers.empty(), "its layer");
++    expect(places[1].count == 12 && places[2].count == 1 && places[2].part[0] == 4 && places[2].part[6] == 6, "pictures");
++    const auto& sounds = x.tabs[2].items;
++    expect(sounds.size() == 5 && sounds[0].channel == 31 && sounds[1].seq == 1 && sounds[1].vb == 3 && sounds[2].vh == 2, "sounds");
++    expect(sounds[0].sound() && !sounds[0].pictured() && sounds[3].file == "2 MB" && sounds[4].pictured(), "kinds");
++    expect(launcher_disc_index_load("no such file").tabs.empty(), "no file, no tabs");
++    return failed;
++}
+diff --git a/tests/launcher_theme_overrides_test.c b/tests/launcher_theme_overrides_test.c
+index b44c2d8..f366710 100644
+--- a/tests/launcher_theme_overrides_test.c
++++ b/tests/launcher_theme_overrides_test.c
+@@ -227,6 +227,9 @@ static int test_news_and_mod_pictures(void) {
+     ok &= expect(n.count == 1 && !n.more[0], "[news] links are https only");
+     launcher_news_parse(NULL, &n);
+     ok &= expect(!n.count, "[news] absent");
++    LauncherDisc d;
++    launcher_disc_parse("[disc]\ntitle = Field Guide\nindex = disc_index.txt\nother = x\n[news]\nkicker = No\n", &d);
++    ok &= expect(strcmp(d.title, "Field Guide") == 0 && strcmp(d.index, "disc_index.txt") == 0 && !d.kicker[0], "[disc]");
+     LauncherModPictures p;
+     launcher_mod_pictures_parse("[mods]\npicture = a.b, GAME.BAF, 0x3000, 27680, 512x240\npicture = a.b, img/map.jpg\n"
+                                 "picture = a.b, GAME.BAF, 0x3000\n", &p);
+diff --git a/tests/psx_model_test.c b/tests/psx_model_test.c
+index 8549c28..6cbf1e1 100644
+--- a/tests/psx_model_test.c
++++ b/tests/psx_model_test.c
+@@ -6,7 +6,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-enum { W = 64, H = 64, BODY = 0x30, SIZE = 1024 };
++enum { W = 64, H = 64, BODY = 0x30, SIZE = 1280 };
+ 
+ static void w16(uint8_t* f, int at, int v) { f[BODY + at] = (uint8_t)v; f[BODY + at + 1] = (uint8_t)(v >> 8); }
+ static void w32(uint8_t* f, int at, int v) { w16(f, at, v); w16(f, at + 2, v >> 16); }
+@@ -20,6 +20,7 @@ static void build(uint8_t* f) {
+     enum { ROOT = 80, CARD = 180, TEX = 280, CLUT = 320, MATS = 380, MESH = 460, BLUE = 540 };
+     memset(f, 0, SIZE);
+     memcpy(f + 16, "3DACTOR_MAX", 12);
++    memcpy(f + 32, "TERMINATOR", 11);
+     w32(f, 4, 2); w32(f, 8, 2); w32(f, 12, 1); w32(f, 16, 0);
+     w32(f, 32, MATS); w32(f, 52, CLUT); w32(f, 56, MESH);
+     w32(f, 60, ROOT); w32(f, 64, CARD); w32(f, 68, TEX); w32(f, 72, BLUE);
+@@ -56,6 +57,20 @@ static void expect(int ok, const char* what) {
+ }
+ static const uint8_t* at(const uint8_t* rgba, int x, int y) { return rgba + (y * W + x) * 4; }
+ 
++/* Three moves, the second left empty: 0 1, and 1 with the blue texture on, then as it is. */
++static void moves(uint8_t* f) {
++    enum { AT = 800 };
++    w32(f, 24, AT);
++    w32(f, AT, 3); w16(f, AT + 6, 8);
++    w32(f, AT + 16, 2); w32(f, AT + 20, 40);
++    w32(f, AT + 24, 0); w32(f, AT + 28, 56);
++    w32(f, AT + 32, 2); w32(f, AT + 36, 56);
++    w16(f, AT + 40, 0); w16(f, AT + 42, 0x1FFE);
++    w16(f, AT + 48, 1); w16(f, AT + 50, 0x1FFE);
++    w16(f, AT + 56, 1); w16(f, AT + 58, 0x1F00); w16(f, AT + 60, 1);
++    w16(f, AT + 64, 99); w16(f, AT + 66, 0x1FFE);
++}
++
+ /* Bands in another order than drawn alone, as threads might take them. */
+ static void backwards(void (*band)(void* job, int i), void* job, int bands) {
+     while (bands-- > 0) band(job, bands);
+@@ -133,6 +148,42 @@ int main(void) {
+     psx_model_free(a);
+     build(file);
+ 
++    expect(psx_model_moves(NULL) == 0, "no model, no moves");
++    moves(file);
++    a = psx_model_parse(file, sizeof file);
++    expect(a != NULL, "parses with moves");
++    if (!a) return 1;
++    const PsxModelStep* step = NULL;
++    expect(psx_model_moves(a) == 2 && psx_model_move(a, 2, &step) == 0, "the empty one is left out");
++    expect(psx_model_move(a, 0, &step) == 2 && step[0].pose == 0 && step[1].pose == 1 && !step[0].skin, "the first");
++    expect(psx_model_move(a, 1, &step) == 2 && step[0].pose == 1 && step[0].skin == 2 && step[1].pose == 1 && !step[1].skin,
++           "the last, its second pose brought back in range");
++    memset(&v, 0, sizeof v);
++    v.zoom = 0.5f;
++    v.skin = 2;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[2] > 150 && at(rgba, 39, 32)[2] > 150, "the second texture in place of the first");
++    psx_model_free(a);
++    build(file);
++
++    /* the textures in a piece of their own */
++    memmove(file + BODY + 16, file + BODY, SIZE - BODY - 16);
++    memset(file + 32, 0, 32);
++    memcpy(file + 16, "3DA MODEL", 10);
++    memcpy(file + 32, "3DA TEXTURE", 12);
++    memcpy(file + 48, "TERMINATOR", 11);
++    file[28] = 24;   /* each now 24 bytes on from where its offset says... */
++    file[BODY + 16 + 68] -= 24;
++    file[BODY + 16 + 72] -= 24;
++    a = psx_model_parse(file, sizeof file);
++    expect(a != NULL, "parses with its textures apart");
++    if (!a) return 1;
++    v.skin = 0;
++    psx_model_render(a, &v, rgba, W, H);
++    expect(at(rgba, 25, 32)[0] > 150 && at(rgba, 39, 32)[2] > 150, "and finds them");
++    psx_model_free(a);
++    build(file);
++
+     expect(psx_model_parse(file, 100) == NULL, "too short");
+     file[16] = 'X';
+     expect(psx_model_parse(file, sizeof file) == NULL, "not an actor");
+@@ -140,6 +191,8 @@ int main(void) {
+     srand(7);
+     for (int n = 0; n < 4000; ++n) {
+         build(file);
++        moves(file);
++        if (n % 3 == 0) for (int i = 0; i < 2; ++i) file[BODY + 800 + rand() % 72] = (uint8_t)rand();
+         for (int i = 0; i < 3; ++i) file[BODY + rand() % 560] = (uint8_t)rand();
+         const size_t len = n % 4 ? sizeof file : (size_t)(rand() % SIZE);
+         uint8_t* exact = (uint8_t*)malloc(len ? len : 1);
+diff --git a/tests/psx_settings_draw_test.cpp b/tests/psx_settings_draw_test.cpp
+index 82d4279..7453a46 100644
+--- a/tests/psx_settings_draw_test.cpp
++++ b/tests/psx_settings_draw_test.cpp
+@@ -481,18 +481,51 @@ static int pad_walk(LauncherModel& model,const LauncherTheme& theme,const char*
+     for(const auto& entry:pad_items) {
+         const PadItem& item=entry.second;
+         if(item.off || seen.count(entry.first))continue;
+-        if((has(item.label,"##shell_find_shape") || has(item.label,"##shell_stop")))continue;   // the mouse's own: Play and the chips do the same
++        if((has(item.label,"##shell_find_shape") || has(item.label,"##shell_stop") || has(item.label,"##shell_disc_screen") || has(item.label,"##shell_disc_time")))continue;   // the mouse's own: Play and the chips do the same
+         std::fprintf(stderr,"  %s: the pad never reaches \"%s\" at %.0f,%.0f\n",page,item.label.c_str(),item.box.Min.x,item.box.Min.y);
+         ++missed;
+     }
+     return missed;
+ }
++/* The page with everything on the disc, each kind as if it had been read: of
++   the disc here there is only enough to open. */
++static const char* const disc_image="psx_settings_draw_test.iso";
++static void disc_begin() {
++    std::vector<char> image(20*2048);std::memcpy(&image[16*2048],"\1CD001\1",7);
++    std::ofstream(disc_image,std::ios::binary).write(image.data(),(std::streamsize)image.size());
++    std::string index="@ Movies | All of them.\n# First\n";
++    for(int i=0;i<9;++i)index+="movie | Movie "+std::to_string(i)+" | A.STR | 1\n";
++    index+="@ Models\n# Some\n";for(int i=0;i<7;++i)index+="model | Model "+std::to_string(i)+" | A.BAF | 0x10 | 32\n";
++    index+="# More\nmodel | Another | A.BAF | 0x10 | 32\n@ Places\n# Here\n";
++    for(int i=0;i<5;++i)index+="view | View "+std::to_string(i)+" | A.BAF | 0x10 | 32 | 512x240\n";
++    index+="tim | Icon | A.BAF | 0x10 | 32\n@ Music\n";for(int i=0;i<20;++i)index+="tune | Tune "+std::to_string(i)+" | A.BAF | 1 | 2 | 3\n";
++    index+="@ Sounds\nkit | Kit | A.BAF | 2 | 3\n@ Voices\nvoice | Hello | A.XA | 1\n@ Pictures\ntim | Icon | A.BAF | 0x10 | 32\n@ Files\nfile | A.BAF | 2 MB | It.\n";
++    shell_disc_release();shell_disc_fill(launcher_disc_index_parse(index));
++    assert(g_shell_disc.index.tabs.size()==8 && !g_shell_disc.index.skipped && shell_disc_offered());
++}
++static void disc_stage(LauncherModel& model,const LauncherTheme& theme,int tab) {
++    ShellDisc& s=g_shell_disc;
++    s.tab=tab;shell_disc_clear_stage();
++    for(int i=0;i<3;++i)pad_frame(model,theme);
++    assert(s.item==s.first[tab] && !s.reader.failed());
++    shell_disc_clear_stage();s.item=s.first[tab];s.look=0;s.ready=s.ok=s.heard=true;   // the reader's own answer comes too late
++    const auto kind=s.items[s.item]->kind;
++    ShellFindClip clip;clip.samples=std::make_shared<std::vector<int16_t>>((size_t)100,(int16_t)500);clip.shape.assign(kShellFindBars,0.5f);clip.seconds=1;clip.sides=1;clip.rate=100;
++    if(kind==LauncherDiscItem::Movie){s.movie.frames=150;s.movie.fps=15;s.movie.w=320;s.movie.h=240;s.pictures.resize(1);}
++    if(kind==LauncherDiscItem::View){s.pictures.resize(4);s.front.assign(3,0);}
++    if(kind==LauncherDiscItem::Tim)s.pictures.resize(1);
++    if(kind==LauncherDiscItem::Model)s.ok=false;   // models have their own test
++    if(kind==LauncherDiscItem::Kit)s.clip.pads.assign(18,clip);
++    if(kind==LauncherDiscItem::Tune || kind==LauncherDiscItem::Voice)s.clip=clip;
++}
++static void disc_end(){shell_disc_release();std::remove(disc_image);}
+ static void pad_reach(LauncherModel& model,const LauncherTheme& theme,RecompLauncherCGameInfo& game) {
+     const char* ini="psx_settings_draw_test.ini";
+     {std::ofstream out(ini);out<<"[shell]\nstyle = expedition\ndisplay_mods = a.title.mod2\n[finds]\ntitle = Hidden Finds\n"
+         "model = One, A.BZZ#1, 0, 0, 0, About.\nscreen = Two, A.BZZ, 1@0:0, 8x8, About.\nsample = Three, A.BZZ, 0, About.\n"
+         "note = Four, About.\nnote = Five, About.\n";}
+     launcher_theme_load_game_overrides(ini);std::remove(ini);
++    disc_begin();
+     RecompLauncherCModProvider provider{};
+     provider.feature_count=mods_features;provider.feature_get=mods_feature;provider.feature_option_get=mods_option;
+     provider.feature_choice_get=general_choice;provider.feature_enable=mods_enable;provider.feature_set_option=set;
+@@ -554,8 +587,14 @@ static void pad_reach(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+         for(int list:{(int)SHELL_FINDS_MODELS,(int)SHELL_FINDS_PICTURES,(int)SHELL_FINDS_SOUNDS,(int)SHELL_FINDS_NOTES}) {
+             f.list=list;missed+=pad_walk(model,theme,"Hidden Finds");
+         }
++        std::snprintf(model.rom_full,sizeof model.rom_full,"%s",disc_image);
++        for(int kind=0;kind<8;++kind) {
++            open(SHELL_TAB_DISC);disc_stage(model,theme,kind);
++            missed+=pad_walk(model,theme,(std::string("On the Disc, ")+g_shell_disc.index.tabs[kind].name).c_str());
++        }
+     }
+     assert(!missed && !pad_cut);
++    disc_end();
+     // A title's own switch on Display, as 60 FPS is, turns on and off with Accept.
+     open(SHELL_TAB_SETTINGS);pad_walk(model,theme,"");accept(labelled("psx_settings_nav")[0]);pad_walk(model,theme,"Settings");
+     const bool was=mods_on[2];int own=0;
+@@ -627,6 +666,7 @@ static void pad_moves(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+         "[news]\nline = New: something.\nline = Newer: something else.\nmore = https://example.com\n"
+         "[finds]\ntitle = Hidden Finds\nmodel = One, A.BAF, 0x10, 0x10, 0, About.\nnote = Four, About.\nnote = Five, About.\nnote = Six, About.\n";}
+     launcher_theme_load_game_overrides(ini);std::remove(ini);
++    disc_begin();
+     RecompLauncherCModProvider provider{};
+     provider.feature_count=mods_features;provider.feature_get=mods_feature;provider.feature_option_get=mods_option;
+     provider.feature_choice_get=general_choice;provider.feature_enable=mods_enable;provider.feature_set_option=set;
+@@ -640,7 +680,8 @@ static void pad_moves(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+         probe_width=size.x;probe_height=size.y;ImGui::GetIO().DisplaySize=size;
+         shell_load_art();g_shell_art.map.id=1;g_shell_art.map.w=1000;g_shell_art.map.h=600;
+         shell_open_tab(&model,SHELL_TAB_PLAY);
+-        for(int tab:{SHELL_TAB_PLAY,SHELL_TAB_CONTROLS,SHELL_TAB_CARDS,SHELL_TAB_MODS,SHELL_TAB_SETTINGS,SHELL_TAB_FINDS}) {
++        for(int tab:{SHELL_TAB_PLAY,SHELL_TAB_CONTROLS,SHELL_TAB_CARDS,SHELL_TAB_MODS,SHELL_TAB_SETTINGS,SHELL_TAB_DISC,SHELL_TAB_FINDS}) {
++            if(tab==SHELL_TAB_DISC)std::snprintf(model.rom_full,sizeof model.rom_full,"%s",disc_image);
+             shell_open_tab(&model,tab);wrong+=pad_even(model,theme,shell_tab_label(tab));
+             if(const char* folder=std::getenv("RUI_PAD_SHOTS")) {
+                 pad_press(model,theme,ImGuiKey_GamepadDpadUp);for(int i=0;i<30;++i)pad_frame(model,theme);
+@@ -665,6 +706,14 @@ static void pad_moves(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+         const ImGuiID first=g.NavId;pad_press(model,theme,ImGuiKey_GamepadR2);pad_frame(model,theme);
+         assert(g.NavId!=first && has(pad_items[g.NavId].label,"psx_settings_nav"));
+         pad_press(model,theme,ImGuiKey_GamepadL2);pad_frame(model,theme);assert(g.NavId==first);
++        // And for the kinds of things on the disc.
++        shell_open_tab(&model,SHELL_TAB_DISC);for(int i=0;i<4;++i)pad_frame(model,theme);
++        assert(g_shell_disc.tab==0);pad_press(model,theme,ImGuiKey_GamepadR2);pad_frame(model,theme);
++        assert(g_shell_disc.tab==1);pad_press(model,theme,ImGuiKey_GamepadL2);pad_frame(model,theme);assert(g_shell_disc.tab==0);
++        disc_stage(model,theme,0);pad_frame(model,theme);pad_press(model,theme,ImGuiKey_GamepadDpadDown);
++        const ImGuiID chosen=g.NavId;assert(chosen && chosen==g_nav_list.id);   // from its edge to the stage, and back
++        pad_press(model,theme,ImGuiKey_GamepadDpadRight);pad_press(model,theme,ImGuiKey_GamepadDpadRight);
++        assert(g.NavId==g_nav_stage.id);pad_press(model,theme,ImGuiKey_GamepadDpadLeft);assert(g.NavId==chosen);
+         launcher_model_set_view(&model,LNG_VIEW_CONTROLLER);for(int i=0;i<4;++i)pad_frame(model,theme);
+         pad_press(model,theme,ImGuiKey_GamepadFaceRight);assert(shell_active_tab(&model)==SHELL_TAB_CONTROLS && model.view==LNG_VIEW_DASHBOARD);
+     }
+@@ -674,6 +723,7 @@ static void pad_moves(LauncherModel& model,const LauncherTheme& theme,RecompLaun
+     pad_press(model,theme,ImGuiKey_GamepadDpadDown);assert(g.NavId==play && g.NavCursorVisible);
+     pad_press(model,theme,ImGuiKey_GamepadDpadDown);assert(g.NavId!=play);
+     assert(!wrong);
++    disc_end();
+     g_shell_art.map.id=0;model.mods=saved;game.mods=saved;
+ }
+ int main() {
+diff --git a/tests/psx_str_test.c b/tests/psx_str_test.c
+new file mode 100644
+index 0000000..0de823e
+--- /dev/null
++++ b/tests/psx_str_test.c
+@@ -0,0 +1,174 @@
++/* psx_str.c and psx_tim.c on a disc and pictures made up here. No game data. */
++#include "psx_str.h"
++#include "psx_tim.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int failed;
++static void expect(int ok, const char* what) {
++    if (!ok) { fprintf(stderr, "FAIL psx_str: %s\n", what); failed = 1; }
++}
++static void w16(uint8_t* p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
++static void w32(uint8_t* p, uint32_t v) { w16(p, v & 0xFFFF); w16(p + 2, v >> 16); }
++
++enum { RAW = 2352, MOVIE = 24, PICTURES = 6, EACH = 10, SECTORS = MOVIE + PICTURES * EACH + 3, WIDE = 32, HIGH = 16 };
++
++/* A 32 x 16 frame in one flat grey: 12 blocks of a level and an end. */
++static size_t flat(uint8_t* bs, int level) {
++    memset(bs, 0, 64);
++    w16(bs + 2, 0x3800); w16(bs + 4, 1); w16(bs + 6, 2);
++    unsigned word = 0, n = 0;
++    size_t at = 8;
++    for (int b = 0; b < 12; ++b) {
++        const unsigned v = (unsigned)(b % 6 < 2 ? 0 : level) & 1023;
++        const unsigned long bits = (unsigned long)v << 2 | 2;   /* 10 bits, then 10 = the end */
++        for (int i = 11; i >= 0; --i) {
++            word = word << 1 | (unsigned)(bits >> i & 1);
++            if (++n % 16 == 0) { w16(bs + at, word & 0xFFFF); at += 2; word = 0; }
++        }
++    }
++    if (n % 16) { w16(bs + at, word << (16 - n % 16) & 0xFFFF); at += 2; }
++    return at;
++}
++
++static void entry(uint8_t* p, const char* name, uint32_t lba, uint32_t size) {
++    const size_t n = strlen(name);
++    p[0] = (uint8_t)(33 + n + !(n & 1));
++    w32(p + 2, lba);
++    w32(p + 10, size);
++    p[32] = (uint8_t)n;
++    memcpy(p + 33, name, n);
++}
++
++static int make_disc(const char* path) {
++    FILE* f = fopen(path, "wb");
++    if (!f) return 0;
++    for (int s = 0; s < SECTORS; ++s) {
++        uint8_t raw[RAW] = {0};
++        memset(raw + 1, 0xFF, 10);
++        raw[15] = 2;
++        uint8_t* data = raw + 24;
++        if (s == 16) {
++            data[0] = 1;
++            memcpy(data + 1, "CD001", 5);
++            w32(data + 156 + 2, 20);
++            w32(data + 156 + 10, 2048);
++        } else if (s == 20) {
++            entry(data, "A.STR;1", MOVIE, (SECTORS - MOVIE) * 2048);
++        } else if (s >= MOVIE && s < MOVIE + PICTURES * EACH) {
++            const int in = (s - MOVIE) % EACH, k = (s - MOVIE) / EACH;
++            if (in == 7) {   /* a sound sector on channel 1 */
++                raw[17] = 1;
++                raw[18] = 0x64;
++            } else if (in < 2) {   /* a picture in two pieces */
++                uint8_t bs[4032] = {0};
++                const size_t len = flat(bs, 100 * k - 250);
++                raw[18] = 0x48;
++                w16(data, 0x0160); w16(data + 2, 0x8001);
++                w16(data + 4, (unsigned)in); w16(data + 6, 2);
++                w32(data + 8, (uint32_t)k + 1); w32(data + 12, (uint32_t)(len > 2016 ? len : 2020));
++                w16(data + 16, WIDE); w16(data + 18, HIGH);
++                memcpy(data + 32, bs + in * 2016, 2016);
++            }
++        }
++        fwrite(raw, 1, sizeof raw, f);
++    }
++    return fclose(f) == 0;
++}
++
++static void movie(void) {
++    const char* path = "psx_str_test.bin";
++    expect(make_disc(path), "a disc");
++    PsxDisc* d = psx_disc_open(path);
++    expect(d != NULL, "opens");
++    if (!d) return;
++    PsxStr s;
++    expect(!psx_str_open(d, "B.STR", &s), "no such movie");
++    expect(psx_str_open(d, "A.STR", &s), "a movie");
++    expect(s.w == WIDE && s.h == HIGH && s.frames == PICTURES && s.first == 1 && s.channel == 1, "its size, length and sound");
++    expect(s.fps >= 15.0 && s.fps <= 18.0, "about 15 a second");
++    uint8_t a[WIDE * HIGH * 4], b[sizeof a];
++    int was = -1;
++    for (int k = 0; k < PICTURES; ++k) {
++        expect(psx_str_frame(d, &s, k, a), "a picture");
++        expect(a[0] > was, "each lighter than the one before");
++        was = a[0];
++    }
++    expect(psx_str_frame(d, &s, 2, a) && psx_str_frame(d, &s, 5, b) && psx_str_frame(d, &s, 2, b) && !memcmp(a, b, sizeof a),
++           "in any order");
++    expect(!psx_str_frame(d, &s, PICTURES, a) && !psx_str_frame(d, &s, -1, a), "none past the ends");
++    psx_disc_close(d);
++    remove(path);
++}
++
++static void tim(void) {
++    /* 16-bit, 4 x 2: red, clear, blue, white over a palette of the first two */
++    uint8_t t[8 + 12 + 16] = {0};
++    static const unsigned px[8] = {31, 0, 31 << 10, 0x7FFF, 0x3210, 0, 31, 31 << 5};
++    w32(t, 0x10); w32(t + 4, 2); w32(t + 8, 28); w16(t + 16, 4); w16(t + 18, 2);
++    for (int i = 0; i < 8; ++i) w16(t + 20 + 2 * i, px[i]);
++    int w = 0, h = 0;
++    uint8_t* p = psx_tim_decode(t, sizeof t, NULL, &w, &h);
++    expect(p && w == 4 && h == 2 && p[0] == 255 && p[3] == 255 && p[7] == 0 && p[10] == 255, "16-bit");
++    free(p);
++    PsxTimPart part = {4, 0, 1, 1, 1, 0, 0};
++    p = psx_tim_decode(t, sizeof t, &part, &w, &h);
++    expect(p == NULL, "a palette that runs out");
++    free(p);
++    uint8_t big[20 + 2 * 32] = {0};
++    memcpy(big, t, 20);
++    w32(big + 8, 12 + 64); w16(big + 16, 16);
++    for (int i = 0; i < 16; ++i) w16(big + 20 + 2 * i, i < 8 ? px[i] : 0);
++    w16(big + 20 + 32 + 4, 0x3210);
++    part.x = 2;
++    p = psx_tim_decode(big, sizeof big, &part, &w, &h);
++    expect(p && w == 4 && h == 1 && p[0] == 255 && p[7] == 0 && p[10] == 255 && p[12] == 255 && p[13] == 255, "a 4-bit part of one");
++    free(p);
++    part.x = 16;
++    expect(!psx_tim_decode(big, sizeof big, &part, &w, &h), "a part outside it");
++    for (size_t n = 0; n < sizeof t; ++n) {
++        uint8_t* cut = (uint8_t*)malloc(n ? n : 1);
++        if (!cut) return;
++        memcpy(cut, t, n);
++        expect(!psx_tim_decode(cut, n, NULL, &w, &h), "one cut short");
++        free(cut);
++    }
++}
++
++static void layer(void) {
++    static uint8_t f[1076 + 80], rgba[64 * 40 * 4];
++    uint8_t palette[512] = {0};
++    w16(palette + 2, 31);
++    w16(f + 48, 1); w32(f + 52, 5000); w16(f + 564, 40); w16(f + 820, 20);
++    /* 4 clear, then 4 red, over and over: 8 as they are, then copies of them */
++    uint8_t* p = f + 1076;
++    *p++ = 4; memset(p, 0, 4); p += 4;
++    *p++ = 0x44; *p++ = 1;
++    int left = 1024 - 8;
++    while (left) { const int n = left < 31 ? left : 31; *p++ = 0x80 | 8 >> 3; *p++ = (uint8_t)n; left -= n; }
++    *p = 0;
++    expect(psx_layer_draw(f, 1076, f + 1076, 80, palette, rgba, 64, 40), "a layer");
++    const uint8_t* at = rgba + (20 * 64 + 40) * 4;
++    expect(at[3] == 0 && at[16] == 255 && at[19] == 255 && at[32 + 3] == 0 && rgba[3] == 0, "where it goes, off the edges and all");
++    srand(3);
++    for (int n = 0; n < 3000; ++n) {
++        static uint8_t bad[sizeof f];
++        memcpy(bad, f, sizeof f);
++        for (int i = 0; i < 2; ++i) bad[n % 2 ? 1076 + rand() % 70 : 48 + rand() % 8] = (uint8_t)rand();
++        const size_t len = 1076 + (size_t)(rand() % 81);
++        uint8_t* exact = (uint8_t*)malloc(len);
++        if (!exact) return;
++        memcpy(exact, bad, len);
++        psx_layer_draw(exact, 1076, exact + 1076, len - 1076, palette, rgba, 64, 40);
++        free(exact);
++    }
++}
++
++int main(void) {
++    movie();
++    tim();
++    layer();
++    return failed;
++}

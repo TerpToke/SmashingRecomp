@@ -6,6 +6,25 @@ All notable changes to Smashing are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The Field Guide, a new tab beside Hidden Finds with everything on your disc,
+  sorted. Watch all 27 movies. Turn around all 120 models and step through every
+  move in their files. See all 197 painted backdrops, and pick out the pieces
+  that stand in front of you as you walk. Play the 24 tunes, every sound effect
+  and all 128 voice lines, and look through the small pictures and the files
+  themselves. A gold dot marks what's also a Hidden Find. As always, all of it
+  is read from your own disc as you look at it. The words of the voice lines
+  were written down by software and then tidied; a (?) marks the ones we aren't
+  sure of.
+
+### Changed
+- A neater look. Every button, card and panel in the launcher and the F10 menu
+  now has the same small curve, and pictures and movies are square, like photos
+  in a guide book. In the Field Guide and Hidden Finds the pictures lost the
+  boxes around them, so only the one you picked is outlined, and a movie's
+  title, Play button and time bar line up with the movie. The big leaf-shaped
+  Play button stays.
+
 ## [0.8.0] - 2026-12-25
 
 Includes 0.7.1, which was prepared but never released.
