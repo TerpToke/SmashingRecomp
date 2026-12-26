@@ -1,23 +1,24 @@
 # Smashing Roadmap
 
-*Last updated: 25 December 2026*
+*Last updated: 26 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
 
 ## Where we are
 
-The game is finished in the way that matters most: it is playable from the
-first chapter to the last, from your own disc, at the original speed. Around it
-there is now a launcher that keeps a map of your expedition, a 60 FPS mode that
+This is 1.0. The game is finished in the way that matters most: it is playable
+from the first chapter to the last, from your own disc, at the original speed.
+Around it there is now a launcher that keeps a map of your expedition, a 60 FPS mode that
 leaves the game's own timing alone, a level select, a steadier analog stick,
 separate volumes, and a launcher and in-game menu that look and work like one
 thing.
 
-There is also more of the game to see. Hidden Finds shows what the developers
-left on the disc, and the forest crossroads, a room the finished game can't even
-load, is open again and can be played through. Nigel, Marianne and everyday
-Debbie, whom we found in no level, can take Eliza's place.
+There is also more of the game to see. The Field Guide opens up everything on
+your disc, sorted. Hidden Finds shows what the developers left on the disc, and
+the forest crossroads, a room the finished game can't even load, is open again
+and can be played through. Nigel, Marianne and everyday Debbie, whom we found in
+no level, can take Eliza's place.
 
 What's left is checking, comfort and reach: levels compared against the
 original, conveniences such as save states in the menu, and Linux and the Steam
@@ -56,6 +57,7 @@ Every change is in the [changelog](CHANGELOG.md).
 
 | Version | Date | What it brought |
 |---|---|---|
+| **1.0.0** | 26 December 2026 | The complete port on Windows, with the Field Guide to everything on your disc and a neater look for the launcher and F10 |
 | **0.8.0** | 25 December 2026 | Play as Nigel, Marianne or Debbie (a work in progress), with Nigel's own voice. A launcher that moves the same way everywhere by controller, menus that hold still, and ants that finally march |
 | **0.7.0** | 23 December 2026 | The lost crossroads, playable. Calmer analog stick, separate volumes, and one look and order for the launcher and F10 |
 | **0.6.0** | 23 December 2026 | Hidden Finds: Nigel, Marianne, everyday Debbie and the rest, with a play log to help check them |
@@ -79,14 +81,14 @@ Every change is in the [changelog](CHANGELOG.md).
 
 ---
 
-## Milestone
+## After 1.0
 
-### v1.0 — Complete port
+1.0 means the whole game, start to finish, on Windows. This list used to share
+its milestone; it comes next instead.
 
 | Item | Status | Notes |
 |---|---|---|
-| The whole game playable from start to finish | Done | Played through on 0.3.1 |
-| Per-level behaviour verified against the original | Planned | Includes two early notes: the staircase in the NIGHT level and the camera on golf hole 8 |
+| Per-level behaviour verified against the original | Open | The first part of Savannah Snarl was run beside the disc in an accurate emulator: for the first 58 seconds of play, every character, the camera and the game's random numbers matched. The rest hasn't been compared this way. Two early notes to look at: the staircase in the NIGHT level and the camera on golf hole 8 |
 | Linux build and AppImage | Planned | Supported by the psxrecomp packager |
 | Steam Deck verification | Planned | Controls, resolution and performance |
 | Profile-guided optimisation for release builds | Planned | |

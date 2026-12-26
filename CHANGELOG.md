@@ -4,7 +4,10 @@ All notable changes to Smashing are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-26
+
+The complete port on Windows: the whole game, start to finish, from your own
+disc.
 
 ### Added
 - The Field Guide, a new tab beside Hidden Finds with everything on your disc,
@@ -27,7 +30,8 @@ All notable changes to Smashing are recorded here. The format follows
 
 ### Fixed
 - Voice lines and movies played about 9% too loud next to the music and effects.
-  They now sit in the mix at the level they have on the PlayStation.
+  They're now lowered by what the PlayStation's own disc filter takes off,
+  going by an accurate emulator. Nigel's lines in *Play as* match.
 
 ## [0.8.0] - 2026-12-25
 

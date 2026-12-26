@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2f6f4f" alt="Platform: Windows 10 | 11 x64">
-  <img src="https://img.shields.io/badge/release-v0.8.0-f2872b" alt="Release: v0.8.0">
+  <img src="https://img.shields.io/badge/release-v1.0.0-f2872b" alt="Release: v1.0.0">
   <img src="https://img.shields.io/badge/code-MIT-e8c810" alt="Code licence: MIT">
 </p>
 
@@ -95,7 +95,7 @@ you move, what you can reach and your save stay the same.
 
 | | |
 |---|---|
-| **Latest release** | [v0.8.0](../../releases/tag/v0.8.0), 25 December 2026 |
+| **Latest release** | [v1.0.0](../../releases/tag/v1.0.0), 26 December 2026 |
 | **Game** | Complete and playable from start to finish, with 60 FPS, a level select, the lost crossroads and three more Thornberrys to play as if you want them |
 | **Launcher** | Progress map and postcards, Field Guide, Hidden Finds, memory cards, controls, mods and settings, opt-in updates. The in-game menu shares its look and its order |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
@@ -315,7 +315,7 @@ launcher under **Mods → Forest crossroads** or in the game under **F10 → Mod
 change your mind at any time, and your save is the same either way.
 
 **Does it run on Linux or the Steam Deck?**
-Not officially yet. Both are on the [roadmap](ROADMAP.md#v10--complete-port).
+Not officially yet. Both are on the [roadmap](ROADMAP.md#after-10).
 
 **How do I report a problem?**
 Open an [issue](../../issues) describing what happened and where in the game.
@@ -325,8 +325,8 @@ The overlay's Full mode shows the level name, which helps a lot.
 
 The game is finished. What's left is checking, comfort and reach.
 
-- **Being checked now:** *Play as*, which is new and hasn't been through every
-  level with everyone, and one crash on the way from the crossroads into Colombia
+- **Being checked now:** *Play as*, which hasn't been through every level
+  with everyone, and one crash on the way from the crossroads into Colombia
   that happened once and hasn't come back. If anything looks wrong,
   [tell us](../../issues)
 - **Planned:** save states and fast-forward in the menu, skippable intros, HD
