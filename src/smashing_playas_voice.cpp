@@ -246,12 +246,16 @@ Sound read_movie(const Line &line) {
     return out;
 }
 
+// The console plays disc sound at 0.906 of full scale, and the engine does the
+// same to Eliza's lines. The gains in kLines were set against her full level.
+constexpr double kDiscLevel = 0.906;
+
 // 44.1 kHz, both sides, as loud as asked but never past full scale.
 std::vector<int16_t> finish(const Sound &in, double gain) {
     float most = 0;
     for (const float v : in) most = std::max(most, std::fabs(v));
     if (most <= 0) return {};
-    gain = std::min(gain, 31000.0 / most);
+    gain = std::min(gain, 31000.0 / most) * kDiscLevel;
     const int count = static_cast<int>(in.size());
     const auto at = [&](int i) { return in[static_cast<size_t>(std::clamp(i, 0, count - 1))]; };
     std::vector<int16_t> out(static_cast<size_t>(count * kOutRate / kMovieRate) * 2);

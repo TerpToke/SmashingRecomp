@@ -25,6 +25,10 @@ All notable changes to Smashing are recorded here. The format follows
   title, Play button and time bar line up with the movie. The big leaf-shaped
   Play button stays.
 
+### Fixed
+- Voice lines and movies played about 9% too loud next to the music and effects.
+  They now sit in the mix at the level they have on the PlayStation.
+
 ## [0.8.0] - 2026-12-25
 
 Includes 0.7.1, which was prepared but never released.
