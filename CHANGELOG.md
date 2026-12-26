@@ -30,7 +30,8 @@ disc.
 
 ### Fixed
 - Voice lines and movies played about 9% too loud next to the music and effects.
-  They now sit in the mix at the level they have on the PlayStation.
+  They're now lowered by what the PlayStation's own disc filter takes off,
+  going by an accurate emulator. Nigel's lines in *Play as* match.
 
 ## [0.8.0] - 2026-12-25
 
