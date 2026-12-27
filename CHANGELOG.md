@@ -4,7 +4,7 @@ All notable changes to Smashing are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - 2026-12-26
+## [1.0.0] - 2026-12-27
 
 The complete port on Windows: the whole game, start to finish, from your own
 disc.

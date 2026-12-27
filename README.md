@@ -95,7 +95,7 @@ you move, what you can reach and your save stay the same.
 
 | | |
 |---|---|
-| **Latest release** | [v1.0.0](../../releases/tag/v1.0.0), 26 December 2026 |
+| **Latest release** | [v1.0.0](../../releases/tag/v1.0.0), 27 December 2026 |
 | **Game** | Complete and playable from start to finish, with 60 FPS, a level select, the lost crossroads and three more Thornberrys to play as if you want them |
 | **Launcher** | Progress map and postcards, Field Guide, Hidden Finds, memory cards, controls, mods and settings, opt-in updates. The in-game menu shares its look and its order |
 | **Also on** | [QuiverLauncher](https://quiverlauncher.com/apps/the-wild-thornberrys-animal-adventures-smashing), [PlayPorted](https://playported.com/ports/4203-the-wild-thornberrys-animal-adventures/) and [DecompBuddy](https://decompbuddy.com/games/the-wild-thornberrys-animal-adventures-smashing-playstation), which installs the same release zips |
