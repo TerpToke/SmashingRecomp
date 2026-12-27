@@ -1,6 +1,6 @@
 # Smashing Roadmap
 
-*Last updated: 26 December 2026*
+*Last updated: 27 December 2026*
 
 This document describes where Smashing has been and where it's going. It is a
 statement of intent, not a schedule; priorities may change.
@@ -57,7 +57,7 @@ Every change is in the [changelog](CHANGELOG.md).
 
 | Version | Date | What it brought |
 |---|---|---|
-| **1.0.0** | 26 December 2026 | The complete port on Windows, with the Field Guide to everything on your disc and a neater look for the launcher and F10 |
+| **1.0.0** | 27 December 2026 | The complete port on Windows, with the Field Guide to everything on your disc and a neater look for the launcher and F10 |
 | **0.8.0** | 25 December 2026 | Play as Nigel, Marianne or Debbie (a work in progress), with Nigel's own voice. A launcher that moves the same way everywhere by controller, menus that hold still, and ants that finally march |
 | **0.7.0** | 23 December 2026 | The lost crossroads, playable. Calmer analog stick, separate volumes, and one look and order for the launcher and F10 |
 | **0.6.0** | 23 December 2026 | Hidden Finds: Nigel, Marianne, everyday Debbie and the rest, with a play log to help check them |
